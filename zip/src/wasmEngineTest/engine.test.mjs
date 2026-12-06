@@ -130,3 +130,13 @@ test("asynchronous random input beyond four GiB suspends the actual Rust parser 
     runtime.closeReader(archive);
     assert.ok(reads > 1); assert.ok(bytes < 256 * 1024);
 });
+
+test("a rejected asynchronous source unwinds Rust and leaves the runtime usable", async () => {
+    const failure = new Error("Input device failed");
+    const runtime = createZipEngine(module, {
+        async read() { throw failure; }, write(id, bytes) { return bytes.length; }, flush() { return 0; },
+    }, createZipBindings);
+    await assert.rejects(() => runtime.openBlob(1, 1024), error => error.cause === failure);
+    const writer = runtime.openOutput(1);
+    runtime.start(writer, "after-failure", 0); runtime.finish(writer);
+});

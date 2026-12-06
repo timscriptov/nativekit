@@ -66,28 +66,34 @@ private fun jsLimits(entries: Int, nameBytes: Int, retained: Int, metadata: Doub
 
 internal external interface ZipSourceProvider : JsAny { fun read(position: Double, length: Int): Promise<Int8Array> }
 private fun sourceProvider(read: (Double, Int) -> Promise<Int8Array>): ZipSourceProvider = js("({read})")
+private fun sourceError(message: String): JsAny = js("new Error(message)")
 
 internal class WasmZipSourceBridge(val source: RandomAccessSource, val size: Long, var context: CoroutineContext) {
     var failure: Throwable? = null
     @OptIn(ExperimentalCoroutinesApi::class)
     val provider: ZipSourceProvider = sourceProvider { position, length ->
-        val supervisor = SupervisorJob(context[Job])
-        CoroutineScope(context + supervisor).promise(start = CoroutineStart.ATOMIC) {
-            try {
-                currentCoroutineContext().ensureActive()
-                require(position.isFinite() && position >= 0 && position == position.toLong().toDouble() && length in 1..65536)
-                val at = position.toLong(); require(at <= size && length.toLong() <= size - at)
-                val bytes = ByteArray(length); var done = 0
-                while (done < length) {
+        // The operation owns the read job. Settle the JS promise explicitly even
+        // when that job is cancelled; never throw a source failure into its parent.
+        Promise { resolve, reject ->
+            CoroutineScope(context).launch(start = CoroutineStart.ATOMIC) {
+                try {
                     currentCoroutineContext().ensureActive()
-                    val count = source.readAt(at + done, bytes, done, length - done)
-                    if (count == -1) throw EndOfSourceException("ZIP input was truncated")
-                    check(count in 1..(length - done)) { "Invalid ZIP source read count" }
-                    done += count
+                    require(position.isFinite() && position >= 0 && position == position.toLong().toDouble() && length in 1..65536)
+                    val at = position.toLong(); require(at <= size && length.toLong() <= size - at)
+                    val bytes = ByteArray(length); var done = 0
+                    while (done < length) {
+                        currentCoroutineContext().ensureActive()
+                        val count = source.readAt(at + done, bytes, done, length - done)
+                        if (count == -1) throw EndOfSourceException("ZIP input was truncated")
+                        check(count in 1..(length - done)) { "Invalid ZIP source read count" }
+                        done += count
+                    }
+                    resolve(bytes.toInt8Array())
+                } catch (error: Throwable) {
+                    failure = error
+                    reject(sourceError(error.message ?: "ZIP source read failed"))
                 }
-                bytes.toInt8Array()
-            } catch (error: Throwable) { failure = error; throw error }
-            finally { supervisor.complete() }
+            }
         }
     }
 }

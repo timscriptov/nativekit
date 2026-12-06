@@ -26,6 +26,18 @@ private fun delayed(url: String): Promise<DelayedZip> = js("import(/* webpackIgn
 
 class WasmZipTest {
     private suspend fun runtime(): ZipRuntime = ZipRuntime.open()
+    @Test fun sourceBridgeSettlesErrorsWithoutCancellingItsCallingOperation() = runTest {
+        val failure = IoException("Input device failed")
+        val source = object : RandomAccessSource {
+            override suspend fun size(): Long = 1
+            override suspend fun readAt(position: Long, destination: ByteArray, offset: Int, length: Int): Int = throw failure
+            override suspend fun close() {}
+        }
+        val bridge = WasmZipSourceBridge(source, 1, currentCoroutineContext())
+        assertFails { bridge.provider.read(0.0, 1).await() }
+        assertSame(failure, bridge.failure)
+        currentCoroutineContext().ensureActive()
+    }
     @Test fun typedZipWritesOpfsAndCopiesEntryStreamsWithinTheSameRuntime() = runTest {
         val directory = directory().await(); val name = fileName(); val handle = directory.getFileHandle(name, create()).await()
         try {
