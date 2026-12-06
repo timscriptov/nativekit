@@ -21,6 +21,40 @@ class NativeZipTest {
             return destination.snapshot()
         } finally { destination.close() }
     }
+    @Test fun anEntryCanBeCopiedIntoAnotherArchiveOnTheSameRuntime() = runBlocking<Unit> {
+        runtime().use { runtime ->
+            val payload = ByteArray(150_000) { (it * 17).toByte() }
+            val input = runtime.openArchive(ByteArraySource(fixture(runtime, payload)))
+            val output = ByteArraySink(512 * 1024)
+            runtime.createArchive(output, closeSink = false).use { writer ->
+                input.openEntry(1).use { entry -> writer.addFile("copied.bin", entry); assertTrue(entry.verified) }
+                writer.finish()
+            }
+            input.close()
+            runtime.openArchive(ByteArraySource(output.snapshot())).use { copied ->
+                copied.openEntry(0).use { assertContentEquals(payload, it.readByteArray(payload.size)) }
+            }
+            output.close()
+        }
+    }
+    @Test fun foreignCallbacksRejectRuntimeReentryWithoutBlockingOtherArchives() = runBlocking<Unit> {
+        runtime().use { runtime ->
+            val payload = byteArrayOf(1, 2, 3)
+            val encoded = fixture(runtime, payload)
+            val existing = runtime.openArchive(ByteArraySource(encoded))
+            val source = object : RandomAccessSource {
+                override suspend fun size(): Long = encoded.size.toLong()
+                override suspend fun readAt(position: Long, destination: ByteArray, offset: Int, length: Int): Int {
+                    existing.openEntry(1).close()
+                    error("Reentry should have failed")
+                }
+                override suspend fun close() {}
+            }
+            assertFailsWith<IllegalStateException> { runtime.openArchive(source) }
+            existing.openEntry(1).use { assertContentEquals(payload, it.readByteArray(payload.size)) }
+            existing.close()
+        }
+    }
     @Test fun actualRustRuntimeStreamsOwnedIoResourcesAndChecksIntegrityOnlyAtEof() = runBlocking<Unit> {
         runtime().use { runtime ->
             val payload = ByteArray(190_000) { (it * 17 + it / 31).toByte() }
