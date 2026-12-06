@@ -26,7 +26,7 @@ private class QrApi(val library: QrLibrary) {
 }
 
 /** CPU codec with serialized calls and disposal. Does not open a camera or use a JVM. */
-public class NativeQrCodec private constructor(private val api: QrApi, private val handle: ULong) : QrCodec {
+internal class NativeQrCodec private constructor(private val api: QrApi, private val handle: ULong) : QrCodec {
     private val lock = SynchronizedObject()
     private var closed = false
     private fun alive() {

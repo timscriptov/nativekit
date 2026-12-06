@@ -77,7 +77,14 @@ public interface QrCodec : AutoCloseable {
     public fun encodeBytes(bytes: ByteArray, correction: QrErrorCorrection = QrErrorCorrection.Medium): QrCode
     public fun decodeLuma(width: Int, height: Int, pixels: ByteArray, rowStride: Int = width): List<QrDetection>
     public fun decodeRgba(width: Int, height: Int, pixels: ByteArray, rowStride: Int = width * 4): List<QrDetection>
+
+    public companion object {
+        /** Opens an owned CPU codec using the packaged runtime on the current host. */
+        public suspend fun open(): QrCodec = platformQrCodec()
+    }
 }
+
+internal expect suspend fun platformQrCodec(): QrCodec
 
 /** A factory can be shared by screens; each codec owns its mutable recognition state. */
 public fun interface QrCodecFactory { public fun create(): QrCodec }

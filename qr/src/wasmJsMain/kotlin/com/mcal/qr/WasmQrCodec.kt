@@ -7,7 +7,7 @@ import kotlinx.coroutines.await
 import org.khronos.webgl.*
 
 /** Rust CPU codec for browsers and Node. Package the matching qr resources beside the application. */
-public class WasmQrCodec internal constructor(private var bridge: QrBridge?) : QrCodec {
+internal class WasmQrCodec internal constructor(private var bridge: QrBridge?) : QrCodec {
     private fun alive(): QrBridge = checkNotNull(bridge) { "QR codec is closed" }
     override fun encodeText(text: String, correction: QrErrorCorrection): QrCode = encode(qrTextBytes(text), 0, correction)
     override fun encodeBytes(bytes: ByteArray, correction: QrErrorCorrection): QrCode = encode(bytes, 1, correction)
@@ -76,7 +76,7 @@ private fun resolveModuleUrl(path: String): String = js("new URL(path, globalThi
 private fun closeLate(pending: Promise<QrBridge>): Unit = js("{ pending.then(value => value.close(), () => {}).catch(() => {}); }")
 
 /** Compiled code only. Share a factory; keep a separate decoder for each camera/session. */
-public class WasmQrRuntime private constructor(private var runtime: QrRuntimeBridge?) : QrCodecFactory, AutoCloseable {
+internal class WasmQrRuntime private constructor(private var runtime: QrRuntimeBridge?) : QrCodecFactory, AutoCloseable {
     override fun create(): WasmQrCodec = WasmQrCodec(checkNotNull(runtime) { "QR runtime is closed" }.createCodec())
     /** Existing codecs own their instances and remain valid. No new codecs can be created. */
     override fun close() { runtime = null }

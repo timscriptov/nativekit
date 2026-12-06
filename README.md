@@ -29,6 +29,13 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 The modules use their own runtime and do not depend on Jetpack Compose or Koin.
 Packages remain under `com.mcal`.
 
+Public types and default factories belong in `commonMain`; host drivers are an
+implementation detail. New APIs must preserve ownership, cancellation and error
+semantics across targets. Platform limitations must be exposed as capabilities
+or typed errors without requiring platform-specific application code. Existing
+graphics, text, file and system host entry points are still being consolidated
+under this contract.
+
 JitPack publishes the Kotlin libraries for all declared targets. Native binaries
 are distributed as versioned Maven ZIP archives. APIs remain under development
 before the first stable release.
