@@ -60,7 +60,7 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
   alive();check(frameOpen){"No frame to present"}
   try {
    val output=ArrayList<WgpuQuad>();val clips=ArrayList<Rect>();clips+=Rect(0f,0f,width/scale,height/scale)
-   fun add(quad:WgpuQuad){if(clips.last().width>0 && clips.last().height>0)output+=quad.copy(clip=clips.last())}
+   fun add(quad:WgpuQuad){if(quad.bounds.width>0 && quad.bounds.height>0 && clips.last().width>0 && clips.last().height>0)output+=quad.copy(clip=clips.last())}
    for(command in commands)when(command){
     is DrawCommand.PushClip->clips+=clips.last().intersect(command.rect)
     DrawCommand.PopClip->{check(clips.size>1){"Unbalanced render clips"};clips.removeAt(clips.lastIndex)}
@@ -68,6 +68,7 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
     is DrawCommand.Glass->add(WgpuQuad(command.bounds,command.tint,WgpuBrush.Glass,command.radius))
     is DrawCommand.Line->{val dx=command.x2-command.x1;val dy=command.y2-command.y1;val length=sqrt(dx*dx+dy*dy);if(length>0)add(WgpuQuad(Rect((command.x1+command.x2-length)/2,(command.y1+command.y2-command.width)/2,length,command.width),command.color,radius=command.width/2,rotation=atan2(dy,dx)))}
     is DrawCommand.Pixels->{
+     if(command.bounds.width<=0f || command.bounds.height<=0f)continue
      require(command.width>0 && command.height>0 && command.width.toLong()*command.height<=Int.MAX_VALUE/4 && command.rgba.size.toLong()==command.width.toLong()*command.height*4)
      val image=images.getOrPut(command.source){Image(id(),Long.MIN_VALUE,0,0,frame)}
      if(image.serial!=command.serial || image.width!=command.width || image.height!=command.height){kernel.upload(image.id,command.width,command.height,command.rgba);image.serial=command.serial;image.width=command.width;image.height=command.height};image.used=frame

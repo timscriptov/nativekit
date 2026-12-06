@@ -5,7 +5,9 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | Module | Purpose |
 | --- | --- |
 | `ui` | Declarative UI, layout, lazy lists, text input, focus, themes and widgets |
-| `rhi` | Graphics contracts and a typed Kotlin/Native boundary to Rust/wgpu |
+| `rhi` | Graphics device, glyph atlas and a typed Kotlin/Native boundary to Rust/wgpu |
+| `text` | Font registration, shaping, rasterization, UTF-16 carets and selection |
+| `input` | Keyboards, pointers, precise scrolling and controller navigation |
 | `di` | Singleton, factory and scoped dependency ownership |
 | `navigation` | Typed routes, entry identities, results and back-stack snapshots |
 | `viewmodel` | Structured coroutine ownership and resource cleanup |
@@ -108,8 +110,35 @@ NATIVEKIT_WGPU_LIBRARY="$PWD/renderer/target/debug/libnativekit_renderer.so" \
   ./gradlew :rhi:linuxX64Test -PwgpuTests=true
 ```
 
+## Fonts and input
+
+`text` is independent of the GPU. Its Rust library uses cosmic-text to shape and
+rasterize explicitly registered fonts; the Kotlin API reports UTF-16 positions,
+grapheme boundaries, bidi carets and selection rectangles. `WgpuGraphicsDevice`
+uses those layouts for both measurements and GPU glyph placement. It owns its
+renderer kernel and borrows the text engine from the surrounding owner.
+
+Bundled fonts and their OFL licenses are in `text/src/resources/fonts`; the
+`text` publication includes a `resources` classifier JAR. Hosts register the
+fonts before creating layouts and ship the separately built native library.
+
+```sh
+cargo test --locked --manifest-path text/native/Cargo.toml
+NATIVEKIT_TEXT_LIBRARY="$PWD/text/native/target/debug/libnativekit_text.so" \
+NATIVEKIT_FONT_DIRECTORY="$PWD/text/src/resources/fonts" \
+  ./gradlew :text:linuxX64Test -PtextTests=true
+```
+
+`InputDispatcher` normalizes key repeats, tracks pressed input and synthesizes
+releases when focus or a device is lost. Scoped listeners route modal input
+before lower-priority consumers. Platform hosts submit logical key, pointer,
+IME, scroll and controller events; `KeyMaps` translates common platform codes.
+`UiInputController` connects a dispatcher to a scene. Close it when its UI owner
+is disposed and advance its controller navigation while `needsFrame` is true.
+
 ## License
 
-MIT. The Fluent Emoji artwork retains its upstream MIT license in
+MIT for the library source. Bundled fonts retain their individual OFL licenses.
+The Fluent Emoji artwork retains its upstream MIT license in
 `emoji/src/resources/emoji/LICENSE-Fluent-Emoji.txt`.
 Source provenance is recorded in the corresponding modules.
