@@ -45,7 +45,13 @@ public abstract class GenerateAndroidLauncher : DefaultTask() {
                 import platform.posix.size_t
                 @CName("ANativeActivity_onCreate")
                 fun nativeKitOnCreate(activity: COpaquePointer?, state: COpaquePointer?, size: size_t) {
-                    if (activity != null) com.mcal.platform.android.NativeKitAndroid.start(activity, $factory())
+                    if (activity == null) return
+                    try {
+                        com.mcal.platform.android.NativeKitAndroid.start(activity, $factory())
+                    } catch (error: Throwable) {
+                        platform.android.__android_log_write(platform.android.ANDROID_LOG_ERROR, "NativeKit", error.stackTraceToString())
+                        platform.android.ANativeActivity_finish(activity.reinterpret())
+                    }
                 }
             """.trimIndent() + "\n")
         }
@@ -162,6 +168,7 @@ public class NativeKitApplicationPlugin : Plugin<Project> {
         dependencies.add(fonts.name, "com.github.timscriptov.nativekit:text:$version:resources@jar")
         val prepareFonts = tasks.register("prepareNativeKitFonts", Sync::class.java) {
             it.from(provider { zipTree(fonts.singleFile) })
+            it.exclude("META-INF/**")
             it.into(layout.buildDirectory.dir("generated/nativekit/fonts"))
         }
         android.sourceSets.getByName("main").assets.srcDir(prepareFonts)

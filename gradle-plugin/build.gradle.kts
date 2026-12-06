@@ -1,5 +1,5 @@
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm")
     `java-gradle-plugin`
 }
 repositories { google(); mavenCentral() }
