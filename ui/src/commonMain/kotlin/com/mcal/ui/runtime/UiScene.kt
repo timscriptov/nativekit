@@ -345,7 +345,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                 if (key in usedLazyLists) false
                 else {
                     value.state.invalidate = {}
-                    value.pager?.invalidate = {}
+                    value.pager?.detach()
                     remembered.keys.removeAll { it.startsWith(value.prefix) }
                     true
                 }

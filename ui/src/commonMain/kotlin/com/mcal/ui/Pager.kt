@@ -48,6 +48,7 @@ private fun UiScope.pager(
     if (horizontal) LazyRow(modifier.clipToBounds(), state.list, spacing, content = provider)
     else LazyColumn(modifier.clipToBounds(), state.list, spacing, content = provider)
     val node = children.last() as UiNode.LazyList
+    state.attach(node.runtime)
     node.runtime.pager = state
     node.runtime.pageSize = size
     node.runtime.userScrollEnabled = enabled

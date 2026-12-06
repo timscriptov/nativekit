@@ -33,6 +33,19 @@ public class PagerState(
 
     internal val list = LazyListState(initialPage)
     internal var invalidate: () -> Unit = {}
+    private var owner: Any? = null
+    internal fun attach(value: Any) {
+        check(owner == null || owner === value) { "A PagerState cannot belong to two pagers" }
+        owner = value
+    }
+    internal fun detach() {
+        endGesture(cancelled = true)
+        animation = null
+        quietTime = null
+        isScrollInProgress = false
+        owner = null
+        invalidate = {}
+    }
     private var extent = 0f
     private var initial = true
     private var animation: Animation? = null

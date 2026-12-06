@@ -478,11 +478,12 @@ internal class UiLayout(
             when (val size = runtime.pageSize) {
                 com.mcal.ui.pager.PageSize.Fill -> visibleSize
                 is com.mcal.ui.pager.PageSize.Fixed -> minOf(size.size, visibleSize)
-            }.also { extent -> it.measure(extent + node.gap) }
+            }.also { extent -> if (visibleSize > 0f) it.measure(extent + node.gap) }
         }
         val sizes = runtime.sizes(if (horizontal) innerHeight else innerWidth, node.gap, horizontal)
         state.totalItemsCount = count
-        if (count == 0 || visibleSize == 0f) {
+        if (visibleSize == 0f && count > 0) return Measure(node, width, height)
+        if (count == 0) {
             state.firstVisibleItemIndex = 0
             state.firstVisibleItemScrollOffset = 0f
             state.canScrollForward = false
