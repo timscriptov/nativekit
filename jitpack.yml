@@ -1,4 +1,4 @@
 jdk:
   - openjdk17
 install:
-  - ./gradlew publishToMavenLocal -PdevTarget=all --no-daemon --max-workers=1 --console=plain
+  - ./gradlew publishToMavenLocal -PdevTarget=all -Pkotlin.native.disableCompilerDaemon=false --no-daemon --max-workers=1 --console=plain
