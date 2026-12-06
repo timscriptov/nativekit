@@ -49,6 +49,10 @@ class WgpuFontDrawingTest {
     for(c in 0..3){val want=if(c==3)alpha else ((expected.rgba[source+c].toInt() and 255)*alpha+127)/255;val got=actual[at+c].toInt() and 255;assertTrue(kotlin.math.abs(want-got)<=2,"pixel ($xx,$yy,$c): GPU=$got CPU=$want")}
    }
    assertTrue(ink>100)
+   device.clearContentCaches()
+   val restored=device.beginFrame(0);restored.submit(DrawCommand.Text(value,4f,4f,20f,color));device.present()
+   assertContentEquals(actual,raw.readPixels(),"Changing a content owner must rebuild the glyph atlas with the same pixels")
+   assertEquals(0,layout.caret(0).offset)
    val stale=frame;device.beginFrame(0);assertFailsWith<IllegalStateException>{stale.submit(DrawCommand.Line(0f,0f,1f,1f,1f,-1))};device.present()
   }finally{layout.close();device.close();text.close()}
  }

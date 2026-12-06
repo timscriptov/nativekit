@@ -16,8 +16,11 @@ private class RecordingKernel : WgpuKernel {
     val images = mutableMapOf<ULong, Long>()
     var maximumBytes = 0L
     var presented = 0
+    var uploads = 0
+    var closed = false
     override fun resize(width: Int, height: Int, scale: Float) {}
     override fun upload(image: ULong, width: Int, height: Int, pixels: ByteArray, mask: Boolean) {
+        uploads++
         images[image] = pixels.size.toLong()
         maximumBytes = maxOf(maximumBytes, images.values.sum())
     }
@@ -27,12 +30,74 @@ private class RecordingKernel : WgpuKernel {
         presented++
         return WgpuFrame.Presented
     }
-    override fun close() { images.clear() }
+    override fun close() { closed = true; images.clear() }
 }
 
 class WgpuCacheTest {
     private fun picture(source: String, serial: Long = 1, edge: Int = 2, x: Float = 0f) =
         DrawCommand.Pixels(source, serial, edge, edge, ByteArray(edge * edge * 4), Rect(x, 0f, 4f, 4f))
+
+    @Test fun resourceChangesAndOwnerChangesCannotReuseAnotherFilesPixels() {
+        val kernel = RecordingKernel()
+        val device = WgpuGraphicsDevice(kernel, NoText)
+        device.resize(20, 20)
+        device.beginFrame(0).submit(picture("preview").copy(resource = "first-file"))
+        device.present()
+        device.beginFrame(0).submit(picture("preview").copy(resource = "second-file"))
+        device.present()
+        assertEquals(2, kernel.uploads)
+        device.clearContentCaches()
+        assertTrue(kernel.images.isEmpty())
+        assertFalse(kernel.closed)
+        val frame = device.beginFrame(0)
+        assertFailsWith<IllegalStateException> { device.clearContentCaches() }
+        frame.submit(picture("preview").copy(resource = "second-file"))
+        device.present()
+        assertEquals(3, kernel.uploads)
+        assertEquals(1, kernel.images.size)
+        device.close()
+    }
+
+    @Test fun changingContentOwnersReleasesTextWithoutClosingTheBorrowedFontEngine() {
+        var created = 0
+        var released = 0
+        var fontsClosed = false
+        val text = object : TextEngine by NoText {
+            override fun layout(text: String, style: TextStyle): TextLayout {
+                created++
+                val content = text
+                val typography = style
+                return object : TextLayout {
+                    override val text = content
+                    override val style = typography
+                    override val metrics = TextMetrics(50f, 20f, 1, 0, text.length)
+                    override val glyphs = emptyList<TextGlyph>()
+                    override val graphemeBoundaries = emptyList<Int>()
+                    override fun caret(offset: Int, affinity: CaretAffinity): TextCaret = error("Unused")
+                    override fun hit(x: Float, y: Float): TextCaret = error("Unused")
+                    override fun selection(start: Int, end: Int): List<TextRect> = error("Unused")
+                    override fun close() { released++ }
+                }
+            }
+            override fun close() { fontsClosed = true }
+        }
+        val kernel = RecordingKernel()
+        val device = WgpuGraphicsDevice(kernel, text)
+        repeat(2) { device.measureText("account one", 20f) }
+        assertEquals(1, created)
+        device.clearContentCaches()
+        assertEquals(1, released)
+        assertFalse(fontsClosed)
+        assertFalse(kernel.closed)
+        device.measureText("account one", 20f)
+        assertEquals(2, created)
+        device.close()
+        assertEquals(2, released)
+        assertFalse(fontsClosed)
+        assertTrue(kernel.closed)
+        text.close()
+        assertTrue(fontsClosed)
+    }
 
     @Test fun previousFramesEvictBeforeUploadAndInvisibleMediaConsumesNoBudget() {
         val kernel = RecordingKernel()

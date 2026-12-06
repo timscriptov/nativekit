@@ -10,7 +10,7 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
  private val commands=ArrayList<DrawCommand>()
  private data class TextKey(val text:String,val style:TextStyle)
  private val layouts=linkedMapOf<TextKey,TextLayout>()
- private data class Image(val id:ULong,var serial:Long,var width:Int,var height:Int,var used:Long)
+ private data class Image(val id:ULong,var serial:Long,var width:Int,var height:Int,var used:Long,var resource:String?=null)
  private val images=linkedMapOf<String,Image>()
  private class Page(val id:ULong,val edge:Int,val format:GlyphFormat){val pixels=ByteArray(edge*edge*if(format==GlyphFormat.Coverage8)1 else 4);var x=1;var y=1;var row=0;var dirty=false;var used=0L}
  private data class Slot(val page:Page,val x:Int,val y:Int,val width:Int,val height:Int,val left:Int,val top:Int)
@@ -80,7 +80,7 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
      require(command.width>0 && command.height>0 && command.width.toLong()*command.height<=Int.MAX_VALUE/4 && command.rgba.size.toLong()==command.width.toLong()*command.height*4)
      val previous=images[command.source]
      // A source must describe one immutable image version throughout a submitted frame.
-     if(previous?.used==frame)require(previous.serial==command.serial && previous.width==command.width && previous.height==command.height){"An image source changed within one frame"}
+     if(previous?.used==frame)require(previous.serial==command.serial && previous.width==command.width && previous.height==command.height && previous.resource==command.resource){"An image source changed within one frame"}
      val bytes=command.width.toLong()*command.height*4
      if(bytes>imageBytesLimit)throw WgpuResourceLimitException("Image exceeds the image cache budget")
      while(images.values.sumOf{it.width.toLong()*it.height*4}-(previous?.let{it.width.toLong()*it.height*4} ?: 0)+bytes>imageBytesLimit || previous==null && images.size>=imageCacheLimit){
@@ -89,7 +89,7 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
       kernel.removeImage(old.value.id);images.remove(old.key)
      }
      val image=previous ?: Image(id(),Long.MIN_VALUE,0,0,frame).also{images[command.source]=it}
-     if(image.serial!=command.serial || image.width!=command.width || image.height!=command.height){kernel.upload(image.id,command.width,command.height,command.rgba);image.serial=command.serial;image.width=command.width;image.height=command.height};image.used=frame
+     if(image.serial!=command.serial || image.width!=command.width || image.height!=command.height || image.resource!=command.resource){kernel.upload(image.id,command.width,command.height,command.rgba);image.serial=command.serial;image.width=command.width;image.height=command.height;image.resource=command.resource};image.used=frame
      val region=command.sourceRect;val ratio=command.width.toFloat()/command.height;val box=command.bounds.width/command.bounds.height
      val uv=if(region!=null)Rect(region.x/command.width,region.y/command.height,region.width/command.width,region.height/command.height)else if(ratio>box){val w=box/ratio;Rect((1-w)/2,0f,w,1f)}else{val h=ratio/box;Rect(0f,(1-h)/2,1f,h)}
      add(WgpuQuad(command.bounds,-1,WgpuBrush.Image,command.radius,uv=uv,image=image.id))
@@ -114,6 +114,17 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
    lastFrame=kernel.render(clear,output)
 
   }finally{frameOpen=false;commands.clear()}
+ }
+ /** Forget account-owned text and pixels between frames without replacing the GPU or font engine. */
+ public fun clearContentCaches(){
+  alive();check(!frameOpen){"Content caches cannot be cleared while a frame is being recorded"}
+  var failure:Throwable?=null
+  fun release(block:()->Unit){try{block()}catch(error:Throwable){if(failure==null)failure=error else if(failure!==error)failure!!.addSuppressed(error)}}
+  release{clearText()}
+  images.values.forEach{image->release{kernel.removeImage(image.id)}}
+  pages.forEach{page->release{kernel.removeImage(page.id)}}
+  images.clear();pages.clear();glyphs.clear()
+  failure?.let{throw it}
  }
  private fun clearText(){var failure:Throwable?=null;layouts.values.forEach{try{it.close()}catch(e:Throwable){if(failure==null)failure=e else failure!!.addSuppressed(e)}};layouts.clear();failure?.let{throw it}}
  override fun close(){if(closed)return;closed=true;frameOpen=false;commands.clear();var failure:Throwable?=null;try{clearText()}catch(e:Throwable){failure=e};images.clear();glyphs.clear();pages.clear();try{kernel.close()}catch(e:Throwable){if(failure==null)failure=e else failure!!.addSuppressed(e)};failure?.let{throw it}}

@@ -140,6 +140,11 @@ Clipped glyphs consume no atlas slots. Current-frame resources cannot be evicted
 while earlier commands still reference them. If a visible frame exceeds its
 budget, `WgpuResourceLimitException` lets the host reduce media quality and retry.
 
+Call `WgpuGraphicsDevice.clearContentCaches()` between frames when changing the
+account or document owner. It releases text layouts, images and glyph-atlas pages
+while retaining the GPU context and the borrowed font engine. Image cache versions
+include the source resource identity as well as the frame serial.
+
 ## Fonts and input
 
 `text` is independent of the GPU. Its Rust library uses cosmic-text to shape and
