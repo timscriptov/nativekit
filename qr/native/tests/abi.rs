@@ -266,26 +266,69 @@ fn rgba_padding_and_failed_decode_invalidate_previous_results() {
 }
 
 #[test]
-fn handles_reject_cross_thread_calls_and_cannot_be_reused_after_destroy() {
+fn handles_move_between_workers_and_destroyed_ids_are_not_reused() {
     let id = decoder();
+    let mut info = NkQrResultInfo::default();
+    assert_eq!(
+        unsafe { nk_qr_result_info(id, 0, &mut info) },
+        QR_INVALID_ARGUMENT
+    );
+    let before = unsafe { CStr::from_ptr(nk_qr_last_error()) }.to_owned();
     let thread = std::thread::spawn(move || {
-        let mut info = NkQrResultInfo::default();
+        let (info, modules) = encode(b"worker", 0);
+        let (edge, pixels) = raster(info, &modules);
+        let mut count = 0;
         assert_eq!(
-            unsafe { nk_qr_result_info(id, 0, &mut info) },
-            QR_WRONG_THREAD
+            unsafe {
+                nk_qr_decode(
+                    id,
+                    edge,
+                    edge,
+                    edge as usize,
+                    1,
+                    pixels.as_ptr(),
+                    pixels.len(),
+                    &mut count,
+                )
+            },
+            QR_OK
         );
-        assert_eq!(nk_qr_decoder_destroy(id), QR_WRONG_THREAD);
-        let message = unsafe { CStr::from_ptr(nk_qr_last_error()) }
-            .to_str()
-            .unwrap();
-        assert!(message.contains("another thread"));
-        let own = decoder();
-        assert_eq!(nk_qr_decoder_destroy(own), QR_OK);
+        assert_eq!(count, 1);
+        assert_eq!(payload(id), b"worker");
+        assert_eq!(nk_qr_decoder_destroy(id), QR_OK);
     });
     thread.join().unwrap();
-    assert_eq!(nk_qr_decoder_destroy(id), QR_OK);
+    assert_eq!(
+        unsafe { CStr::from_ptr(nk_qr_last_error()) },
+        before.as_c_str()
+    );
     assert_eq!(nk_qr_decoder_destroy(id), QR_INVALID_HANDLE);
     let next = decoder();
     assert!(next > id);
     assert_eq!(nk_qr_decoder_destroy(next), QR_OK);
+}
+
+#[test]
+fn concurrent_disposal_rejects_late_calls_without_reusing_decoder_memory() {
+    let id = decoder();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(5));
+    let threads: Vec<_> = (0..4)
+        .map(|_| {
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                for _ in 0..50 {
+                    let mut count = 0;
+                    let status =
+                        unsafe { nk_qr_decode(id, 1, 1, 1, 1, [255].as_ptr(), 1, &mut count) };
+                    assert!(status == QR_OK || status == QR_INVALID_HANDLE);
+                }
+            })
+        })
+        .collect();
+    barrier.wait();
+    assert_eq!(nk_qr_decoder_destroy(id), QR_OK);
+    for thread in threads {
+        thread.join().unwrap();
+    }
 }

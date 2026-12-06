@@ -4,6 +4,9 @@ use qrcodegen::{QrCode as Symbol, QrCodeEcc};
 mod abi;
 pub use abi::*;
 
+#[cfg(target_arch = "wasm32")]
+mod wasm;
+
 pub const MAX_EDGE: usize = 16_384;
 pub const MAX_PIXELS: usize = 16 * 1024 * 1024;
 pub const MAX_CODES: usize = 64;

@@ -35,3 +35,5 @@ include(":image-editor")
 include(":runtime")
 
 include(":capture")
+
+include(":qr")

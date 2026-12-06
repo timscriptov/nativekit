@@ -6,13 +6,11 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     ptr, slice,
     sync::{Arc, Mutex, OnceLock},
-    thread::ThreadId,
 };
 
 pub const QR_OK: i32 = 0;
 pub const QR_ERROR: i32 = -1;
 pub const QR_INVALID_HANDLE: i32 = -2;
-pub const QR_WRONG_THREAD: i32 = -3;
 pub const QR_BUFFER_SMALL: i32 = -5;
 pub const QR_INVALID_ARGUMENT: i32 = -6;
 
@@ -35,9 +33,9 @@ struct DecoderState {
     decoder: QrDecoder,
     results: Vec<DecodedCode>,
     failed: bool,
+    closed: bool,
 }
 struct Context {
-    owner: ThreadId,
     state: Mutex<DecoderState>,
 }
 struct Registry {
@@ -79,17 +77,10 @@ fn boundary(operation: impl FnOnce() -> Result<()>) -> i32 {
     }
 }
 fn find(registry: &Registry, id: u64) -> Result<&Arc<Context>> {
-    let context = registry
+    registry
         .contexts
         .get(&id)
-        .ok_or_else(|| Failure(QR_INVALID_HANDLE, "QR decoder is unavailable".into()))?;
-    if context.owner != std::thread::current().id() {
-        return Err(Failure(
-            QR_WRONG_THREAD,
-            "QR decoder belongs to another thread".into(),
-        ));
-    }
-    Ok(context)
+        .ok_or_else(|| Failure(QR_INVALID_HANDLE, "QR decoder is unavailable".into()))
 }
 fn context(id: u64, operation: impl FnOnce(&mut DecoderState) -> Result<()>) -> i32 {
     boundary(|| {
@@ -103,6 +94,9 @@ fn context(id: u64, operation: impl FnOnce(&mut DecoderState) -> Result<()>) -> 
             Arc::clone(find(&registry, id)?)
         };
         let mut state = context.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.closed {
+            return Err(Failure(QR_INVALID_HANDLE, "QR decoder is closed".into()));
+        }
         if state.failed {
             return Err(Failure(QR_ERROR, "QR decoder failed; recreate it".into()));
         }
@@ -225,7 +219,6 @@ pub unsafe extern "C" fn nk_qr_decoder_create(out: *mut u64) -> i32 {
         registry.contexts.insert(
             id,
             Arc::new(Context {
-                owner: std::thread::current().id(),
                 state: Mutex::default(),
             }),
         );
@@ -236,12 +229,21 @@ pub unsafe extern "C" fn nk_qr_decoder_create(out: *mut u64) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn nk_qr_decoder_destroy(id: u64) -> i32 {
     boundary(|| {
-        let mut registry = REGISTRY
-            .get_or_init(Default::default)
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        find(&registry, id)?;
-        registry.contexts.remove(&id);
+        let context = {
+            let mut registry = REGISTRY
+                .get_or_init(Default::default)
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let context = Arc::clone(find(&registry, id)?);
+            registry.contexts.remove(&id);
+            context
+        };
+        // Wait for an in-flight call, then reject calls that looked up the old ID
+        // before removal but have not yet acquired this decoder's lock.
+        let mut state = context.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.closed = true;
+        state.results.clear();
+        state.decoder = QrDecoder::default();
         Ok(())
     })
 }
