@@ -23,10 +23,16 @@ common application source. See the [application setup](../README.md#android-appl
 
 IME composition and software keyboard integration, system permission/result
 callbacks, capture, WebView and the remaining system services are still pending.
+
+`FileSystem.applicationData(applicationId)` uses the Android app-private system
+directory. The host initializes it before `NativeKitApplication.create`, copying
+the path without retaining Activity or JNI references. Screens use the common
+I/O API and do not install a storage adapter.
+
 Other platform launchers are also pending. Compiling a target does not establish
 that these drivers exist.
 
-A fresh Maven-only application built a signed APK for ARM64 and x86_64 with
-this default host. Its signature, native entrypoints, runtime/font/license
+The `0.1.0-alpha.6` host built a signed APK for ARM64 and x86_64 in a fresh
+Maven-only application. Its signature, native entrypoints, runtime/font/license
 packaging and 16 KiB alignment passed inspection. Shared input/canvas/cache
 tests passed on Linux. Physical Android device execution has not been verified.

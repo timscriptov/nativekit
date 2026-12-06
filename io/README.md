@@ -1,5 +1,74 @@
 # I/O
 
+`FileSystem.applicationData("com.example.app")` opens application storage through
+one API in `commonMain`. NativeKit selects the OS data directory or browser OPFS;
+application code supplies neither native paths nor browser handles.
+
+```kotlin
+val files = FileSystem.applicationData("com.example.app")
+files.createDirectories("notes")
+files.openWrite("notes/hello.txt").use { output ->
+    output.writeAt(0, "Hello".encodeToByteArray())
+}
+files.openRead("notes/hello.txt").use { input ->
+    input.source(closeUnderlying = false).use { source ->
+        val text = source.readByteArray(maximumBytes = 1024).decodeToString()
+    }
+}
+files.openDirectory("notes").use { entries ->
+    while (true) {
+        val entry = entries.next() ?: break
+        // Consume one name/type at a time; the directory is not materialized.
+    }
+}
+```
+
+The stable application ID creates a separate namespace:
+
+| Target | Application data |
+| --- | --- |
+| Android | NDK-provided internal data directory, then `nativekit/<id>` |
+| Linux | Absolute `XDG_DATA_HOME/<id>`, or `$HOME/.local/share/<id>` |
+| Windows | `LOCALAPPDATA/<id>`, using UTF-16 Win32 APIs |
+| Apple | `NSHomeDirectory()/Library/Application Support/<id>` |
+| Browser | Origin-private `nativekit/<id>` directory |
+
+The NativeKit Android host initializes storage before calling the application's
+`create`. It copies the system directory and retains no Activity/JNI reference.
+Using the I/O module from a custom Android host requires the SDK's opt-in
+`AndroidStorage.initialize` integration point; ordinary NativeKit applications
+do not call it.
+
+Paths are relative, use `/`, and reject traversal, absolute paths and names
+reserved by Windows. Empty paths denote the root for directory/info operations;
+file opens and root deletion reject them. `info` returns null for missing paths
+and reports native links/reparse entries without following the final component.
+Opening paths and creating parent directories can follow native directory aliases.
+This namespace is not a security sandbox against concurrent native filesystem
+changes or other code in the process.
+
+`openWrite` requires existing parents; `OpenExisting` never creates a missing
+file. `delete` removes files, links and empty directories, returning false for
+missing paths. Access/type/I/O errors throw `IoException`. Operations can make
+partial progress before failure or cancellation; they do not provide rollback.
+Each opened file or directory cursor is independently owned and must be closed.
+`list(maximumEntries = ...)` offers bounded collection; `openDirectory` streams
+entries in unspecified order and can observe concurrent changes.
+
+Browser storage requires a [secure context and OPFS support](https://developer.mozilla.org/en-US/docs/Web/API/StorageManager/getDirectory).
+It is subject to origin quotas, eviction and private-browsing restrictions.
+An unavailable storage API throws `StorageUnavailableException`; OS/browser
+failures are reported through the I/O error boundary. File writers retain
+the transactional browser semantics described below.
+
+The same four filesystem conformance scenarios run on Linux and real Chrome
+OPFS. The I/O suite has 15 passing tests on each, including native directory
+aliases and actual browser writer cancellation. All nine native variants and
+the Android host compile; device execution on Android, Windows and Apple has
+not been verified.
+
+## Streams and host files
+
 `Source` and `Sink` stream bytes with coroutine cancellation and explicit resource
 ownership. `RandomAccessSource` and `RandomAccessSink` use 64-bit offsets so an
 archive reader can fetch its directory without materializing the file. `source()`
@@ -7,7 +76,7 @@ and `sink()` add independent cursors; closing an adapter closes its owner unless
 `closeUnderlying = false` is explicit.
 
 ```kotlin
-NativeFiles.openRead(path).use { file ->
+files.openRead("media/source.bin").use { file ->
     file.source(closeUnderlying = false).use { input ->
         destination.sink(closeUnderlying = false).use { output ->
             input.copyTo(output, maximumBytes = 512L * 1024 * 1024)
@@ -22,8 +91,9 @@ operation failure when closing also fails. `IoResource` implements the shared
 disposal through `closeAndJoin()` as they do for ViewModels. Native stdio handles serialize seek,
 read/write and close on I/O workers. POSIX descriptors are close-on-exec from
 creation; Windows opens UTF-16 paths with inheritance disabled. Flush sends stdio
-buffers to the OS; it does not promise a physical disk sync. File paths are host
-paths, without a sandbox or directory traversal policy.
+buffers to the OS; it does not promise a physical disk sync. `NativeFiles`
+remains available for explicit host paths, without a sandbox or directory
+traversal policy. Application-private files use the common `FileSystem` API.
 
 On Wasm, `BrowserFiles.openRead(blob)` reads only requested Blob ranges. The host
 can pass a granted File System Access/OPFS handle to `openRead` or `openWrite`;

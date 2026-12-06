@@ -13,7 +13,7 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | `image-editor` | Immutable photo transforms, adjustments, drawing, layers and shaped text |
 | `input` | Keyboards, pointers, precise scrolling and controller navigation |
 | `capture` | Camera/microphone use cases, lifecycle binding and bounded frame analysis |
-| `io` | Bounded asynchronous byte streams, 64-bit native files and browser Blob/OPFS adapters |
+| `io` | Application storage, streaming directories, asynchronous byte streams and random-access files |
 | `zip` | Streaming ZIP/ZIP64 archives through one Native/Wasm API and asynchronous IO |
 | `runtime-core` | Awaited asynchronous resource disposal and explicit resource owners |
 | `qr` | Text/binary QR encoding and recognition with a shared Rust engine on Native/Wasm |
@@ -228,6 +228,13 @@ Owners form an acyclic graph; they do not create background jobs or global state
 ## Byte streams and files
 
 `io` provides suspending `Source`/`Sink` and `RandomAccessSource`/`RandomAccessSink`.
+`FileSystem.applicationData(applicationId)` selects application storage on every
+declared target, including browser OPFS. It supports portable relative paths,
+file metadata, directory creation, streaming enumeration and deletion of files
+or empty directories. The Android application host supplies its private system
+directory automatically. See [I/O](io/README.md) for the common API and platform
+storage rules.
+
 Stream adapters have independent cursors and explicit ownership. `copyTo` uses a
 bounded buffer and a caller-supplied byte limit; `use` awaits cleanup and preserves
 the original failure if closing also fails. Native files support 64-bit offsets

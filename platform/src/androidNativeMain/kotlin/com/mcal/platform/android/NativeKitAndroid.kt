@@ -2,6 +2,8 @@
 package com.mcal.platform.android
 
 import com.mcal.input.InputDispatcher
+import com.mcal.io.AndroidStorage
+import com.mcal.io.AndroidStorageHostApi
 import com.mcal.lifecycle.*
 import com.mcal.platform.*
 import com.mcal.rhi.*
@@ -20,9 +22,10 @@ import platform.posix.timespec
 import kotlin.coroutines.EmptyCoroutineContext
 
 /** Used by the generated NativeActivity entrypoint, never by commonMain application code. */
+@OptIn(AndroidStorageHostApi::class)
 public object NativeKitAndroid {
     public fun start(activity: COpaquePointer, application: NativeKitApplication) {
-        try { AndroidWindowHost(activity, application).start() }
+        try { AndroidStorage.initialize(activity); AndroidWindowHost(activity, application).start() }
         catch (error: Throwable) {
             androidLog(error.stackTraceToString())
             ANativeActivity_finish(activity.reinterpret())
