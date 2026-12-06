@@ -27,6 +27,10 @@ fn primitives_images_and_atlas_preserve_pixel_and_alpha_contracts() {
             .expect("device");
         let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let pipelines = UiPipelines::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        if let Some(error) = errors.pop().await {
+            panic!("GPU pipeline validation: {error}");
+        }
+        let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let viewport = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("viewport"),
             contents: bytemuck::cast_slice(&[64f32, 64f32, 1f32, 0f32]),
