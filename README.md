@@ -49,7 +49,7 @@ Use the same published revision for every NativeKit module. For example, in a
 Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
-val nativeKit = "c09390e40b69aa0ad8cfaa88b88d39dc6cadb880"
+val nativeKit = "05916fbeccea429202cdafd73819b555553b346f"
 kotlin.sourceSets.commonMain.dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
