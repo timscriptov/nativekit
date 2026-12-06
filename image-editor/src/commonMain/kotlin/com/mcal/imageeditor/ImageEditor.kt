@@ -117,7 +117,8 @@ public object ImageEditor {
     }
 }
 
-internal fun colorText(mask:PixelImage,color:Int,background:Boolean):PixelImage {
+/** Color an RGBA alpha mask; the source stays unchanged. Background adds a rounded white backing. */
+public fun colorText(mask:PixelImage,color:Int,background:Boolean=false):PixelImage {
     val out=ByteArray(mask.rgba.size)
     for(y in 0 until mask.height)for(x in 0 until mask.width){val i=(y*mask.width+x)*4;val alpha=(mask.rgba[i+3].toInt() and 255)/255f
         for(c in 0..2){val value=(color ushr ((2-c)*8)) and 255;out[i+c]=(if(background)255+(value-255)*alpha else value.toFloat()).toInt().toByte()}
