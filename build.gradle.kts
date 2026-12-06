@@ -43,7 +43,9 @@ subprojects {
             }
             applyDefaultHierarchyTemplate()
             sourceSets.getByName("commonTest").dependencies { implementation(kotlin("test")) }
-            compilerOptions.optIn.add("kotlinx.cinterop.ExperimentalForeignApi")
+            targets.withType<KotlinNativeTarget>().configureEach {
+                compilations.configureEach { compilerOptions.options.optIn.add("kotlinx.cinterop.ExperimentalForeignApi") }
+            }
         }
     }
     extensions.configure<PublishingExtension> {

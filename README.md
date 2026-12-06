@@ -18,9 +18,10 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 The modules use their own runtime and do not depend on Jetpack Compose or Koin.
 Packages remain under `com.mcal`.
 
-The repository is being extracted from TeleMesh. The current JitPack build
-publishes Linux x64 and Wasm variants. Additional native renderer artifacts
-and platform verification are required before the first stable release.
+The repository is being extracted from TeleMesh. The initial JitPack snapshot
+contains Linux x64 and Wasm variants; the publication build now selects all
+declared targets. Additional native renderer artifacts and platform verification
+are required before the first stable release.
 
 ## Build
 
