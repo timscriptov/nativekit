@@ -1,0 +1,28 @@
+plugins {
+    kotlin("jvm")
+    `java-gradle-plugin`
+}
+repositories { google(); mavenCentral() }
+dependencies {
+    implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21")
+    implementation("com.android.tools.build:gradle:8.13.2")
+    testImplementation(gradleTestKit())
+    testImplementation(kotlin("test"))
+}
+kotlin { jvmToolchain(17) }
+gradlePlugin {
+    plugins.create("nativeKitApplication") {
+        id = "com.mcal.nativekit.application"
+        implementationClass = "com.mcal.nativekit.gradle.NativeKitApplicationPlugin"
+        displayName = "NativeKit application"
+        description = "Native Android launcher and packaged NativeKit runtime for commonMain applications"
+    }
+}
+val pluginVersion = tasks.register<WriteProperties>("writeNativeKitVersion") {
+    destinationFile.set(layout.buildDirectory.file("generated/plugin-version/nativekit-version.properties"))
+    property("version", project.version.toString())
+}
+tasks.processResources {
+    from(rootProject.file("runtime/native-artifacts.properties")) { rename { "nativekit-runtime.properties" } }
+    from(pluginVersion.flatMap { it.destinationFile })
+}

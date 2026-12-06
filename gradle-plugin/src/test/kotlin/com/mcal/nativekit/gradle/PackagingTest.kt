@@ -1,0 +1,60 @@
+package com.mcal.nativekit.gradle
+
+import org.gradle.testfixtures.ProjectBuilder
+import java.io.File
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.test.*
+
+class PackagingTest {
+    @Test fun launcherEscapesLabelsAndRequiresAClassNameRatherThanInjectedCode() {
+        val project = ProjectBuilder.builder().build()
+        val task = project.tasks.create("launcher", GenerateAndroidLauncher::class.java)
+        task.directory.set(File(project.projectDir, "launcher"))
+        task.applicationFactory.set("example.DemoApplication")
+        task.label.set("My & your <app> \"test\"")
+        task.generate()
+        val xml = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File(task.directory.get().asFile, "AndroidManifest.xml"))
+        assertEquals("My & your <app> \"test\"", xml.getElementsByTagName("application").item(0).attributes.getNamedItem("android:label").nodeValue)
+        val source = File(task.directory.get().asFile, "kotlin/NativeKitAndroidEntry.kt").readText()
+        assertTrue("example.DemoApplication()" in source)
+        task.applicationFactory.set("example.DemoApplication(); error(\"injected\")")
+        assertFailsWith<IllegalArgumentException> { task.generate() }
+    }
+    private fun archive(file: File, files: Map<String, ByteArray>): String {
+        ZipOutputStream(file.outputStream()).use { zip -> files.forEach { (name, bytes) ->
+            zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
+        } }
+        return MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+    }
+    @Test fun invalidChecksumsPreservePreviouslyVerifiedFiles() {
+        val project = ProjectBuilder.builder().build()
+        val file = File(project.projectDir, "runtime.zip")
+        archive(file, mapOf("lib/libnativekit_runtime.so" to byteArrayOf(1, 2)))
+        val task = project.tasks.create("runtime", PrepareAndroidRuntime::class.java)
+        val output = File(project.projectDir, "output").apply { mkdirs() }
+        val original = File(output, "keep.txt").apply { writeText("previous") }
+        task.archive.set(file); task.abi.set("arm64-v8a"); task.directory.set(output); task.sha256.set("0".repeat(64))
+        assertFailsWith<IllegalStateException> { task.unpack() }
+        assertEquals("previous", original.readText())
+    }
+    @Test fun verifiedRuntimeIncludesLicensesAndRejectsTraversal() {
+        val project = ProjectBuilder.builder().build()
+        val file = File(project.projectDir, "runtime.zip")
+        val files = mapOf("lib/libnativekit_runtime.so" to byteArrayOf(1, 2),
+            "licenses/component/LICENSE" to "MIT".encodeToByteArray(), "include/private.h" to byteArrayOf(9))
+        val task = project.tasks.create("runtime", PrepareAndroidRuntime::class.java)
+        task.archive.set(file); task.abi.set("arm64-v8a")
+        task.directory.set(File(project.projectDir, "output")); task.sha256.set(archive(file, files))
+        task.unpack()
+        assertContentEquals(byteArrayOf(1, 2), File(task.directory.get().asFile, "jni/arm64-v8a/libnativekit_runtime.so").readBytes())
+        assertEquals("MIT", File(task.directory.get().asFile, "assets/licenses/nativekit/arm64-v8a/licenses/component/LICENSE").readText())
+        assertFalse(File(task.directory.get().asFile, "include").exists())
+        task.sha256.set(archive(file, files + ("licenses/../../../../../../../../outside.txt" to byteArrayOf(8))))
+        assertFailsWith<IllegalStateException> { task.unpack() }
+        assertFalse(File(project.projectDir, "outside.txt").exists())
+    }
+}
