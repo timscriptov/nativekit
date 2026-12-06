@@ -113,7 +113,7 @@ public class NativeWgpuContext private constructor(private val api: Api, private
         public fun open(width: Int,height: Int,scale: Float = 1f,surface: WgpuSurface = WgpuSurface(WgpuSurface.Kind.Offscreen),backend: WgpuBackend = WgpuBackend.Auto,software: Boolean = false,libraryPath: String? = null): NativeWgpuContext {
             require(width > 0 && height > 0 && scale.isFinite() && scale > 0f && backend != WgpuBackend.WebGPU)
             check(sizeOf<COpaquePointerVar>() == 8L) { "NativeKit currently targets 64-bit native platforms" }
-            val library=WgpuLibrary.open(libraryPath)
+            val library=openWgpuLibrary(libraryPath)
             var api:Api?=null;var handle=0uL
             try {
                 val calls=Api(library);api=calls

@@ -1,10 +1,12 @@
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 plugins { alias(libs.plugins.kotlin.multiplatform) }
 kotlin {
-    val native = sourceSets.getByName("nativeMain")
-    val posix = sourceSets.create("posixMain") { dependsOn(native) }
-    targets.withType<KotlinNativeTarget>().configureEach {
-        if (name != "mingwX64") compilations.getByName("main").defaultSourceSet.dependsOn(posix)
+    if (targets.withType<KotlinNativeTarget>().isNotEmpty()) {
+        val native = sourceSets.getByName("nativeMain")
+        val posix = sourceSets.create("posixMain") { dependsOn(native) }
+        targets.withType<KotlinNativeTarget>().configureEach {
+            if (name != "mingwX64") compilations.getByName("main").defaultSourceSet.dependsOn(posix)
+        }
     }
     if (providers.gradleProperty("wgpuTests").orNull == "true") {
         sourceSets.matching { it.name == "linuxX64Test" }.configureEach {

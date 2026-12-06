@@ -5,6 +5,7 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | Module | Purpose |
 | --- | --- |
 | `ui` | Declarative UI, layout, lazy lists, text input, focus, themes and widgets |
+| `rhi` | Graphics contracts and a typed Kotlin/Native boundary to Rust/wgpu |
 | `di` | Singleton, factory and scoped dependency ownership |
 | `navigation` | Typed routes, entry identities, results and back-stack snapshots |
 | `viewmodel` | Structured coroutine ownership and resource cleanup |
@@ -18,10 +19,9 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 The modules use their own runtime and do not depend on Jetpack Compose or Koin.
 Packages remain under `com.mcal`.
 
-The repository is being extracted from TeleMesh. The initial JitPack snapshot
-contains Linux x64 and Wasm variants; the publication build now selects all
-declared targets. Additional native renderer artifacts and platform verification
-are required before the first stable release.
+The repository is being extracted from TeleMesh. JitPack publishes the Kotlin
+libraries for all declared targets. Native renderer packaging and application
+integration are still in progress before the first stable release.
 
 ## Build
 
@@ -96,8 +96,17 @@ cargo test --locked --manifest-path renderer/Cargo.toml --features gpu-tests -- 
 ```
 
 The GPU tests require a Vulkan software adapter; the Linux surface test also
-requires an X11 session and the X11 development library. Platform host bindings
-and packaged native renderer binaries are still required for application use.
+requires an X11 session and the X11 development library. The typed
+`NativeWgpuContext` loads that ABI without a JVM or C++ bridge. Native hosts
+provide a surface descriptor and keep window ownership separate from rendering.
+Packaged native renderer binaries are still required for application use.
+
+After building the Rust library, verify the Kotlin/Native boundary on Linux:
+
+```sh
+NATIVEKIT_WGPU_LIBRARY="$PWD/renderer/target/debug/libnativekit_renderer.so" \
+  ./gradlew :rhi:linuxX64Test -PwgpuTests=true
+```
 
 ## License
 
