@@ -14,6 +14,9 @@ use zip::{
     read::{Config, ZipIterable},
 };
 
+mod writer;
+pub use writer::{Compression, Writer};
+
 const CHUNK: usize = 64 * 1024;
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug)]
