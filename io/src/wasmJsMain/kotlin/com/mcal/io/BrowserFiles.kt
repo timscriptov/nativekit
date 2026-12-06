@@ -103,7 +103,11 @@ private class BrowserSink(private val handle: BrowserFileHandle, writer: Browser
             lock.withLock {
                 val active = writer ?: return@withLock
                 writer = null
-                active.close().await()
+                try { active.close().await() }
+                catch (error: Throwable) {
+                    try { active.abort().await() } catch (closeError: Throwable) { if (error !== closeError) error.addSuppressed(closeError) }
+                    throw error
+                }
             }
         }
     }
