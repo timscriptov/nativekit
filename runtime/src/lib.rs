@@ -1,4 +1,4 @@
-//! One native binary for the independently usable graphics and font libraries.
+//! One native binary for the independently usable graphics, font and QR libraries.
 //! Keeping their entry points reachable also permits one Apple static archive,
 //! with one copy of the Rust runtime.
 
@@ -13,10 +13,11 @@ pub extern "C" fn nk_runtime_abi_version() -> u32 {
 ///
 /// # Safety
 /// `name` must identify `length` readable bytes; it may be null only for length zero.
-/// The result has the signature in the corresponding renderer/text C header.
+/// The result has the signature in the corresponding renderer/text/QR C header.
 #[cfg(not(target_arch = "wasm32"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *const c_void {
+    use nativekit_qr::*;
     use nativekit_renderer::native::*;
     use nativekit_text::*;
     if name.is_null() || length == 0 || length > 128 {
@@ -59,6 +60,14 @@ pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *c
         nk_text_selection,
         nk_text_glyph,
         nk_text_raster,
+        nk_qr_abi_version,
+        nk_qr_last_error,
+        nk_qr_encode,
+        nk_qr_decoder_create,
+        nk_qr_decoder_destroy,
+        nk_qr_decode,
+        nk_qr_result_info,
+        nk_qr_result_copy,
     )
 }
 
@@ -66,14 +75,26 @@ pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *c
 mod tests {
     use super::*;
     #[test]
-    fn both_engines_remain_reachable_through_the_shared_binary() {
-        for name in ["nk_renderer_abi_version", "nk_text_abi_version"] {
+    fn engines_remain_reachable_through_the_shared_binary() {
+        for name in [
+            "nk_renderer_abi_version",
+            "nk_text_abi_version",
+            "nk_qr_abi_version",
+        ] {
             let entry = unsafe { nk_runtime_lookup(name.as_ptr(), name.len()) };
             assert!(!entry.is_null());
             let version: extern "C" fn() -> u32 = unsafe { std::mem::transmute(entry) };
             assert_eq!(version(), 1);
         }
-        for name in ["nk_renderer_create", "nk_renderer_render", "nk_text_layout", "nk_text_glyph", "nk_text_raster"] {
+        for name in [
+            "nk_renderer_create",
+            "nk_renderer_render",
+            "nk_text_layout",
+            "nk_text_glyph",
+            "nk_text_raster",
+            "nk_qr_encode",
+            "nk_qr_decode",
+        ] {
             assert!(!unsafe { nk_runtime_lookup(name.as_ptr(), name.len()) }.is_null());
         }
         assert!(unsafe { nk_runtime_lookup(b"unknown".as_ptr(), 7) }.is_null());

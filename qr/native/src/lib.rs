@@ -1,8 +1,12 @@
 //! CPU-only QR encoding and recognition; camera and image codecs belong to the host.
 use qrcodegen::{QrCode as Symbol, QrCodeEcc};
 
+mod abi;
+pub use abi::*;
+
 pub const MAX_EDGE: usize = 16_384;
 pub const MAX_PIXELS: usize = 16 * 1024 * 1024;
+pub const MAX_CODES: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorCorrection {
@@ -165,6 +169,7 @@ impl QrDecoder {
                     corners: code.corners.map(|p| (p.x, p.y)),
                 })
             })
+            .take(MAX_CODES)
             .collect()
     }
 }
