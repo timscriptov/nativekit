@@ -72,6 +72,33 @@ continues cleanup after cancellation or a failed destructor. Concurrent callers
 wait for the same teardown. Synchronous `close` rejects such a scope before
 releasing anything, so dependent work cannot outlive an already closed service.
 
+## Renderer
+
+`renderer` contains the Rust/wgpu frame graph and shared WGSL pipelines for
+rounded shapes, image textures, glyph masks and a blurred glass backdrop.
+It renders into an offscreen texture and presents through the same pipeline
+on native surfaces. Presentation preserves encoded RGB on unorm and sRGB
+swap chains.
+
+The native C interface is declared in `renderer/include/nativekit_renderer.h`.
+Contexts belong to their creating thread; IDs are never reused. Frame commands
+are batched, uploads are copied before returning, and errors stay inside the ABI.
+`NK_RETRY` requests a later frame; `NK_SUSPENDED` skips drawing until the surface
+resumes. Detach before destroying a native window, keep its display connection
+alive until context destruction, and explicitly attach a replacement window.
+Resizing a detached context cannot revive its destroyed surface.
+
+Build with the pinned Rust toolchain:
+
+```sh
+cargo build --locked --manifest-path renderer/Cargo.toml
+cargo test --locked --manifest-path renderer/Cargo.toml --features gpu-tests -- --test-threads=1
+```
+
+The GPU tests require a Vulkan software adapter; the Linux surface test also
+requires an X11 session and the X11 development library. Platform host bindings
+and packaged native renderer binaries are still required for application use.
+
 ## License
 
 MIT. The Fluent Emoji artwork retains its upstream MIT license in
