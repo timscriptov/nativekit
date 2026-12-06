@@ -218,6 +218,12 @@ fn output<T>(address: *mut T) -> Result<()> {
         Ok(())
     }
 }
+unsafe fn descriptor<T: Copy>(address: *const T) -> Result<T> {
+    if address.is_null() || address as usize % align_of::<T>() != 0 {
+        return Err(argument("Invalid ZIP descriptor address"));
+    }
+    Ok(unsafe { *address })
+}
 unsafe fn input<'a>(address: *const u8, length: u64, limit: usize) -> Result<&'a [u8]> {
     if length > limit as u64 || length > isize::MAX as u64 {
         return Err(argument("ZIP input is too large"));
@@ -288,8 +294,8 @@ pub extern "C" fn nk_zip_last_error() -> *const c_char {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nk_zip_reader_open(
-    source: NkZipSource,
-    config: NkZipLimits,
+    source: *const NkZipSource,
+    config: *const NkZipLimits,
     out: *mut u64,
 ) -> i32 {
     boundary(|| {
@@ -297,6 +303,12 @@ pub unsafe extern "C" fn nk_zip_reader_open(
         unsafe {
             *out = 0;
         }
+        let source = unsafe { descriptor(source)? };
+        let config = if config.is_null() {
+            NkZipLimits::default()
+        } else {
+            unsafe { descriptor(config)? }
+        };
         if source.read_at.is_none() {
             return Err(argument("Missing ZIP input callback"));
         }
@@ -505,8 +517,8 @@ pub extern "C" fn nk_zip_stream_destroy(id: u64) -> i32 {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nk_zip_writer_open(
-    sink: NkZipSink,
-    config: NkZipLimits,
+    sink: *const NkZipSink,
+    config: *const NkZipLimits,
     out: *mut u64,
 ) -> i32 {
     boundary(|| {
@@ -514,6 +526,12 @@ pub unsafe extern "C" fn nk_zip_writer_open(
         unsafe {
             *out = 0;
         }
+        let sink = unsafe { descriptor(sink)? };
+        let config = if config.is_null() {
+            NkZipLimits::default()
+        } else {
+            unsafe { descriptor(config)? }
+        };
         if sink.write.is_none() || sink.flush.is_none() {
             return Err(argument("Missing ZIP output callbacks"));
         }

@@ -31,7 +31,7 @@ int main(void) {
     memory_file file = {{0}, 0};
     nk_zip_sink sink = {(uintptr_t)&file, write_bytes, flush_bytes};
     uint64_t writer = 0;
-    check(nk_zip_writer_open(sink, limits, &writer));
+    check(nk_zip_writer_open(&sink, &limits, &writer));
     const char *name = "folder/file.txt";
     check(nk_zip_writer_start(writer, (const uint8_t *)name, strlen(name), 1));
     const uint8_t message[] = "NativeKit archive from C";
@@ -39,7 +39,7 @@ int main(void) {
     check(nk_zip_writer_finish(writer));
     nk_zip_source source = {file.size, (uintptr_t)&file, read_bytes};
     uint64_t reader = 0, count = 0, stream = 0;
-    check(nk_zip_reader_open(source, limits, &reader));
+    check(nk_zip_reader_open(&source, &limits, &reader));
     check(nk_zip_entry_count(reader, &count)); assert(count == 1);
     nk_zip_entry_info info = {0};
     check(nk_zip_entry_info_get(reader, 0, &info));

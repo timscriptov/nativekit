@@ -92,7 +92,7 @@ fn fixture() -> Vec<u8> {
     let mut writer = 0;
     unsafe {
         assert_eq!(
-            nk_zip_writer_open(sink(&output), NkZipLimits::default(), &mut writer),
+            nk_zip_writer_open(&sink(&output), &NkZipLimits::default(), &mut writer),
             ZIP_OK
         );
         let name = "folder/данные.txt";
@@ -122,7 +122,7 @@ fn native_callback_abi_round_trips_names_metadata_chunks_and_verified_eof() {
     let mut reader = 0;
     unsafe {
         assert_eq!(
-            nk_zip_reader_open(source.descriptor(), NkZipLimits::default(), &mut reader),
+            nk_zip_reader_open(&source.descriptor(), &NkZipLimits::default(), &mut reader),
             ZIP_OK
         );
         let mut count = 0;
@@ -179,7 +179,7 @@ fn reader_destroy_waits_for_an_active_callback_and_invalidates_every_child() {
     let mut stream = 0;
     unsafe {
         assert_eq!(
-            nk_zip_reader_open(source.descriptor(), NkZipLimits::default(), &mut reader),
+            nk_zip_reader_open(&source.descriptor(), &NkZipLimits::default(), &mut reader),
             ZIP_OK
         );
         assert_eq!(nk_zip_entry_open(reader, 0, &mut stream), ZIP_OK);
@@ -220,29 +220,33 @@ fn invalid_buffers_and_handles_are_rejected_without_calling_foreign_code() {
     unsafe {
         assert_eq!(
             nk_zip_reader_open(
-                NkZipSource {
+                &NkZipSource {
                     size: 0,
                     context: 0,
                     read_at: None
                 },
-                NkZipLimits::default(),
+                &NkZipLimits::default(),
                 &mut value
             ),
             ZIP_INVALID_ARGUMENT
         );
         assert_eq!(value, 0);
         assert_eq!(
+            nk_zip_reader_open(std::ptr::null(), std::ptr::null(), &mut value),
+            ZIP_INVALID_ARGUMENT
+        );
+        assert_eq!(
             nk_zip_entry_count(0, std::ptr::null_mut()),
             ZIP_INVALID_ARGUMENT
         );
         assert_eq!(
             nk_zip_writer_open(
-                NkZipSink {
+                &NkZipSink {
                     context: 0,
                     write: None,
                     flush: None
                 },
-                NkZipLimits::default(),
+                &NkZipLimits::default(),
                 &mut value
             ),
             ZIP_INVALID_ARGUMENT
@@ -259,7 +263,7 @@ fn sink_failure_is_terminal_and_destroy_does_not_finalize_a_partial_archive() {
     let mut writer = 0;
     unsafe {
         assert_eq!(
-            nk_zip_writer_open(sink(&output), NkZipLimits::default(), &mut writer),
+            nk_zip_writer_open(&sink(&output), &NkZipLimits::default(), &mut writer),
             ZIP_OK
         );
         assert_eq!(nk_zip_writer_start(writer, b"a".as_ptr(), 1, 0), ZIP_OK);

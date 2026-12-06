@@ -30,7 +30,8 @@ enum { NK_ZIP_OK = 0, NK_ZIP_INVALID_ARGUMENT = -1, NK_ZIP_CLOSED = -2,
 uint32_t nk_zip_abi_version(void);
 /* Thread-local, valid until the next operation on the calling thread. */
 const char *nk_zip_last_error(void);
-int32_t nk_zip_reader_open(nk_zip_source, nk_zip_limits, uint64_t *);
+/* Null limits select defaults. Descriptors are copied during open. */
+int32_t nk_zip_reader_open(const nk_zip_source *, const nk_zip_limits *, uint64_t *);
 int32_t nk_zip_reader_destroy(uint64_t);
 int32_t nk_zip_entry_count(uint64_t, uint64_t *);
 int32_t nk_zip_entry_info_get(uint64_t, uint64_t, nk_zip_entry_info *);
@@ -40,7 +41,7 @@ int32_t nk_zip_entry_open(uint64_t, uint64_t, uint64_t *);
  * are never verified. A failed read is terminal. Empty buffers are rejected. */
 int32_t nk_zip_stream_read(uint64_t, uint8_t *, uint64_t, uint32_t *read, uint32_t *verified);
 int32_t nk_zip_stream_destroy(uint64_t);
-int32_t nk_zip_writer_open(nk_zip_sink, nk_zip_limits, uint64_t *);
+int32_t nk_zip_writer_open(const nk_zip_sink *, const nk_zip_limits *, uint64_t *);
 /* kind: 0 = stored file, 1 = deflated file, 2 = directory. */
 int32_t nk_zip_writer_start(uint64_t, const uint8_t *name, uint64_t length, uint32_t kind);
 int32_t nk_zip_writer_write(uint64_t, const uint8_t *, uint64_t length);
