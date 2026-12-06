@@ -1,0 +1,89 @@
+<!doctype html><meta charset="utf-8"><title>ZIP worker test</title><pre id="result">Running</pre>
+<script type="module">
+const module = await WebAssembly.compileStreaming(fetch("/nativekit-zip.wasm"));
+const directory = await navigator.storage.getDirectory();
+const names = [];
+const workers = [];
+function assert(value, message) { if (!value) throw new Error(message); }
+function worker() {
+    const worker = new Worker("/nativekit-zip-worker.mjs", {type: "module"}); workers.push(worker);
+    const pending = new Map(); let next = 1;
+    worker.onmessage = ({data}) => {
+        const request = pending.get(data.id); if (!request) return;
+        pending.delete(data.id);
+        if (data.ok) request.resolve(data.result);
+        else request.reject(Object.assign(new Error(data.error.message), {status: data.error.status}));
+    };
+    worker.onerror = event => {
+        for (const request of pending.values()) request.reject(new Error(event.message)); pending.clear();
+    };
+    return (op, args = {}, transfer = []) => new Promise((resolve, reject) => {
+        const id = next++; pending.set(id, {resolve, reject}); worker.postMessage({id, op, ...args}, transfer);
+    });
+}
+async function file() {
+    const name = "nativekit-zip-" + crypto.randomUUID(); names.push(name);
+    return directory.getFileHandle(name, {create: true});
+}
+async function drain(target, result) {
+    for (const bytes of result.chunks) await target.write(bytes);
+}
+globalThis.finished = (async () => {
+    const a = worker(), b = worker(); await a("init", {module}); await b("init", {module});
+    const data = Uint8Array.from({length: 190000}, (_, i) => (i * 17 + Math.floor(i / 31)) & 255);
+    const target = await file(), writing = await target.createWritable();
+    const {handle: writer} = await a("openOutput");
+    await drain(writing, await a("start", {handle: writer, name: "folder/данные.bin", kind: 1}));
+    for (let offset = 0; offset < data.length; offset += 65536) {
+        const block = data.slice(offset, offset + 65536).buffer;
+        await drain(writing, await a("write", {handle: writer, bytes: block}, [block]));
+        assert(block.byteLength === 0, "Input buffers must transfer to the worker");
+    }
+    const done = await a("finish", {handle: writer}); assert(done.flush, "Finish must request output flush");
+    await drain(writing, done); await writing.close();
+    const blob = await target.getFile(), original = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+    const archive = await a("openBlob", {blob});
+    assert(archive.entries[0].name === "folder/данные.bin" && archive.entries[0].size === data.length, "Real Blob metadata");
+    const {handle: stream} = await a("openEntry", {handle: archive.handle, index: 0});
+    const result = new Uint8Array(data.length); let offset = 0;
+    let first = await a("read", {handle: stream, maximum: 13});
+    assert(!first.verified && first.bytes.length === 13, "Partial read must be unverified");
+    result.set(first.bytes); offset += first.bytes.length;
+    const retained = first.bytes.slice();
+    while (true) {
+        const block = await a("read", {handle: stream, maximum: 65536});
+        if (!block.bytes.length) { assert(block.verified, "EOF CRC verified"); break; }
+        result.set(block.bytes, offset); offset += block.bytes.length;
+    }
+    assert(offset === data.length && result.every((value, i) => value === data[i]), "OPFS ZIP payload round trip");
+    assert(first.bytes.every((value, i) => value === retained[i]), "Read blocks remain owned by the caller");
+    const secondArchive = await b("openBlob", {blob});
+    const {handle: secondStream} = await b("openEntry", {handle: secondArchive.handle, index: 0});
+    await a("closeReader", {handle: archive.handle});
+    let closed = false;
+    try { await a("read", {handle: stream, maximum: 1}); } catch (error) { closed = error.status === -2; }
+    assert(closed, "Archive close invalidates child streams");
+    await a("closeEntry", {handle: stream}); await a("dispose");
+    assert((await b("read", {handle: secondStream, maximum: 1})).bytes[0] === data[0], "Other worker remains independent");
+    await b("closeReader", {handle: secondArchive.handle});
+    const current = new Uint8Array(await crypto.subtle.digest("SHA-256", await (await target.getFile()).arrayBuffer()));
+    assert(current.every((byte, i) => byte === new Uint8Array(original)[i]), "Input OPFS archive never changes while reading");
+
+    const partial = await file(), partialOutput = await partial.createWritable();
+    const {handle: unfinished} = await b("openOutput");
+    await drain(partialOutput, await b("start", {handle: unfinished, name: "partial.txt", kind: 0}));
+    await b("closeOutput", {handle: unfinished}); await partialOutput.close();
+    let invalid = false;
+    try { await b("openBlob", {blob: await partial.getFile()}); } catch (error) { invalid = error.status === -4; }
+    assert(invalid, "An aborted writer never becomes a finalized archive");
+    await b("dispose");
+    return {ok: true, payloadBytes: data.length, archiveBytes: blob.size, checks: [
+        "actual module worker and FileReaderSync Blob ranges", "OPFS forward-only Deflate output",
+        "transferred chunks, owned read bytes and CRC EOF", "owner close and independent workers",
+        "input unchanged and unfinished output rejected"]};
+})().catch(error => ({ok: false, error: String(error.stack ?? error)})).finally(async () => {
+    for (const worker of workers) worker.terminate();
+    for (const name of names) await directory.removeEntry(name);
+});
+globalThis.finished.then(value => { document.querySelector("#result").textContent = JSON.stringify(value); });
+</script>
