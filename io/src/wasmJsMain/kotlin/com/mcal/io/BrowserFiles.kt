@@ -27,7 +27,7 @@ public object BrowserFiles {
     public suspend fun openRead(handle: BrowserFileHandle): RandomAccessSource = openRead(handle.getFile().await())
     /** Closing commits the writer. OpenExisting preserves bytes outside explicitly changed ranges. */
     public suspend fun openWrite(handle: BrowserFileHandle, mode: FileWriteMode = FileWriteMode.CreateOrTruncate): RandomAccessSink {
-        val size = if (mode == FileWriteMode.OpenExisting) checkedSize(handle.getFile().await().size) else 0L
+        val size = if (mode == FileWriteMode.OpenExisting) checkedSize(handle.getFile().await().size.toDouble()) else 0L
         return BrowserSink(handle, newWriter(handle, mode == FileWriteMode.OpenExisting), size)
     }
 }
