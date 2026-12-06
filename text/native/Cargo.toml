@@ -1,0 +1,19 @@
+[package]
+name = "nativekit-text"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[dependencies]
+cosmic-text = { version = "=0.19.0", default-features = false, features = ["std", "swash"] }
+unicode-segmentation = "=1.13.3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "symbols"

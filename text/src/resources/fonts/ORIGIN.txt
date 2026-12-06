@@ -1,0 +1,3 @@
+Inter and JetBrains Mono are redistributed from the TeleMesh resource bundle with their accompanying OFL licenses.
+Noto Sans Arabic, Noto Sans Hebrew and Noto Serif: https://github.com/google/fonts/tree/4662aa00aa3cbe69de11428b65ead922c2ab9683/ofl/
+Unmodified upstream font files; each corresponding OFL license is included.
