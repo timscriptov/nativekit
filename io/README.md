@@ -28,8 +28,10 @@ paths, without a sandbox or directory traversal policy.
 On Wasm, `BrowserFiles.openRead(blob)` reads only requested Blob ranges. The host
 can pass a granted File System Access/OPFS handle to `openRead` or `openWrite`;
 the library does not request permissions. A browser writer is transactional:
-close commits it, flush commits and reopens it, and cancellation/failure aborts
-its transaction. Calls after abort/close fail. Positions beyond JavaScript's exact
+close commits it and flush commits and reopens it. An I/O call that fails or is
+cancelled aborts its transaction. Normal closing, including `use` cleanup, commits
+the bytes already written; `use` does not provide whole-operation rollback.
+Calls after abort/close fail. Positions beyond JavaScript's exact
 integer range are rejected. No whole-file buffer or TeleMesh bridge is involved.
 
 `ByteArraySource` owns its input, and `ByteArraySink` requires a memory limit.
