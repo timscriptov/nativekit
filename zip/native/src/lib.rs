@@ -13,6 +13,8 @@ use zip::{CompressionMethod, read::Config, unstable::read::ZipIterable};
 
 mod writer;
 pub use writer::{Compression, Writer};
+mod abi;
+pub use abi::*;
 
 const CHUNK: usize = 64 * 1024;
 pub type Result<T> = std::result::Result<T, Error>;
