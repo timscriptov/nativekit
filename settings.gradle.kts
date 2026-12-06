@@ -37,3 +37,4 @@ include(":runtime")
 include(":capture")
 
 include(":qr")
+include(":io")
