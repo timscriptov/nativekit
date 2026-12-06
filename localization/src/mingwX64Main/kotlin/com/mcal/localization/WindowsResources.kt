@@ -12,7 +12,7 @@ internal actual fun readStringResource(directory:String?,name:String):String? {
         val folder=if(count in 1u..32767u)executable.toKStringFromUtf16().substringBeforeLast('\\')else "."
         val paths=if(directory!=null)listOf("$directory/$name")else listOf("$folder/resources/strings/$name","resources/strings/$name","localization/src/resources/$name")
         for(path in paths){
-            val file=CreateFileW(path.wcstr.ptr,GENERIC_READ,FILE_SHARE_READ.toUInt(),null,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,null)
+            val file=CreateFileW(path.wcstr.ptr,GENERIC_READ,FILE_SHARE_READ.toUInt(),null,OPEN_EXISTING.toUInt(),FILE_ATTRIBUTE_NORMAL.toUInt(),null)
             if(file==INVALID_HANDLE_VALUE)continue
             try {
                 val length=alloc<LARGE_INTEGER>()
