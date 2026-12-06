@@ -273,8 +273,7 @@ pub unsafe extern "C" fn nk_text_layout(
         let style = if style.is_null() {
             TextStyle::default()
         } else {
-            unsafe { input(style, 1)? }
-            [0]
+            (unsafe { input(style, 1)? })[0]
         };
         let layout = state
             .contexts
