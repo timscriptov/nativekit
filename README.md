@@ -9,6 +9,7 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | `text` | Font registration, shaping, rasterization, UTF-16 carets and selection |
 | `image-editor` | Immutable photo transforms, adjustments, drawing, layers and shaped text |
 | `input` | Keyboards, pointers, precise scrolling and controller navigation |
+| `capture` | Camera/microphone use cases, lifecycle binding and bounded frame analysis |
 | `di` | Singleton, factory and scoped dependency ownership |
 | `navigation` | Typed routes, entry identities, results and back-stack snapshots |
 | `viewmodel` | Structured coroutine ownership and resource cleanup |
