@@ -370,6 +370,12 @@ impl Renderer {
         clear: u32,
         draws: &[Draw],
     ) -> Result<Option<wgpu::SubmissionIndex>, String> {
+        let encoder = self.encode(clear, draws)?;
+        Ok(self.queue.submit([encoder.finish()]))
+    }
+
+    /// Hosts append presentation to this encoder so the complete frame uses one submission.
+    pub fn encode(&mut self, clear: u32, draws: &[Draw]) -> Result<wgpu::CommandEncoder, String> {
         if draws.len() > 100_000 {
             return Err("UI frame exceeds its command limit".into());
         }
@@ -447,6 +453,6 @@ impl Renderer {
             }
         }
         self.draw_range(&mut encoder, draws, start..draws.len(), false);
-        Ok(self.queue.submit([encoder.finish()]))
+        Ok(encoder)
     }
 }

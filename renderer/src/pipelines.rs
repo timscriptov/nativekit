@@ -188,6 +188,7 @@ mod tests {
         for source in [
             include_str!("shaders/ui.wgsl"),
             include_str!("shaders/blur.wgsl"),
+            include_str!("shaders/present.wgsl"),
         ] {
             let module = naga::front::wgsl::parse_str(source).expect("WGSL syntax");
             naga::valid::Validator::new(
