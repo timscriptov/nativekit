@@ -38,3 +38,4 @@ include(":capture")
 
 include(":qr")
 include(":io")
+include(":runtime-core")
