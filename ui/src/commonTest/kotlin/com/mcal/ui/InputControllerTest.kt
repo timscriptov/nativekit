@@ -43,9 +43,9 @@ class InputControllerTest {
         val scene = UiScene(UiTextMeasurer { _, _ -> 10f })
         scene.setContent {
             ScrollColumn(Modifier.width(200f).height(180f)) {
-                ScrollRow(Modifier.width(200f).height(100f)) {
-                    Spacer(Modifier.width(100f).height(50f))
-                    Text("Target", Modifier.width(300f).height(50f).testTag("target"))
+                LazyRow(Modifier.width(200f).height(100f), gap = 0f) {
+                    item { Spacer(Modifier.width(100f).height(50f)) }
+                    item { Text("Target", Modifier.width(300f).height(50f).testTag("target")) }
                 }
                 Spacer(Modifier.height(600f))
             }
