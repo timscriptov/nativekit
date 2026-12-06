@@ -1,0 +1,2 @@
+GraphicsDevice.kt originates from TeleMesh core:rhi, maintained by Tim Scriptov.
+The wgpu host boundary and renderer integration are maintained in NativeKit.

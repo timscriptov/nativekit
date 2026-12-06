@@ -23,3 +23,4 @@ include(":di", ":viewmodel", ":navigation", ":ui", ":emoji", ":markdown", ":loca
 val targets = providers.gradleProperty("devTarget").orElse("linuxX64").get().split(',').map(String::trim)
 if ("wasmJs" in targets || "all" in targets) include(":browser")
 include(":lifecycle", ":savedstate")
+include(":rhi")
