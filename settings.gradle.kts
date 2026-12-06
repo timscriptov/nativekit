@@ -25,3 +25,5 @@ if ("wasmJs" in targets || "all" in targets) include(":browser")
 include(":lifecycle", ":savedstate")
 include(":rhi")
 include(":text")
+
+include(":input")

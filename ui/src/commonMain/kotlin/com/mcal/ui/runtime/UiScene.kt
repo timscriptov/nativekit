@@ -72,7 +72,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         keyboardPressedKey = null
         invalidate()
     }
-    public fun releaseKey() { keyboardPressedKey = null }
+    public fun releaseKey() { if(keyboardPressedKey!=null){keyboardPressedKey = null;invalidate()} }
     public fun interactionState(key: String): UiInteractionState {
         val node = flat.firstOrNull { it.node.key == key }?.node
         val focused = focusedKey == key
@@ -655,16 +655,20 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         hoverKey = inputFlat.lastOrNull { interactive(it.node) && hit(it, x, y) }?.node?.key
     }
 
-    public fun wheel(x: Float, y: Float, delta: Float): Boolean {
-        if (!delta.isFinite()) return false
-        for (p in inputFlat.asReversed()) if (
-            p.node is UiNode.Group &&
-                p.node.scrollable &&
-                hit(p, x, y) &&
-                scrollBy(p.node.key, delta,true)
-        )
-            return true
-        return modal != null
+    public fun wheel(x: Float, y: Float, delta: Float): Boolean = scrollAt(x,y,0f,delta)
+
+    /** Independent axes preserve precise trackpad motion through nested horizontal/vertical lists. */
+    public fun scrollAt(x:Float,y:Float,dx:Float,dy:Float):Boolean {
+        if(!listOf(x,y,dx,dy).all{it.isFinite()})return false
+        prepareInput();useInputMode(UiInputMode.Pointer)
+        fun axis(horizontal:Boolean,delta:Float):Boolean {
+            if(delta==0f)return false
+            for(p in inputFlat.asReversed())if(p.node is UiNode.Group && p.node.scrollable && (p.node.axis==UiNode.Axis.Horizontal)==horizontal && hit(p,x,y) && scrollBy(p.node.key,delta,true))return true
+            return false
+        }
+        val horizontal=axis(true,dx);val vertical=axis(false,dy)
+        val fallback=if(dx==0f && !vertical)axis(true,dy)else false
+        return horizontal || vertical || fallback || modal!=null
     }
 
     public fun scrollFocused(delta: Float): Boolean {
