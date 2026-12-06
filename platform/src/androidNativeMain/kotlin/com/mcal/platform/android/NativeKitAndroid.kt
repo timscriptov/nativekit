@@ -15,6 +15,9 @@ import com.mcal.ui.runtime.UiScene
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import platform.android.*
+import platform.posix.CLOCK_MONOTONIC
+import platform.posix.clock_gettime
+import platform.posix.timespec
 
 /** Used by the generated NativeActivity entrypoint, never by commonMain application code. */
 public object NativeKitAndroid {
@@ -103,6 +106,7 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
         val height = ANativeWindow_getHeight(value.reinterpret())
         if (width <= 0 || height <= 0) { surface = value; schedule(); return }
         val density = nk_android_density(host)
+        translator.scale = density
         val fonts = checkNotNull(text)
         val gpu = NativeWgpuContext.open(width, height, density,
             WgpuSurface(WgpuSurface.Kind.Android, window = value.rawValue.toLong().toULong()),
@@ -128,6 +132,9 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
                 9 -> detach()
                 10 -> { scene?.invalidateFontMetrics(); forceDraw = true; schedule() }
                 11 -> translator.focus(false)
+                12 -> { forceDraw = true; frame(monotonicNanos(), redraw = true) }
+                13 -> { device?.clearContentCaches(); scene?.invalidateFontMetrics()
+                    window?.onMemoryPressure?.invoke(); forceDraw = true; schedule() }
             }
         } catch (error: Throwable) {
             nk_android_log(error.stackTraceToString()); nk_android_finish(host)
@@ -160,8 +167,8 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
             if (handled) 1 else 0
         } catch (error: Throwable) { nk_android_log(error.stackTraceToString()); 0 }
     }
-    fun frame(nanos: Long) {
-        if (destroyed || !resumed) return
+    fun frame(nanos: Long, redraw: Boolean = false) {
+        if (destroyed || !resumed && !redraw) return
         try {
             val native = surface ?: return
             val width = ANativeWindow_getWidth(native.reinterpret())
@@ -205,10 +212,22 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
         release { controller?.close() }; controller = null
         release { detach() }
         release { input.close() }
-        release { text?.close() }; text = null
-        release { if (created) application.closed() }
+        val fonts = text; text = null
+        val tasks = scope
+        // The native surface must be released before onDestroy returns. App cancellation may
+        // suspend, so retain the CPU/font owner until its children finish on the process looper.
+        CoroutineScope(AndroidUiDispatcher.main()).launch {
+            tasks?.coroutineContext?.get(Job)?.join()
+            release { fonts?.close() }
+            release { if (created) application.closed() }
+        }
         window = null; scene = null; scope = null
     }
+}
+private fun monotonicNanos(): Long = memScoped {
+    val now = alloc<timespec>()
+    check(clock_gettime(CLOCK_MONOTONIC, now.ptr) == 0)
+    now.tv_sec * 1_000_000_000L + now.tv_nsec
 }
 private fun hostEvent(owner: COpaquePointer?, kind: Int, value: COpaquePointer?, code: Int) {
     owner?.asStableRef<AndroidWindowHost>()?.get()?.event(kind, value, code)

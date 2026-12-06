@@ -25,6 +25,8 @@ public class ApplicationWindow internal constructor(
     /** Optional dynamic RGBA sources, e.g. a decoded image or camera frame. */
     public var images: (String) -> UiPixels? = { null }
     public var onBack: () -> Boolean = { false }
+    /** Runs on the UI owner after the SDK releases its disposable rendering caches. */
+    public var onMemoryPressure: () -> Unit = {}
     public fun setContent(content: UiScope.() -> Unit): Unit = scene.setContent(content)
     public fun close(): Unit = requestClose()
 }

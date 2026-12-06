@@ -44,6 +44,8 @@ static void nk_android_destroy(ANativeActivity *a) {
 static void nk_android_focus(ANativeActivity *a, int value) { nk_android_emit(a, 6, NULL, value); }
 static void nk_android_window(ANativeActivity *a, ANativeWindow *w) { nk_android_emit(a, 7, w, 0); }
 static void nk_android_resize(ANativeActivity *a, ANativeWindow *w) { nk_android_emit(a, 8, w, 0); }
+static void nk_android_redraw(ANativeActivity *a, ANativeWindow *w) { nk_android_emit(a, 12, w, 0); }
+static void nk_android_low_memory(ANativeActivity *a) { nk_android_emit(a, 13, NULL, 0); }
 static void nk_android_window_gone(ANativeActivity *a, ANativeWindow *w) { nk_android_emit(a, 9, w, 0); }
 static void nk_android_config(ANativeActivity *a) { nk_android_emit(a, 10, NULL, 0); }
 static void nk_android_rect(ANativeActivity *a, const ARect *r) {
@@ -109,9 +111,11 @@ static NKAndroidHost *nk_android_install(void *value, void *owner, NKAndroidEven
     cb->onPause = nk_android_pause; cb->onStop = nk_android_stop; cb->onDestroy = nk_android_destroy;
     cb->onWindowFocusChanged = nk_android_focus;
     cb->onNativeWindowCreated = nk_android_window; cb->onNativeWindowResized = nk_android_resize;
+    cb->onNativeWindowRedrawNeeded = nk_android_redraw;
     cb->onNativeWindowDestroyed = nk_android_window_gone;
     cb->onInputQueueCreated = nk_android_queue; cb->onInputQueueDestroyed = nk_android_queue_gone;
     cb->onConfigurationChanged = nk_android_config; cb->onContentRectChanged = nk_android_rect;
+    cb->onLowMemory = nk_android_low_memory;
     dlclose(android);
     return h;
 }

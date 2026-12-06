@@ -43,7 +43,7 @@ internal class AndroidUiDispatcher private constructor() : CoroutineDispatcher()
         }
         memScoped {
             val signal = alloc<ByteVar>(); signal.value = 1
-            while (write(writer, signal.ptr, 1u) < 0 && errno == EINTR) Unit
+            while (write(writer, signal.ptr, 1u) < 0 && errno == EINTR) {}
             // EAGAIN means the already readable pipe will drain the entire queue.
         }
     }
