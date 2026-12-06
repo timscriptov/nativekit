@@ -91,7 +91,7 @@ targets.forEach { target ->
         artifactId = "runtime-${target.lowercase()}"
         artifact(archive.flatMap { it.archive }) { extension = "zip"; builtBy(archive) }
         pom {
-            name.set("NativeKit runtime for $target")
+            this.name.set("NativeKit runtime for $target")
             description.set("Rust/wgpu renderer and text engine, native ABI 1, for $target")
         }
     }
