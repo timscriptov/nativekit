@@ -312,3 +312,21 @@ mod x11 {
         }
     }
 }
+
+#[test]
+fn automatic_backend_selection_keeps_a_software_fallback_renderable() {
+    unsafe {
+        let context = create_backend(ptr::null(), 0, 0);
+        let mut info = Capabilities::default();
+        ok(nk_renderer_info(context.0, &mut info, ptr::null_mut(), 0));
+        assert!((1..=4).contains(&info.backend));
+        ok(nk_renderer_render(context.0, 0xff123456, ptr::null(), 0));
+        let actual = pixels(context.0);
+        assert_eq!(actual.len(), 37 * 19 * 4);
+        assert!(
+            actual
+                .chunks_exact(4)
+                .all(|pixel| pixel == [0x12, 0x34, 0x56, 255])
+        );
+    }
+}
