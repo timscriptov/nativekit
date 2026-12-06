@@ -213,6 +213,9 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         state: LazyListState,
         provider: LazyListScope,
         axis: UiNode.Axis,
+        pager: com.mcal.ui.pager.PagerState? = null,
+        pageSize: com.mcal.ui.pager.PageSize = com.mcal.ui.pager.PageSize.Fill,
+        userScrollEnabled: Boolean = true,
     ): UiNode {
         usedLazyLists.add(key)
         state.invalidate = { layoutDirty = true }
@@ -237,6 +240,12 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                         forget = { prefix -> remembered.keys.removeAll { it.startsWith(prefix) } },
                     )
                     .also { lazyLists[key] = it }
+        if (runtime.pager !== pager) runtime.pager?.detach()
+        runtime.pager = pager
+        runtime.pageSize = pageSize
+        runtime.userScrollEnabled = userScrollEnabled
+        pager?.attach(runtime)
+        pager?.invalidate = ::invalidate
         return UiNode.LazyList(key, modifier, gap, runtime, axis)
     }
 

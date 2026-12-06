@@ -58,6 +58,10 @@ class PagerTest {
         scene.prepare(300f, 120f)
         assertEquals(2, state.currentPage)
         assertEquals(0f, assertNotNull(scene.bounds("b")).x)
+        scene.prepare(0f, 0f)
+        scene.prepare(300f, 120f)
+        assertEquals(2, state.currentPage)
+        assertEquals(0f, assertNotNull(scene.bounds("b")).x)
         ids = emptyList()
         scene.invalidate()
         scene.prepare(300f, 120f)
@@ -101,4 +105,26 @@ class PagerTest {
         assertEquals(1, state.settledPage)
         assertEquals(0f, state.currentPageOffsetFraction)
     }
+    @Test fun changingAKeyedPagerIntoAnOrdinaryListReleasesItsPageConfiguration() {
+        val state = PagerState(pageCount = { 4 })
+        val scene = scene()
+        var paging = true
+        scene.setContent {
+            if (paging) HorizontalPager(state, Modifier.width(200f).height(100f).testTag("list")) { Text("$it") }
+            else LazyRow(Modifier.width(200f).height(100f).testTag("list"), gap = 0f) {
+                items(5) { Text("$it", Modifier.width(80f).height(40f).testTag("row$it")) }
+            }
+        }
+        scene.prepare(300f, 200f)
+        state.animateScrollToPage(3)
+        paging = false
+        scene.invalidate()
+        scene.prepare(300f, 200f)
+        assertFalse(state.isScrollInProgress)
+        assertEquals(80f, assertNotNull(scene.bounds("row0")).width)
+        scene.scrollAt(50f, 50f, .5f, 0f)
+        scene.prepare(300f, 200f)
+        assertEquals(-.5f, assertNotNull(scene.bounds("row0")).x)
+    }
+
 }

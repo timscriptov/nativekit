@@ -55,6 +55,22 @@ internal constructor(
 
     internal fun invalidateScene() = scene.invalidate()
 
+    internal fun lazyPager(
+        state: com.mcal.ui.pager.PagerState,
+        modifier: Modifier,
+        pageSize: com.mcal.ui.pager.PageSize,
+        gap: Float,
+        enabled: Boolean,
+        horizontal: Boolean,
+        content: LazyListScope.() -> Unit,
+    ) {
+        val identity = modifier.testTag ?: autoKey()
+        children.add(scene.lazyList(identity, modifier, gap, state.list,
+            LazyListScope().apply(content),
+            if (horizontal) UiNode.Axis.Horizontal else UiNode.Axis.Vertical,
+            state, pageSize, enabled))
+    }
+
     internal fun refreshGroup(
         modifier: Modifier,
         state: PullToRefreshState,
