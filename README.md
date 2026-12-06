@@ -40,6 +40,14 @@ JitPack publishes the Kotlin libraries for all declared targets. Native binaries
 are distributed as versioned Maven ZIP archives. APIs remain under development
 before the first stable release.
 
+Android arm64/x64 have published native engines, including the Android window
+surface for wgpu. A complete application host with built-in system services is
+still being extracted. In particular, capture currently provides the common
+lifecycle/use-case layer; its default camera/microphone drivers are unfinished.
+Published target KLIBs and native binaries do not by themselves prove that all
+OS integrations are ready. Those drivers belong in NativeKit rather than in
+application-specific adapter implementations.
+
 ## Use from Gradle
 
 Add JitPack to the application's `settings.gradle.kts`:

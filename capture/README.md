@@ -1,5 +1,11 @@
 # Camera and microphone capture
 
+The common lifecycle/use-case layer is implemented. Built-in system device
+drivers and default provider acquisition are still being moved into NativeKit;
+this revision is not yet a complete camera/microphone package. The injectable
+factory below is the backend boundary, not the intended setup burden for an
+application using the finished SDK.
+
 `CaptureProvider` owns a system `CaptureFactory`. Bind preview, photo, image
 analysis, video or microphone recording to the same `Lifecycle` used by the UI:
 
