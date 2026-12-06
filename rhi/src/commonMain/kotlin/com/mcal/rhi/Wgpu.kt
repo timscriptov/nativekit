@@ -19,6 +19,15 @@ public data class WgpuQuad(
 public data class WgpuCapabilities(public val backend: WgpuBackend, public val renderer: String, public val hardwareAccelerated: Boolean, public val maxTextureSize: Int)
 public class WgpuException(public val status: Int, message: String) : IllegalStateException(message)
 
+/** Window-independent command boundary, implemented by the native and browser hosts. */
+public interface WgpuKernel : AutoCloseable {
+    public val capabilities: WgpuCapabilities
+    public fun resize(width: Int,height: Int,scale: Float=1f)
+    public fun upload(image: ULong,width: Int,height: Int,pixels: ByteArray,mask: Boolean=false)
+    public fun removeImage(image: ULong)
+    public fun render(clearColor: Int,quads: List<WgpuQuad>): WgpuFrame
+}
+
 /** Addresses belong to the native host and must never be serialized into saved UI state. */
 public data class WgpuSurface(public val kind: Kind, public val display: ULong = 0u, public val window: ULong = 0u, public val screen: Int = 0) {
     public enum class Kind { Offscreen, Xlib, Wayland, Win32, AppKit, UIKit, Android }

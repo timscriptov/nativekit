@@ -1,0 +1,16 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.experimental.ExperimentalNativeApi::class)
+package com.mcal.text
+
+import kotlinx.cinterop.*
+import platform.posix.*
+import kotlin.native.OsFamily
+import kotlin.native.Platform
+
+private class PosixTextLibrary(private val handle: COpaquePointer) : TextLibrary {
+    override fun symbol(name: String): COpaquePointer = checkNotNull(dlsym(handle,name)) { "Missing text symbol $name" }
+    override fun close() { check(dlclose(handle) == 0) { "Cannot unload text renderer" } }
+}
+internal actual fun openTextLibrary(path: String?): TextLibrary {
+    val name = path ?: if (Platform.osFamily == OsFamily.IOS || Platform.osFamily == OsFamily.MACOSX) null else "libnativekit_text.so"
+    return PosixTextLibrary(checkNotNull(dlopen(name,RTLD_NOW or RTLD_LOCAL)) { dlerror()?.toKString() ?: "Cannot load text renderer" })
+}

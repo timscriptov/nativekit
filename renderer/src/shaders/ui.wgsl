@@ -39,7 +39,7 @@ fn noise(point: vec2<f32>) -> f32 { return fract(sin(dot(point,vec2(12.9898,78.2
     let mode = u32(input.shape.z+.5);
     var color = input.tint;
     if (mode == 1u) { coverage *= smoothstep(-input.shape.y-aa*.5,-input.shape.y+aa*.5,distance); }
-    if (mode == 2u) { coverage *= sampled.r; }
+    if (mode == 2u) { coverage = sampled.r; }
     if (mode == 4u) { color *= sampled; }
     if (mode == 3u) {
         let screen = input.position.xy / vec2<f32>(textureDimensions(image));

@@ -24,3 +24,4 @@ val targets = providers.gradleProperty("devTarget").orElse("linuxX64").get().spl
 if ("wasmJs" in targets || "all" in targets) include(":browser")
 include(":lifecycle", ":savedstate")
 include(":rhi")
+include(":text")

@@ -1,6 +1,7 @@
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 plugins { alias(libs.plugins.kotlin.multiplatform) }
 kotlin {
+    sourceSets.getByName("commonMain").dependencies { api(project(":text")) }
     if (targets.withType<KotlinNativeTarget>().isNotEmpty()) {
         val native = sourceSets.getByName("nativeMain")
         val posix = sourceSets.create("posixMain") { dependsOn(native) }

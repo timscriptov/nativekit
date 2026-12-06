@@ -34,11 +34,11 @@ private class Api(val library: WgpuLibrary) {
  * All operations, including close, belong to the creating thread.
  * The host supplies the packaged native library, or links it into the Apple executable.
  */
-public class NativeWgpuContext private constructor(private val api: Api, private val handle: ULong, public val capabilities: WgpuCapabilities) : AutoCloseable {
+public class NativeWgpuContext private constructor(private val api: Api, private val handle: ULong, override val capabilities: WgpuCapabilities) : WgpuKernel {
     private var closed = false
     private fun alive() { check(!closed) { "wgpu context is closed" } }
 
-    public fun resize(width: Int,height: Int,scale: Float = 1f) {
+    override fun resize(width: Int,height: Int,scale: Float) {
         alive();require(width >= 0 && height >= 0 && scale.isFinite() && scale > 0f)
         api.check(api.resize(handle,width.toUInt(),height.toUInt(),scale))
     }
@@ -48,15 +48,15 @@ public class NativeWgpuContext private constructor(private val api: Api, private
     public fun detach() { alive();api.check(api.detach(handle)) }
 
     /** RGBA is straight alpha; mask=true supplies one coverage byte per pixel. */
-    public fun upload(image: ULong,width: Int,height: Int,pixels: ByteArray,mask: Boolean = false) {
+    override fun upload(image: ULong,width: Int,height: Int,pixels: ByteArray,mask: Boolean) {
         alive();require(image != 0uL && width > 0 && height > 0)
         val channels = if(mask)1 else 4
         require(width.toLong()*height <= Int.MAX_VALUE/channels && pixels.size.toLong() == width.toLong()*height*channels)
         pixels.usePinned { api.check(api.upload(handle,image,width.toUInt(),height.toUInt(),if(mask)1u else 0u,it.addressOf(0),pixels.size.toULong())) }
     }
-    public fun removeImage(image: ULong) { alive();api.check(api.remove(handle,image)) }
+    override fun removeImage(image: ULong) { alive();api.check(api.remove(handle,image)) }
 
-    public fun render(clearColor: Int,quads: List<WgpuQuad>): WgpuFrame = memScoped {
+    override fun render(clearColor: Int,quads: List<WgpuQuad>): WgpuFrame = memScoped {
         alive();require(quads.size <= 100_000)
         val records = if(quads.isEmpty())null else allocArray<ULongVar>(quads.size*12)
         for((index,quad) in quads.withIndex()) {
