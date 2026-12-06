@@ -3,6 +3,7 @@ fn fonts() -> TextEngine {
     let mut e = TextEngine::new("ru").unwrap();
     for font in [
         include_bytes!("../../src/resources/fonts/Inter.ttf").as_slice(),
+        include_bytes!("../../src/resources/fonts/NotoSerif.ttf").as_slice(),
         include_bytes!("../../src/resources/fonts/JetBrainsMono-Regular.ttf").as_slice(),
         include_bytes!("../../src/resources/fonts/NotoSansArabic.ttf").as_slice(),
         include_bytes!("../../src/resources/fonts/NotoSansHebrew.ttf").as_slice(),
@@ -51,7 +52,7 @@ fn shaping_measuring_and_rasterizing_use_the_same_font_and_scale() {
             b.info.width as usize * b.info.height as usize * if b.info.color == 1 { 4 } else { 1 }
         );
     }
-    let ffi = e.layout("ffi", "sans", style).unwrap();
+    let ffi = e.layout("ffi", "serif", style).unwrap();
     assert!(ffi.glyphs.len() < 3, "Ligature shaping is missing");
     assert!(
         e.layout(
