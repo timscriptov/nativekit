@@ -9,10 +9,7 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
-use zip::{
-    CompressionMethod,
-    read::{Config, ZipIterable},
-};
+use zip::{CompressionMethod, read::Config, unstable::read::ZipIterable};
 
 mod writer;
 pub use writer::{Compression, Writer};
