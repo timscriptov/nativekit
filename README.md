@@ -111,6 +111,14 @@ NATIVEKIT_WGPU_LIBRARY="$PWD/renderer/target/debug/libnativekit_renderer.so" \
   ./gradlew :rhi:linuxX64Test -PwgpuTests=true
 ```
 
+`runtime` bundles the independently usable graphics and text crates into one
+native binary. Build it with `cargo build --locked --manifest-path runtime/Cargo.toml`
+and pass the same library path to `NativeTextEngine.open` and
+`NativeWgpuContext.open`. Their typed loaders validate the runtime ABI and resolve
+entry points through `nk_runtime_lookup`. The combined static archive includes
+one Rust runtime, rather than linking two independent Rust static libraries.
+Native binary distribution through Maven remains in progress.
+
 ## Fonts and input
 
 `text` is independent of the GPU. Its Rust library uses cosmic-text to shape and
