@@ -20,7 +20,7 @@ public object KeyMaps {
   in 29..54->Key.entries[Key.A.ordinal+code-29]
   in 7..16->Key.entries[Key.Digit0.ordinal+code-7]
   in 131..142->Key.entries[Key.F1.ordinal+code-131]
-  19->Key.Up;20->Key.Down;21->Key.Left;22->Key.Right;23,66,160->Key.Enter;59,60->Key.Shift;57,58->Key.Alt;61->Key.Tab;62->Key.Space;67->Key.Backspace;92->Key.PageUp;93->Key.PageDown;111->Key.Escape;112->Key.Delete;113,114->Key.Control;115->Key.CapsLock;116->Key.NumLock;117,118->Key.Meta;122->Key.Home;123->Key.End;124->Key.Insert;else->Key.Unknown
+  19->Key.Up;20->Key.Down;21->Key.Left;22->Key.Right;23,66,160->Key.Enter;59,60->Key.Shift;57,58->Key.Alt;61->Key.Tab;62->Key.Space;67->Key.Backspace;92->Key.PageUp;93->Key.PageDown;4,111->Key.Escape;112->Key.Delete;113,114->Key.Control;115->Key.CapsLock;116->Key.NumLock;117,118->Key.Meta;122->Key.Home;123->Key.End;124->Key.Insert;else->Key.Unknown
  }
  public fun browserCode(code:String):Key=when {
   code.length==4 && code.startsWith("Key") && code[3] in 'A'..'Z'->Key.entries[Key.A.ordinal+code[3].code-'A'.code]
@@ -29,6 +29,7 @@ public object KeyMaps {
   else->when(code){"ArrowLeft"->Key.Left;"ArrowRight"->Key.Right;"ArrowUp"->Key.Up;"ArrowDown"->Key.Down;"NumpadEnter"->Key.Enter;"ShiftLeft","ShiftRight"->Key.Shift;"ControlLeft","ControlRight"->Key.Control;"AltLeft","AltRight"->Key.Alt;"MetaLeft","MetaRight","OSLeft","OSRight"->Key.Meta;else->Key.entries.firstOrNull{it.name==code} ?: Key.Unknown}
  }
  public fun sdlModifiers(bits:Int):Modifiers=Modifiers(bits and 0x0003!=0,bits and 0x00c0!=0,bits and 0x0300!=0,bits and 0x0c00!=0)
+ public fun androidModifiers(bits:Int):Modifiers=Modifiers(bits and 0xc1!=0,bits and 0x7000!=0,bits and 0x32!=0,bits and 0x70000!=0)
  public fun sdlButton(button:Int):GamepadButton?=GamepadButton.entries.getOrNull(button)
  public fun sdlAxis(axis:Int):GamepadAxis?=GamepadAxis.entries.getOrNull(axis)
  public fun signedAxis(value:Int):Float=if(value>=0)(value/32767f).coerceIn(0f,1f)else(value/32768f).coerceIn(-1f,0f)

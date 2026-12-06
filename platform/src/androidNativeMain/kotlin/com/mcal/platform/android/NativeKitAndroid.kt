@@ -1,0 +1,218 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+package com.mcal.platform.android
+
+import com.mcal.input.InputDispatcher
+import com.mcal.lifecycle.*
+import com.mcal.platform.*
+import com.mcal.platform.android.interop.*
+import com.mcal.rhi.*
+import com.mcal.text.*
+import com.mcal.ui.geometry.UiInsets
+import com.mcal.ui.input.UiInputController
+import com.mcal.ui.render.UiTextMeasurer
+import com.mcal.ui.renderer.GraphicsCanvas
+import com.mcal.ui.runtime.UiScene
+import kotlinx.cinterop.*
+import kotlinx.coroutines.*
+import platform.android.*
+
+/** Used by the generated NativeActivity entrypoint, never by commonMain application code. */
+public object NativeKitAndroid {
+    public fun start(activity: COpaquePointer, application: NativeKitApplication) {
+        try { AndroidWindowHost(activity, application).start() }
+        catch (error: Throwable) {
+            nk_android_log(error.stackTraceToString())
+            ANativeActivity_finish(activity.reinterpret())
+        }
+    }
+}
+
+private class AndroidWindowHost(activity: COpaquePointer, private val application: NativeKitApplication) {
+    private val reference = StableRef.create(this)
+    private val host: CPointer<NKAndroidHost>
+    private val input = InputDispatcher()
+    private val translator = AndroidInputTranslator(input)
+    private val lifecycle = Lifecycle()
+    private var scope: CoroutineScope? = null
+    private var window: ApplicationWindow? = null
+    private var scene: UiScene? = null
+    private var controller: UiInputController? = null
+    private var text: TextEngine? = null
+    private var device: WgpuGraphicsDevice? = null
+    private var surface: COpaquePointer? = null
+    private var resumed = false
+    private var destroyed = false
+    private var created = false
+    private var forceDraw = true
+    private var lastFrame = 0L
+    private var size = Triple(0, 0, 0f)
+
+    init {
+        host = nk_android_install(activity, reference.asCPointer(), staticCFunction(::hostEvent),
+            staticCFunction(::hostInput), staticCFunction(::hostFrame)) ?: run {
+            reference.dispose()
+            error("NativeKit requires Android API 26+ and an unused NativeActivity on the main looper")
+        }
+    }
+    fun start() {
+        try {
+            val ownerScope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.main() +
+                CoroutineExceptionHandler { _, error -> nk_android_log(error.stackTraceToString()) })
+            scope = ownerScope
+            val fonts = listOf("Inter.ttf", "JetBrainsMono-Regular.ttf", "NotoSerif.ttf",
+                "NotoSansArabic.ttf", "NotoSansHebrew.ttf").map { name ->
+                val path = "fonts/$name"
+                val length = nk_android_asset_size(host, path)
+                check(length > 0) { "NativeKit font asset is missing: $path" }
+                ByteArray(length).also { bytes -> bytes.usePinned {
+                    check(nk_android_asset_read(host, path, it.addressOf(0), length) != 0) { "Cannot read $path" }
+                } }
+            }
+            val fontEngine = NativeTextEngine.open(fonts, libraryPath = "libnativekit_runtime.so")
+            text = fontEngine
+            val ui = UiScene(UiTextMeasurer { value, style ->
+                val layout = fontEngine.layout(value, TextStyle(size = style.size,
+                    family = style.fontFamily ?: "sans", weight = if (style.emphasized) 700 else 400, italic = style.italic))
+                try { layout.metrics.width } finally { layout.close() }
+            })
+            scene = ui
+            val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle) {
+                ownerScope.launch { if (!destroyed) nk_android_finish(host) }
+            }
+            window = appWindow
+            controller = UiInputController(ui, input, onBack = {
+                if (!ui.dismissModal() && !appWindow.onBack()) appWindow.close()
+            })
+            lifecycle.moveTo(LifecycleState.Created)
+            created = true
+            application.create(appWindow)
+        } catch (error: Throwable) {
+            nk_android_log(error.stackTraceToString())
+            nk_android_finish(host)
+        }
+    }
+    private fun schedule() { if (resumed && !destroyed && surface != null) nk_android_schedule(host) }
+    private fun detach() {
+        translator.focus(false)
+        surface = null; size = Triple(0, 0, 0f); forceDraw = true
+        val old = device; device = null; old?.close()
+    }
+    private fun attach(value: COpaquePointer) {
+        detach()
+        val width = ANativeWindow_getWidth(value.reinterpret())
+        val height = ANativeWindow_getHeight(value.reinterpret())
+        if (width <= 0 || height <= 0) { surface = value; schedule(); return }
+        val density = nk_android_density(host)
+        val fonts = checkNotNull(text)
+        val gpu = NativeWgpuContext.open(width, height, density,
+            WgpuSurface(WgpuSurface.Kind.Android, window = value.rawValue.toLong().toULong()),
+            libraryPath = "libnativekit_runtime.so")
+        device = try { WgpuGraphicsDevice(gpu, fonts) } catch (error: Throwable) { gpu.close(); throw error }
+        surface = value
+        schedule()
+    }
+    fun event(kind: Int, value: COpaquePointer?, code: Int) {
+        if (kind == 0) { reference.dispose(); return }
+        if (destroyed) return
+        try {
+            when (kind) {
+                1 -> lifecycle.moveTo(LifecycleState.Started)
+                2 -> { resumed = true; lastFrame = 0L; forceDraw = true
+                    lifecycle.moveTo(LifecycleState.Resumed); schedule() }
+                3 -> { resumed = false; translator.focus(false); lifecycle.moveTo(LifecycleState.Started) }
+                4 -> lifecycle.moveTo(LifecycleState.Created)
+                5 -> close()
+                6 -> { translator.focus(code != 0); forceDraw = true; schedule() }
+                7 -> value?.let(::attach)
+                8 -> { forceDraw = true; schedule() }
+                9 -> detach()
+                10 -> { scene?.invalidateFontMetrics(); forceDraw = true; schedule() }
+                11 -> translator.focus(false)
+            }
+        } catch (error: Throwable) {
+            nk_android_log(error.stackTraceToString()); nk_android_finish(host)
+        }
+    }
+    fun nativeInput(raw: COpaquePointer): Int {
+        if (destroyed || !resumed || scene == null) return 0
+        return try {
+            val event = raw.reinterpret<cnames.structs.AInputEvent>()
+            val device = AInputEvent_getDeviceId(event)
+            val source = AInputEvent_getSource(event)
+            val handled = when (AInputEvent_getType(event)) {
+                1 -> translator.key(device, source, AKeyEvent_getKeyCode(event), AKeyEvent_getAction(event),
+                    AKeyEvent_getMetaState(event), AKeyEvent_getScanCode(event), AKeyEvent_getRepeatCount(event))
+                2 -> {
+                    val pointers = (0 until AMotionEvent_getPointerCount(event).toInt()).map { i ->
+                        AndroidPointer(AMotionEvent_getPointerId(event, i.toULong()).toLong(),
+                            AMotionEvent_getX(event, i.toULong()), AMotionEvent_getY(event, i.toULong()),
+                            AMotionEvent_getPressure(event, i.toULong()), AMotionEvent_getToolType(event, i.toULong()))
+                    }
+                    val axes = if (source and 0x1000010 == 0x1000010) (0..47).associateWith {
+                        AMotionEvent_getAxisValue(event, it, 0u)
+                    } else mapOf(9 to AMotionEvent_getAxisValue(event, 9, 0u), 10 to AMotionEvent_getAxisValue(event, 10, 0u))
+                    translator.motion(AndroidMotion(device, source, AMotionEvent_getAction(event),
+                        AMotionEvent_getButtonState(event), AMotionEvent_getMetaState(event), pointers, axes))
+                }
+                else -> false
+            }
+            forceDraw = true; schedule()
+            if (handled) 1 else 0
+        } catch (error: Throwable) { nk_android_log(error.stackTraceToString()); 0 }
+    }
+    fun frame(nanos: Long) {
+        if (destroyed || !resumed) return
+        try {
+            val native = surface ?: return
+            val width = ANativeWindow_getWidth(native.reinterpret())
+            val height = ANativeWindow_getHeight(native.reinterpret())
+            if (width > 0 && height > 0) {
+                if (device == null) attach(native)
+                val graphics = device ?: return
+                val ui = scene ?: return
+                val density = nk_android_density(host)
+                translator.scale = density
+                if (size != Triple(width, height, density)) {
+                    graphics.resize(width, height, density); size = Triple(width, height, density); forceDraw = true
+                }
+                val dt = if (lastFrame == 0L) 1f / 60 else ((nanos - lastFrame) / 1e9f).coerceIn(0f, .05f)
+                lastFrame = nanos
+                val previousComposition = ui.compositionCount; val previousLayout = ui.layoutCount
+                val animated = ui.needsAnimationFrame || controller?.needsFrame == true || ui.isPointerActive
+                val changed = controller?.update(dt) == true
+                val insets = memScoped {
+                    val out = allocArray<IntVar>(4); nk_android_insets(host, width, height, out)
+                    UiInsets(out[0].coerceIn(0, width) / density, out[1].coerceIn(0, height) / density,
+                        out[2].coerceIn(0, width) / density, out[3].coerceIn(0, height) / density)
+                }
+                ui.prepare(width / density, height / density, insets)
+                if (forceDraw || animated || changed || previousComposition != ui.compositionCount || previousLayout != ui.layoutCount) {
+                    ui.draw(GraphicsCanvas(graphics.beginFrame(ui.theme.colors.surface),
+                        { window?.images?.invoke(it) }, ui.theme.colors.surfaceContainer), dt)
+                    graphics.present()
+                    forceDraw = graphics.lastFrame != WgpuFrame.Presented
+                }
+            }
+        } catch (error: Throwable) { nk_android_log(error.stackTraceToString()); nk_android_finish(host) }
+        schedule()
+    }
+    private fun close() {
+        destroyed = true; resumed = false
+        fun release(block: () -> Unit) { try { block() } catch (error: Throwable) { nk_android_log(error.stackTraceToString()) } }
+        release { lifecycle.moveTo(LifecycleState.Destroyed) }
+        release { scope?.cancel() }
+        release { scene?.focus(null) }
+        release { controller?.close() }; controller = null
+        release { detach() }
+        release { input.close() }
+        release { text?.close() }; text = null
+        release { if (created) application.closed() }
+        window = null; scene = null; scope = null
+    }
+}
+private fun hostEvent(owner: COpaquePointer?, kind: Int, value: COpaquePointer?, code: Int) {
+    owner?.asStableRef<AndroidWindowHost>()?.get()?.event(kind, value, code)
+}
+private fun hostInput(owner: COpaquePointer?, event: COpaquePointer?): Int =
+    if (owner == null || event == null) 0 else owner.asStableRef<AndroidWindowHost>().get().nativeInput(event)
+private fun hostFrame(owner: COpaquePointer?, nanos: Long) { owner?.asStableRef<AndroidWindowHost>()?.get()?.frame(nanos) }

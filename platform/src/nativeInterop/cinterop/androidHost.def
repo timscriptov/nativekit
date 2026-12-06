@@ -1,0 +1,4 @@
+headers = nativekit_android_host.h
+headerFilter = nativekit_android_host.h
+package = com.mcal.platform.android.interop
+linkerOpts = -landroid -llog -ldl
