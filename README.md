@@ -10,6 +10,8 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | `image-editor` | Immutable photo transforms, adjustments, drawing, layers and shaped text |
 | `input` | Keyboards, pointers, precise scrolling and controller navigation |
 | `capture` | Camera/microphone use cases, lifecycle binding and bounded frame analysis |
+| `io` | Bounded asynchronous byte streams, 64-bit native files and browser Blob/OPFS adapters |
+| `runtime-core` | Awaited asynchronous resource disposal and explicit resource owners |
 | `qr` | Text/binary QR encoding and recognition with a shared Rust engine on Native/Wasm |
 | `di` | Singleton, factory and scoped dependency ownership |
 | `navigation` | Typed routes, entry identities, results and back-stack snapshots |
@@ -112,6 +114,25 @@ resources. It waits for child owners before closing their dependencies and
 continues cleanup after cancellation or a failed destructor. Concurrent callers
 wait for the same teardown. Synchronous `close` rejects such a scope before
 releasing anything, so dependent work cannot outlive an already closed service.
+
+`runtime-core.AsyncCloseable` is the shared disposal protocol for I/O and DI.
+`ResourceOwner` closes explicitly registered resources in reverse order and waits
+for every close, including after cancellation or another resource's failure.
+Owners form an acyclic graph; they do not create background jobs or global state.
+
+## Byte streams and files
+
+`io` provides suspending `Source`/`Sink` and `RandomAccessSource`/`RandomAccessSink`.
+Stream adapters have independent cursors and explicit ownership. `copyTo` uses a
+bounded buffer and a caller-supplied byte limit; `use` awaits cleanup and preserves
+the original failure if closing also fails. Native files support 64-bit offsets
+and Unicode paths. Browser adapters read Blob ranges and write through granted
+File System Access/OPFS handles. The host controls permissions and file locations.
+
+Browser close commits a file transaction; flush commits and reopens it. An I/O
+call that fails or is cancelled aborts that transaction. Normal `use` cleanup
+commits the prefix already written, rather than rolling back the whole operation.
+See [I/O](io/README.md) for ownership and bounded-memory examples.
 
 ## Renderer
 
