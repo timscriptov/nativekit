@@ -39,7 +39,7 @@ public class SavedStateHandle(initial: Map<String, JsonElement> = emptyMap(), pr
             return (old as Observed<T>).value.asStateFlow()
         }
         val value = if (key in values) json.decodeFromJsonElement(serializer, values.getValue(key)) else initial
-        values.putIfAbsent(key, json.encodeToJsonElement(serializer, value))
+        if (key !in values) values[key] = json.encodeToJsonElement(serializer, value)
         return Observed(serializer, MutableStateFlow(value)).also { observed[key] = it }.value.asStateFlow()
     }
 }

@@ -26,10 +26,11 @@ public class Lifecycle(initial: LifecycleState = LifecycleState.Initialized) {
     }
 
     /** Cancellation completes before the next active block starts. Child work belongs to this call. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     public suspend fun repeatOn(minimum: LifecycleState = LifecycleState.Started, block: suspend CoroutineScope.() -> Unit) {
         require(minimum in setOf(LifecycleState.Created, LifecycleState.Started, LifecycleState.Resumed))
         coroutineScope {
-            state.takeWhile { it != LifecycleState.Destroyed }
+            state.transformWhile { emit(it); it != LifecycleState.Destroyed }
                 .map { it.isAtLeast(minimum) }.distinctUntilChanged()
                 .collectLatest { active -> if (active) coroutineScope { block() } }
         }
