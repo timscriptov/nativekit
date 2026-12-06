@@ -92,7 +92,7 @@ targets.forEach { target ->
         artifact(archive.flatMap { it.archive }) { extension = "zip"; builtBy(archive) }
         pom {
             this.name.set("NativeKit runtime for $target")
-            description.set("Rust/wgpu renderer and text engine, native ABI 1, for $target")
+            description.set("Rust/wgpu renderer, text engine and QR codec, native ABI 1, for $target")
         }
     }
 }

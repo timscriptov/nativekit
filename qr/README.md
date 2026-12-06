@@ -26,7 +26,8 @@ The host must package a runtime containing the QR ABI; an older renderer/text-on
 runtime cannot supply these symbols. Apple static applications retain/export the
 combined runtime entry point as described in the root README.
 
-For Kotlin/Wasm, unpack the matching QR resources into the application's assets
+For Kotlin/Wasm, resolve `qr:<revision>:resources@jar` without transitive dependencies
+and unpack its `nativekit/qr/` directory into the application's public assets
 and load them before synchronous codec operations:
 
 ```kotlin
@@ -60,6 +61,6 @@ bytes; padded rows are supported and trailing bytes are ignored. The typed API
 accepts up to 128 MiB of input including padding. Encoding can reach QR capacity
 before the byte limit, depending on payload and correction level.
 
-The CPU crates are qrcodegen 1.8.0 and quircs 0.10.3, both MIT licensed. Third-party
+The CPU crates are qrcodegen 1.8.0 (MIT) and quircs 0.10.3 (ISC). Third-party
 notices accompany the native artifacts. No camera, file or network resource is
 retained by synchronous codec operations.
