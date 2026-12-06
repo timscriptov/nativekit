@@ -1,5 +1,5 @@
 plugins { alias(libs.plugins.kotlin.multiplatform) }
-kotlin.sourceSets.commonMain.dependencies {
+kotlin.sourceSets.getByName("commonMain").dependencies {
     implementation(project(":localization"))
     api(project(":emoji"))
 }

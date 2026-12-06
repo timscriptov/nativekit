@@ -42,7 +42,7 @@ subprojects {
                 }
             }
             applyDefaultHierarchyTemplate()
-            sourceSets.commonTest.dependencies { implementation(kotlin("test")) }
+            sourceSets.getByName("commonTest").dependencies { implementation(kotlin("test")) }
             compilerOptions.optIn.add("kotlinx.cinterop.ExperimentalForeignApi")
         }
     }
