@@ -18,6 +18,10 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 The modules use their own runtime and do not depend on Jetpack Compose or Koin.
 Packages remain under `com.mcal`.
 
+The repository is being extracted from TeleMesh. The current JitPack build
+publishes Linux x64 and Wasm variants. Additional native renderer artifacts
+and platform verification are required before the first stable release.
+
 ## Build
 
 Use JDK 17 or newer. The Gradle wrapper selects the matching Kotlin compiler.
@@ -36,6 +40,9 @@ Final Apple binaries require Xcode on macOS.
 Each window or navigation entry owns a lifecycle. Hosts move it between
 `Created`, `Started`, `Resumed` and terminal `Destroyed` states.
 `repeatOn` cancels inactive work and waits for cleanup before restarting it.
+`NavigationHost` assigns each stack entry its own lifecycle, dependency scope,
+ViewModel store and saved-state registry. Its host ID distinguishes windows.
+On removal it waits for entry models to stop before releasing dependencies.
 
 `SavedStateHandle` stores small serializable UI values. `SavedStateRegistry`
 combines providers into a snapshot and retains restored entries until they
@@ -46,7 +53,17 @@ credentials and live native handles belong in their respective repositories.
 Applications install their UTF-8 catalogs through `StringResources.install`
 or configure a resource directory before creating localized widgets.
 Emoji image assets are under `emoji/src/resources/emoji`; the host provides
-image decoding and rendering.
+image decoding and rendering. The `emoji` publication includes a `resources`
+classifier JAR containing the artwork and its license.
+
+## Dependency ownership
+
+Use qualifiers such as `named("server")` when a type has multiple definitions.
+Factories receive `Parameters`; their results belong to the caller. A scoped
+definition can name its owner kind, for example `scoped(kind = "account")`.
+Screen scopes then share the appropriate account service while owning their
+own screen models. Closing a parent closes descendants before its services.
+Configure and resolve the graph on its owner dispatcher.
 
 ## License
 
