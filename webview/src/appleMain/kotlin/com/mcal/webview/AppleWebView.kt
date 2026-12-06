@@ -1,0 +1,103 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+package com.mcal.webview
+
+import kotlinx.cinterop.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import platform.CoreGraphics.CGRectMake
+import platform.Foundation.*
+import platform.WebKit.*
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** Attach nativeView to the owner's UIView/NSView; close before disposing that owner. */
+public class AppleWebView(
+    options: WebViewOptions = WebViewOptions(),
+    private val navigation: (NavigationRequest) -> NavigationDecision = { NavigationDecision.Allow },
+    private val openExternal: (String) -> Unit = {},
+) : WebView {
+    private val mutable = MutableStateFlow(WebViewState())
+    override val state: StateFlow<WebViewState> get() = mutable
+    override val capabilities = WebViewCapabilities(options.javaScriptEnabled, true, true, true)
+    private var closed = false
+    private var nextScript = 0L
+    private val pending = mutableMapOf<Long, kotlinx.coroutines.CancellableContinuation<String?>>()
+    private val delegate = Delegate()
+    public val nativeView: WKWebView
+
+    init {
+        require(NSThread.isMainThread) { "Create WebView on the main UI thread" }
+        val configuration = WKWebViewConfiguration()
+        configuration.preferences.javaScriptEnabled = options.javaScriptEnabled
+        if (options.privateBrowsing) configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore()
+        nativeView = WKWebView(CGRectMake(0.0, 0.0, 1.0, 1.0), configuration)
+        nativeView.navigationDelegate = delegate
+        options.userAgent?.let { nativeView.customUserAgent = it }
+    }
+
+    private fun alive() { check(!closed && NSThread.isMainThread) { "WebView requires a live main-thread owner" } }
+    private fun update(error: WebViewError? = null, loading: Boolean = nativeView.loading) {
+        if (closed) return
+        mutable.value = WebViewState(nativeView.URL?.absoluteString, nativeView.title.orEmpty(), loading,
+            nativeView.estimatedProgress.toFloat(), nativeView.canGoBack, nativeView.canGoForward, error)
+    }
+    override fun loadUrl(url: String) { alive(); checkUrl(url); nativeView.loadRequest(NSURLRequest.requestWithURL(requireNotNull(NSURL.URLWithString(url)))) }
+    override fun loadHtml(html: String, baseUrl: String?) { alive(); baseUrl?.let(::checkUrl); nativeView.loadHTMLString(html, baseUrl?.let(NSURL::URLWithString)) }
+    override fun stop() { alive(); nativeView.stopLoading(); update(loading = false) }
+    override fun reload() { alive(); nativeView.reload() }
+    override fun goBack(): Boolean { alive(); if (!nativeView.canGoBack) return false; nativeView.goBack(); return true }
+    override fun goForward(): Boolean { alive(); if (!nativeView.canGoForward) return false; nativeView.goForward(); return true }
+    override fun setBounds(bounds: WebViewBounds) { alive(); nativeView.setFrame(CGRectMake(bounds.x.toDouble(), bounds.y.toDouble(), bounds.width.toDouble(), bounds.height.toDouble())) }
+    override fun setVisible(visible: Boolean) { alive(); nativeView.setHidden(!visible) }
+    override fun requestFocus() { alive(); focusAppleWebView(nativeView) }
+    override suspend fun evaluateJavaScript(script: String): String? {
+        alive()
+        return suspendCancellableCoroutine { continuation ->
+            val id = ++nextScript
+            pending[id] = continuation
+            continuation.invokeOnCancellation { pending.remove(id) }
+            nativeView.evaluateJavaScript(script) { result, error ->
+                pending.remove(id)?.let { waiting ->
+                    if (error != null) waiting.resumeWithException(WebViewException(error.code.toInt(), error.localizedDescription))
+                    else try {
+                        val json = if (result == null) null else NSJSONSerialization.dataWithJSONObject(result, NSJSONWritingFragmentsAllowed, null)
+                            ?.let { data -> data.bytes?.readBytes(data.length.toInt())?.decodeToString() }
+                        if (result != null && json == null) waiting.resumeWithException(WebViewException(-1, "JavaScript result is not JSON serializable"))
+                        else waiting.resume(json)
+                    } catch (failure: Throwable) { waiting.resumeWithException(failure) }
+                }
+            }
+        }
+    }
+    override fun close() {
+        if (closed) return
+        alive(); closed = true
+        nativeView.stopLoading()
+        nativeView.navigationDelegate = null
+        nativeView.removeFromSuperview()
+        val waiting = pending.values.toList(); pending.clear()
+        waiting.forEach { it.cancel() }
+        mutable.value = mutable.value.copy(loading = false, closed = true)
+    }
+
+    private inner class Delegate : NSObject(), WKNavigationDelegateProtocol {
+        override fun webView(webView: WKWebView, decidePolicyForNavigationAction: WKNavigationAction, decisionHandler: (WKNavigationActionPolicy) -> Unit) {
+            val action = decidePolicyForNavigationAction
+            val url = action.request.URL?.absoluteString
+            val decision = if (closed || url == null) NavigationDecision.Cancel
+                else navigation(NavigationRequest(url, action.targetFrame?.mainFrame ?: true, action.navigationType == WKNavigationTypeLinkActivated))
+            decisionHandler(if (decision == NavigationDecision.Allow) WKNavigationActionPolicyAllow else WKNavigationActionPolicyCancel)
+            if (decision == NavigationDecision.OpenExternally && url != null) openExternal(url)
+        }
+        override fun webView(webView: WKWebView, didStartProvisionalNavigation: WKNavigation?) { update(loading = true) }
+        override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) { update(loading = false) }
+        override fun webView(webView: WKWebView, didFailProvisionalNavigation: WKNavigation?, withError: NSError) {
+            if (withError.code != NSURLErrorCancelled) update(WebViewError(withError.code.toInt(), withError.localizedDescription), false)
+        }
+        override fun webView(webView: WKWebView, didFailNavigation: WKNavigation?, withError: NSError) {
+            if (withError.code != NSURLErrorCancelled) update(WebViewError(withError.code.toInt(), withError.localizedDescription), false)
+        }
+    }
+}
+internal expect fun focusAppleWebView(view: WKWebView)

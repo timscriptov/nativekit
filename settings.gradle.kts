@@ -27,3 +27,5 @@ include(":rhi")
 include(":text")
 
 include(":input")
+
+include(":webview")
