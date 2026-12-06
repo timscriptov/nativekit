@@ -18,6 +18,7 @@ private class RecordingKernel : WgpuKernel {
     var presented = 0
     var uploads = 0
     var closed = false
+    var quads = emptyList<WgpuQuad>()
     override fun resize(width: Int, height: Int, scale: Float) {}
     override fun upload(image: ULong, width: Int, height: Int, pixels: ByteArray, mask: Boolean) {
         uploads++
@@ -26,6 +27,7 @@ private class RecordingKernel : WgpuKernel {
     }
     override fun removeImage(image: ULong) { images.remove(image) }
     override fun render(clearColor: Int, quads: List<WgpuQuad>): WgpuFrame {
+        this.quads = quads
         assertTrue(quads.all { it.image == 0uL || it.image in images })
         presented++
         return WgpuFrame.Presented
@@ -34,6 +36,19 @@ private class RecordingKernel : WgpuKernel {
 }
 
 class WgpuCacheTest {
+    @Test fun differentlyTintedInstancesShareOneTextureWithoutLosingTheirColors() {
+        val kernel = RecordingKernel()
+        val device = WgpuGraphicsDevice(kernel, NoText)
+        device.resize(20, 20)
+        val frame = device.beginFrame(0)
+        frame.submit(picture("same").copy(tint = 0x80aabbcc.toInt()))
+        frame.submit(picture("same").copy(tint = 0xff112233.toInt()))
+        device.present()
+        assertEquals(1, kernel.uploads)
+        assertEquals(listOf(0x80aabbcc.toInt(), 0xff112233.toInt()), kernel.quads.map { it.color })
+        assertEquals(kernel.quads[0].image, kernel.quads[1].image)
+        device.close()
+    }
     private fun picture(source: String, serial: Long = 1, edge: Int = 2, x: Float = 0f) =
         DrawCommand.Pixels(source, serial, edge, edge, ByteArray(edge * edge * 4), Rect(x, 0f, 4f, 4f))
 

@@ -92,7 +92,7 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
      if(image.serial!=command.serial || image.width!=command.width || image.height!=command.height || image.resource!=command.resource){kernel.upload(image.id,command.width,command.height,command.rgba);image.serial=command.serial;image.width=command.width;image.height=command.height;image.resource=command.resource};image.used=frame
      val region=command.sourceRect;val ratio=command.width.toFloat()/command.height;val box=command.bounds.width/command.bounds.height
      val uv=if(region!=null)Rect(region.x/command.width,region.y/command.height,region.width/command.width,region.height/command.height)else if(ratio>box){val w=box/ratio;Rect((1-w)/2,0f,w,1f)}else{val h=ratio/box;Rect(0f,(1-h)/2,1f,h)}
-     add(WgpuQuad(command.bounds,-1,WgpuBrush.Image,command.radius,uv=uv,image=image.id))
+     add(WgpuQuad(command.bounds,command.tint,WgpuBrush.Image,command.radius,uv=uv,image=image.id))
     }
     is DrawCommand.Text->{
      val value=layout(command.text,command.size,command.emphasized,command.italic,command.monospace)

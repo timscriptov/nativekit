@@ -17,7 +17,7 @@ interface CommandBuffer {
 sealed interface DrawCommand {
     data class RoundedRect(val bounds: Rect,val radius: Float,val color: Int,val stroke: Float=0f) : DrawCommand
     data class Glass(val bounds: Rect,val radius: Float,val tint: Int) : DrawCommand
-    data class Pixels(val source:String,val serial:Long,val width:Int,val height:Int,val rgba:ByteArray,val bounds:Rect,val radius:Float=0f,val sourceRect:Rect?=null,val resource:String?=null):DrawCommand
+    data class Pixels(val source:String,val serial:Long,val width:Int,val height:Int,val rgba:ByteArray,val bounds:Rect,val radius:Float=0f,val sourceRect:Rect?=null,val resource:String?=null,val tint:Int=-1):DrawCommand
     data class Text(val text: String,val x: Float,val y: Float,val size: Float,val color: Int,val emphasized: Boolean=false,val italic:Boolean=false,val monospace:Boolean=false) : DrawCommand
     data class Line(val x1: Float,val y1: Float,val x2: Float,val y2: Float,val width: Float,val color: Int) : DrawCommand
     data class PushClip(val rect: Rect) : DrawCommand
