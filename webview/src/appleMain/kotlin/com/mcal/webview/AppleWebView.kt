@@ -49,8 +49,8 @@ public class AppleWebView(
     override fun reload() { alive(); nativeView.reload() }
     override fun goBack(): Boolean { alive(); if (!nativeView.canGoBack) return false; nativeView.goBack(); return true }
     override fun goForward(): Boolean { alive(); if (!nativeView.canGoForward) return false; nativeView.goForward(); return true }
-    override fun setBounds(bounds: WebViewBounds) { alive(); nativeView.setFrame(CGRectMake(bounds.x.toDouble(), bounds.y.toDouble(), bounds.width.toDouble(), bounds.height.toDouble())) }
-    override fun setVisible(visible: Boolean) { alive(); nativeView.setHidden(!visible) }
+    override fun setBounds(bounds: WebViewBounds) { alive(); layoutAppleWebView(nativeView, bounds) }
+    override fun setVisible(visible: Boolean) { alive(); visibleAppleWebView(nativeView, visible) }
     override fun requestFocus() { alive(); focusAppleWebView(nativeView) }
     override suspend fun evaluateJavaScript(script: String): String? {
         alive()
@@ -80,7 +80,7 @@ public class AppleWebView(
         alive(); closed = true
         nativeView.stopLoading()
         nativeView.navigationDelegate = null
-        nativeView.removeFromSuperview()
+        detachAppleWebView(nativeView)
         cancelScripts()
         mutable.value = mutable.value.copy(loading = false, closed = true)
     }
@@ -112,3 +112,6 @@ public class AppleWebView(
     }
 }
 internal expect fun focusAppleWebView(view: WKWebView)
+internal expect fun layoutAppleWebView(view: WKWebView, bounds: WebViewBounds)
+internal expect fun visibleAppleWebView(view: WKWebView, visible: Boolean)
+internal expect fun detachAppleWebView(view: WKWebView)
