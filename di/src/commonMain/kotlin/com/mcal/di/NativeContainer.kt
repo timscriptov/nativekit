@@ -130,6 +130,7 @@ public class Scope internal constructor(
     }
     public inline fun <reified T : Any> declare(instance: T, qualifier: Qualifier? = null): Unit = declare(T::class, instance, qualifier)
     public inline fun <reified T : Any> get(qualifier: Qualifier? = null, parameters: Parameters = Parameters.Empty): T = resolve(T::class, qualifier, parameters)
+    public fun containerScope(id: String, kind: String = id): Scope = container.createScope(id, kind, this)
 
     /** Descendant owners stop first. A failed destructor cannot prevent the remaining releases. */
     override fun close() {
