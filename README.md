@@ -17,6 +17,7 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | `markdown` | Message formatting and fenced code parsing |
 | `localization` | UTF-8 catalogs and account-local language selection |
 | `browser` | Kotlin/Wasm host boundary |
+| `webview` | Embedded document API, Apple WKWebView and browser iframe adapters |
 
 The modules use their own runtime and do not depend on Jetpack Compose or Koin.
 Packages remain under `com.mcal`.
@@ -135,6 +136,43 @@ before lower-priority consumers. Platform hosts submit logical key, pointer,
 IME, scroll and controller events; `KeyMaps` translates common platform codes.
 `UiInputController` connects a dispatcher to a scene. Close it when its UI owner
 is disposed and advance its controller navigation while `needsFrame` is true.
+
+## Pagers and refresh
+
+`HorizontalPager` and `VerticalPager` share the lazy list runtime. Pages fill the
+container or use `PageSize.Fixed`. A `PagerState` reports the current page,
+settled page and fractional offset. Stable keys preserve the page after data
+insertions; resizing preserves its position. Touch cancellation settles without
+activating page contents. Hosts drive `animateScrollToPage` through scene frames.
+
+```kotlin
+val pages = rememberPagerState(pageCount = { photos.size })
+HorizontalPager(pages, key = { photos[it].id }) { page ->
+    Photo(photos[page])
+}
+```
+
+`PullToRefreshBox(isRefreshing, onRefresh)` delegates ordinary scrolling to its
+children and consumes only downward movement remaining at their top boundary.
+The application owns the refresh operation. Its default indicator uses a
+progress line and the skeleton wave; applications may supply their own indicator.
+
+## Embedded documents
+
+`AppleWebView` owns a WKWebView. Attach its `nativeView` to the owner's platform
+view and close it before disposing that owner. It supports navigation policy,
+private browsing, state observation and cancellable JavaScript evaluations.
+
+`BrowserWebView` attaches an iframe to an existing mount element. Browser CSP,
+framing, origin and cookie rules apply. Local HTML uses an opaque sandbox origin;
+remote documents can reject framing. History, user-agent changes, private
+sessions and interception of in-frame navigation are unavailable in this adapter.
+Script evaluation is subject to origin rules. Stopping a load detaches its iframe;
+reloading recreates the last explicitly requested document.
+
+Linux, Windows and Android native WebView adapters and UI surface ownership are
+still in progress. Apple adapters have been cross-compiled as KLIBs; their final
+application linking and device execution require platform validation.
 
 ## License
 
