@@ -13,7 +13,6 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | `io` | Bounded asynchronous byte streams, 64-bit native files and browser Blob/OPFS adapters |
 | `zip` | Streaming ZIP/ZIP64 archives through one Native/Wasm API and asynchronous IO |
 | `runtime-core` | Awaited asynchronous resource disposal and explicit resource owners |
-| `zip` | Streaming ZIP64 archives, CRC validation and native/browser worker adapters |
 | `qr` | Text/binary QR encoding and recognition with a shared Rust engine on Native/Wasm |
 | `di` | Singleton, factory and scoped dependency ownership |
 | `navigation` | Typed routes, entry identities, results and back-stack snapshots |
@@ -63,11 +62,11 @@ dependencyResolutionManagement {
 }
 ```
 
-Use the same published revision for every NativeKit module. For example, in a
+Use the same published version for every NativeKit module. For example, in a
 Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
-val nativeKit = "6d2df048a53b61b153c2c5df6605e11636054778"
+val nativeKit = "0.1.0-alpha.4"
 kotlin.sourceSets.commonMain.dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
@@ -75,6 +74,8 @@ kotlin.sourceSets.commonMain.dependencies {
     implementation("com.github.timscriptov.nativekit:navigation:$nativeKit")
     implementation("com.github.timscriptov.nativekit:viewmodel:$nativeKit")
     implementation("com.github.timscriptov.nativekit:io:$nativeKit")
+    implementation("com.github.timscriptov.nativekit:zip:$nativeKit")
+    implementation("com.github.timscriptov.nativekit:qr:$nativeKit")
 }
 ```
 
@@ -82,6 +83,12 @@ The published variant metadata selects the target KLIB. Applications using nativ
 rendering also package the matching `runtime-<target>@zip`, fonts and licenses as
 described below. These resources need explicit packaging tasks; adding the Kotlin
 dependency alone does not embed a shared library or an Apple static archive.
+
+Use semantic release tags for browser applications. A full Git hash can be
+converted into an invalid npm version when Kotlin imports a Wasm library's
+JavaScript resources. The ZIP and QR common APIs have been verified in a fresh
+Maven-only consumer at `0.1.0-alpha.4`: seven tests on Linux and the same seven
+tests in Chrome. This verifies those components, not the unfinished system hosts.
 
 ## Build
 
@@ -302,13 +309,6 @@ Linux, Windows and Android native WebView adapters and UI surface ownership are
 still in progress. Apple adapters have been cross-compiled as KLIBs; their final
 application linking and device execution require platform validation.
 
-## License
-
-MIT for the library source. Bundled fonts retain their individual OFL licenses.
-The Fluent Emoji artwork retains its upstream MIT license in
-`emoji/src/resources/emoji/LICENSE-Fluent-Emoji.txt`.
-Source provenance is recorded in the corresponding modules.
-
 ## QR codes
 
 Add `com.github.timscriptov.nativekit:qr` at the same revision as other modules.
@@ -316,3 +316,19 @@ Native hosts use the matching runtime ZIP. Browser hosts unpack the QR resource
 JAR and load the Wasm code lazily; each camera or operation owns a separate codec.
 The library handles pixels and owned results, without camera permissions or URL
 actions. See [QR usage and ownership](qr/README.md).
+
+## ZIP archives
+
+`ZipRuntime.open()` selects the native or browser implementation. Archive input
+and output use the same asynchronous `io` interfaces on both platforms. Ownership,
+streaming, CRC verification and cancellation are described in [ZIP](zip/README.md).
+Browser applications also package the ZIP resources JAR. When merging resources
+from several JARs, exclude `META-INF/**` while preserving the `nativekit/` asset
+directories.
+
+## License
+
+MIT for the library source. Bundled fonts retain their individual OFL licenses.
+The Fluent Emoji artwork retains its upstream MIT license in
+`emoji/src/resources/emoji/LICENSE-Fluent-Emoji.txt`.
+Source provenance is recorded in the corresponding modules.
