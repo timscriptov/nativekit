@@ -10,7 +10,7 @@ license = "MIT"
 gpu-tests = []
 
 [lib]
-crate-type = ["rlib", "cdylib", "staticlib"]
+crate-type = ["rlib"]
 
 [dependencies]
 wgpu = { version = "=31.0.1", features = ["webgl"] }

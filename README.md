@@ -94,7 +94,7 @@ Resizing a detached context cannot revive its destroyed surface.
 Build with the pinned Rust toolchain:
 
 ```sh
-cargo build --locked --manifest-path renderer/Cargo.toml
+cargo rustc --locked --manifest-path renderer/Cargo.toml --lib --crate-type cdylib
 cargo test --locked --manifest-path renderer/Cargo.toml --features gpu-tests -- --test-threads=1
 ```
 
@@ -133,6 +133,7 @@ fonts before creating layouts and ship the separately built native library.
 
 ```sh
 cargo test --locked --manifest-path text/native/Cargo.toml
+cargo rustc --locked --manifest-path text/native/Cargo.toml --lib --crate-type cdylib
 NATIVEKIT_TEXT_LIBRARY="$PWD/text/native/target/debug/libnativekit_text.so" \
 NATIVEKIT_FONT_DIRECTORY="$PWD/text/src/resources/fonts" \
   ./gradlew :text:linuxX64Test -PtextTests=true
