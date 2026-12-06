@@ -120,7 +120,8 @@ on native surfaces. Presentation preserves encoded RGB on unorm and sRGB
 swap chains.
 
 Automatic native selection tries hardware adapters in platform order before
-retrying software adapters. An explicit backend or software request preserves
+trying unclassified devices and then known software adapters. An explicit backend
+or software request preserves
 the caller's choice. Each discarded probe releases its native surface before
 the next backend accesses the window.
 

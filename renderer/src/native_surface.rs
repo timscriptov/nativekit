@@ -148,7 +148,7 @@ impl NativeSurface {
         };
         let mut failures = Vec::new();
         let mut preference = AdapterPreference::new(candidates, explicit.is_none() && !software);
-        while let Some((candidate, accept_software)) = preference.next() {
+        while let Some((candidate, accept_tier)) = preference.next() {
             if (candidate & wgpu::Instance::enabled_backend_features()).is_empty() {
                 continue;
             }
@@ -182,7 +182,7 @@ impl NativeSurface {
                     continue;
                 }
             };
-            if preference.defer(candidate, adapter.get_info().device_type, accept_software) {
+            if preference.defer(candidate, adapter.get_info().device_type, accept_tier) {
                 // Release this probe before another backend touches the borrowed window.
                 // No device or swapchain is created until a suitable adapter is selected.
                 continue;

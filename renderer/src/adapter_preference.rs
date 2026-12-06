@@ -9,10 +9,29 @@ pub(crate) fn hardware_accelerated(device: wgpu::DeviceType) -> bool {
     )
 }
 
-/// Probe hardware in platform order before retrying software backends in that order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) enum AdapterTier {
+    Hardware,
+    Unknown,
+    Software,
+}
+impl AdapterTier {
+    fn of(device: wgpu::DeviceType) -> Self {
+        if hardware_accelerated(device) {
+            Self::Hardware
+        } else if device == wgpu::DeviceType::Cpu {
+            Self::Software
+        } else {
+            Self::Unknown
+        }
+    }
+}
+
+/// Probe known hardware first, unclassified adapters next, then known software.
 /// The caller drops each unsuccessful probe before creating another native surface.
 pub(crate) struct AdapterPreference {
     primary: VecDeque<wgpu::Backends>,
+    unknown: VecDeque<wgpu::Backends>,
     fallback: VecDeque<wgpu::Backends>,
     prefer_hardware: bool,
 }
@@ -20,16 +39,28 @@ impl AdapterPreference {
     pub(crate) fn new(backends: &[wgpu::Backends], prefer_hardware: bool) -> Self {
         Self {
             primary: backends.iter().copied().collect(),
+            unknown: VecDeque::new(),
             fallback: VecDeque::new(),
             prefer_hardware,
         }
     }
 
-    pub(crate) fn next(&mut self) -> Option<(wgpu::Backends, bool)> {
+    pub(crate) fn next(&mut self) -> Option<(wgpu::Backends, AdapterTier)> {
         if let Some(backend) = self.primary.pop_front() {
-            Some((backend, !self.prefer_hardware))
+            Some((
+                backend,
+                if self.prefer_hardware {
+                    AdapterTier::Hardware
+                } else {
+                    AdapterTier::Software
+                },
+            ))
+        } else if let Some(backend) = self.unknown.pop_front() {
+            Some((backend, AdapterTier::Unknown))
         } else {
-            self.fallback.pop_front().map(|backend| (backend, true))
+            self.fallback
+                .pop_front()
+                .map(|backend| (backend, AdapterTier::Software))
         }
     }
 
@@ -37,14 +68,18 @@ impl AdapterPreference {
         &mut self,
         backend: wgpu::Backends,
         device: wgpu::DeviceType,
-        accept_software: bool,
+        accept: AdapterTier,
     ) -> bool {
-        if !accept_software && !hardware_accelerated(device) {
-            self.fallback.push_back(backend);
-            true
-        } else {
-            false
+        let tier = AdapterTier::of(device);
+        if tier <= accept {
+            return false;
         }
+        match tier {
+            AdapterTier::Unknown => self.unknown.push_back(backend),
+            AdapterTier::Software => self.fallback.push_back(backend),
+            AdapterTier::Hardware => unreachable!(),
+        }
+        true
     }
 }
 
@@ -70,15 +105,28 @@ mod tests {
         let (backend, software) = policy.next().unwrap();
         assert_eq!(backend, B::DX12);
         assert!(policy.defer(backend, D::Other, software));
-        assert_eq!(policy.next(), Some((B::VULKAN, false))); // An unavailable backend adds no fallback.
+        assert_eq!(policy.next(), Some((B::VULKAN, AdapterTier::Hardware))); // An unavailable backend adds no fallback.
         let (backend, software) = policy.next().unwrap();
         assert_eq!(backend, B::GL);
         assert!(policy.defer(backend, D::Cpu, software));
-        assert_eq!(policy.next(), Some((B::DX12, true)));
+        assert_eq!(policy.next(), Some((B::DX12, AdapterTier::Unknown)));
         let (backend, software) = policy.next().unwrap();
         assert_eq!(backend, B::GL);
         assert!(!policy.defer(backend, D::Cpu, software));
         assert_eq!(policy.next(), None); // Fallback probes cannot enqueue themselves indefinitely.
+    }
+
+    #[test]
+    fn unclassified_gl_devices_are_not_mistaken_for_known_software_adapters() {
+        let mut policy = AdapterPreference::new(&[B::VULKAN, B::GL], true);
+        let (backend, tier) = policy.next().unwrap();
+        assert!(policy.defer(backend, D::Cpu, tier));
+        let (backend, tier) = policy.next().unwrap();
+        assert!(policy.defer(backend, D::Other, tier));
+        let (backend, tier) = policy.next().unwrap();
+        assert_eq!(backend, B::GL);
+        assert!(!policy.defer(backend, D::Other, tier));
+        assert!(!hardware_accelerated(D::Other)); // The capability still does not claim known hardware.
     }
 
     #[test]
