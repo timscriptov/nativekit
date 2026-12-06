@@ -19,3 +19,17 @@ kotlin {
         sourceSets.matching { it.name == "wasmJsTest" }.configureEach { kotlin.srcDir("src/wasmCodecTest/kotlin") }
     }
 }
+
+evaluationDependsOn(":runtime")
+val wasmArchive = project(":runtime").tasks.named("fetchQrWasmRuntime")
+val unpackWasm = tasks.register<Sync>("unpackQrWasmResources") {
+    dependsOn(wasmArchive)
+    from(wasmArchive.map { zipTree(it.outputs.files.singleFile) })
+    into(layout.buildDirectory.dir("wasm-resources"))
+}
+val resources = tasks.register<Jar>("qrResourcesJar") {
+    dependsOn(unpackWasm)
+    archiveClassifier.set("resources")
+    from(unpackWasm)
+}
+publishing.publications.withType<MavenPublication>().matching { it.name == "kotlinMultiplatform" }.configureEach { artifact(resources) }

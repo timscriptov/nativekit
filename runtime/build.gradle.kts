@@ -96,3 +96,19 @@ targets.forEach { target ->
         }
     }
 }
+
+// QR's browser binary is packaged separately from platform-specific native ZIPs.
+// Providers stay lazy so Kotlin compilation does not need released runtime assets.
+fun qrAsset(key: String, pattern: Regex): Provider<String> = providers.provider {
+    val value = requireNotNull(manifest.getProperty("qrWasm.$key")) {
+        "QR Wasm assets are not published for this source revision"
+    }
+    require(value.matches(pattern)) { "Invalid QR Wasm $key" }
+    value
+}
+val qrWasmName = qrAsset("archive", Regex("[A-Za-z0-9._-]+\\.zip"))
+tasks.register<FetchRuntimeArchive>("fetchQrWasmRuntime") {
+    downloadUrl.set(qrWasmName.map { "https://github.com/timscriptov/nativekit/releases/download/$release/$it" })
+    expectedSha256.set(qrAsset("sha256", Regex("[a-f0-9]{64}")))
+    archive.set(layout.buildDirectory.file(qrWasmName.map { "downloads/$it" }))
+}
