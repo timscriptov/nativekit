@@ -14,7 +14,7 @@ import kotlinx.serialization.json.*
 /** Runtime resources belong to an occurrence on the stack, including equal route values. */
 public class NavEntryOwner internal constructor(public val entry: NavEntry, parent: Scope) : LifecycleOwner {
     override val lifecycle: Lifecycle = Lifecycle(LifecycleState.Created)
-    public val scope: Scope = parent.let { it.containerScope("entry:${entry.id}", "screen") }
+    public val scope: Scope = parent.containerScope("${parent.id}/entry:${entry.id}", "screen")
     public val savedState: SavedStateRegistry = SavedStateRegistry(entry.savedState)
     @PublishedApi internal val models: ViewModelStore = ViewModelStore()
     private val handles = linkedMapOf<String, SavedStateHandle>()
@@ -41,19 +41,24 @@ public class NavEntryOwner internal constructor(public val entry: NavEntry, pare
 }
 
 /** The host serializes navigation changes on its injected owner dispatcher. */
-public class NavigationHost(public val navigator: Navigator, private val parentScope: Scope) {
+public class NavigationHost(public val navigator: Navigator, parentScope: Scope, hostId: String) {
+    private val hostScope = parentScope.containerScope("${parentScope.id}/host:$hostId", "navigation-host")
     private val owners = linkedMapOf<Long, NavEntryOwner>()
     private val lock = Mutex()
     private var closed = false
     private var hostState = LifecycleState.Resumed
     private var visible: Set<Long>? = null
     private var resumed: Long? = null
+    private var observer: Job? = null
 
     public val entries: List<NavEntryOwner> get() = navigator.state.value.backStack.mapNotNull { owners[it.id] }
     public fun owner(id: Long): NavEntryOwner = checkNotNull(owners[id]) { "Entry $id has not been attached" }
 
     /** A single collector per window; lifecycle changes never recreate surviving entries. */
-    public suspend fun run(): Unit = navigator.state.collect { synchronize() }
+    public fun start(scope: CoroutineScope): Job {
+        check(!closed && observer == null) { "Navigation host is already attached or closed" }
+        return scope.launch { navigator.state.collect { synchronize() } }.also { observer = it }
+    }
 
     public suspend fun synchronize(): Unit = lock.withLock {
         check(!closed)
@@ -66,7 +71,7 @@ public class NavigationHost(public val navigator: Navigator, private val parentS
                     if (failure == null) failure = error else if (failure !== error) failure.addSuppressed(error)
                 }
             }
-            stack.forEach { owners.getOrPut(it.id) { NavEntryOwner(it, parentScope) } }
+            stack.forEach { owners.getOrPut(it.id) { NavEntryOwner(it, hostScope) } }
             val current = stack.last().id
             owners.forEach { (id, owner) ->
                 val target = when {
@@ -91,13 +96,16 @@ public class NavigationHost(public val navigator: Navigator, private val parentS
 
     public fun save(serializer: KSerializer<NavKey>, json: Json = Json): String {
         check(!closed)
-        owners.forEach { (id, owner) ->
-            owner.savedState.save().forEach { (key, value) -> navigator.save(id, key, JsonElement.serializer(), value) }
-        }
+        owners.forEach { (id, owner) -> navigator.replaceSavedState(id, owner.savedState.save()) }
         return navigator.saveState(serializer, json)
     }
 
-    public suspend fun close(): Unit = lock.withLock {
+    public suspend fun close() {
+        observer?.cancelAndJoin()
+        closeOwners()
+    }
+
+    private suspend fun closeOwners(): Unit = lock.withLock {
         if (closed) return@withLock
         closed = true
         withContext(NonCancellable) {
@@ -105,7 +113,11 @@ public class NavigationHost(public val navigator: Navigator, private val parentS
             for (owner in owners.values.toList().asReversed()) try { owner.destroy() } catch (error: Throwable) {
                 if (failure == null) failure = error else if (failure !== error) failure.addSuppressed(error)
             }
-            owners.clear(); failure?.let { throw it }
+            owners.clear()
+            try { hostScope.close() } catch (error: Throwable) {
+                if (failure == null) failure = error else if (failure !== error) failure.addSuppressed(error)
+            }
+            failure?.let { throw it }
         }
     }
 }

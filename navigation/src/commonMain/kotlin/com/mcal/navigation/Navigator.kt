@@ -121,6 +121,11 @@ public class Navigator private constructor(initial: NavigationState) {
             ?.get(key)
             ?.let { Json.decodeFromJsonElement(serializer, it) }
 
+    public fun replaceSavedState(entryId: Long, values: Map<String, kotlinx.serialization.json.JsonElement>): Boolean = change { before ->
+        if (before.backStack.none { it.id == entryId }) null
+        else before.copy(backStack = before.backStack.map { if (it.id == entryId) it.copy(savedState = values.toMap()) else it })
+    }
+
     /**
      * The application supplies a polymorphic/closed route serializer; no live Screen is encoded.
      */
