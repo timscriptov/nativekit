@@ -2,10 +2,11 @@ package com.mcal.viewmodel
 
 import com.mcal.di.Module
 import com.mcal.di.Scope
+import com.mcal.di.SuspendCloseable
 import kotlin.reflect.KClass
 
 /** Owner-thread store: keys are stable account/Nav3 entry IDs, never screen positions. */
-class ViewModelStore : AutoCloseable {
+class ViewModelStore : SuspendCloseable {
     private data class Entry(val type: KClass<*>, val model: ViewModel)
     private val values = linkedMapOf<String, Entry>()
     private var clearing: List<ViewModel> = emptyList()
@@ -30,6 +31,7 @@ class ViewModelStore : AutoCloseable {
         failure?.let { throw it }
     }
     suspend fun clearAndJoin() { close(); awaitPending() }
+    override suspend fun closeAndJoin() = clearAndJoin()
     override fun close() {
         if (closed) return
         closed = true

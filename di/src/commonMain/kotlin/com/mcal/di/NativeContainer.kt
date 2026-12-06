@@ -1,6 +1,9 @@
 package com.mcal.di
 
 import kotlin.reflect.KClass
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 public enum class Lifetime { SINGLE, FACTORY, SCOPED }
 
@@ -51,7 +54,7 @@ public class Module {
 public fun module(block: Module.() -> Unit): Module = Module().apply(block)
 
 /** Configure and resolve on the owner's dispatcher. Factory results belong to the caller. */
-public class NativeContainer(modules: List<Module>) : AutoCloseable {
+public class NativeContainer(modules: List<Module>) : SuspendCloseable {
     private val definitions = modules.flatMap { it.definitions }.also { all ->
         require(all.map { it.key }.distinct().size == all.size) { "Duplicate dependency definition" }
     }.associateBy { it.key }
@@ -76,11 +79,17 @@ public class NativeContainer(modules: List<Module>) : AutoCloseable {
             ?: Scope(id, kind, parent, this).also { scopes[id] = it; parent.children += it }
     }
     public fun closeScope(id: String) { scopes[id]?.close() }
+    public suspend fun closeScopeAndJoin(id: String) { scopes[id]?.closeAndJoin() }
     internal fun removed(scope: Scope) { scopes.remove(scope.id); scope.parent?.children?.remove(scope) }
     override fun close() {
         if (closed) return
+        root.requireSynchronousClose()
         closed = true
         try { root.close() } finally { scopes.clear() }
+    }
+    override suspend fun closeAndJoin() {
+        closed = true
+        try { root.closeAndJoin() } finally { scopes.clear() }
     }
 }
 
@@ -89,12 +98,13 @@ public class Scope internal constructor(
     public val kind: String,
     public val parent: Scope?,
     internal val container: NativeContainer,
-) : AutoCloseable {
+) : SuspendCloseable {
     private val instances = linkedMapOf<DependencyKey, Any>()
     private val declarations = linkedMapOf<DependencyKey, Any>()
     internal val children = mutableListOf<Scope>()
     public var isClosed: Boolean = false
         private set
+    private var completion: CompletableDeferred<Unit>? = null
 
     @Suppress("UNCHECKED_CAST")
     public fun <T : Any> resolve(type: KClass<T>, qualifier: Qualifier? = null, parameters: Parameters = Parameters.Empty): T = resolve(DependencyKey(type, qualifier), parameters) as T
@@ -135,6 +145,7 @@ public class Scope internal constructor(
     /** Descendant owners stop first. A failed destructor cannot prevent the remaining releases. */
     override fun close() {
         if (isClosed) return
+        requireSynchronousClose()
         isClosed = true
         var failure: Throwable? = null
         fun release(resource: AutoCloseable) {
@@ -152,6 +163,44 @@ public class Scope internal constructor(
         }
         instances.clear(); declarations.clear(); children.clear(); container.removed(this)
         failure?.let { throw it }
+    }
+
+    internal fun requireSynchronousClose() {
+        check(completion == null) { "Scope $id is closing asynchronously; use closeAndJoin" }
+        check(instances.values.none { it is SuspendCloseable }) { "Scope $id owns asynchronous resources; use closeAndJoin" }
+        children.forEach { it.requireSynchronousClose() }
+    }
+
+    /** Waits for every descendant and resource, even when the caller is cancelled or cleanup fails. */
+    override suspend fun closeAndJoin() {
+        completion?.let { it.await(); return }
+        if (isClosed) return
+        val done = CompletableDeferred<Unit>()
+        completion = done
+        isClosed = true
+        withContext(NonCancellable) {
+            var failure: Throwable? = null
+            fun failed(error: Throwable) {
+                if (failure == null) failure = error else if (failure !== error) failure!!.addSuppressed(error)
+            }
+            for (child in children.toList().asReversed()) {
+                try { child.closeAndJoin() } catch (error: Throwable) { failed(error) }
+            }
+            val released = mutableListOf<Any>()
+            for (value in instances.values.toList().asReversed()) {
+                if (released.any { it === value }) continue
+                released += value
+                try {
+                    when (value) {
+                        is SuspendCloseable -> value.closeAndJoin()
+                        is AutoCloseable -> value.close()
+                    }
+                } catch (error: Throwable) { failed(error) }
+            }
+            instances.clear(); declarations.clear(); children.clear(); container.removed(this@Scope)
+            if (failure == null) done.complete(Unit) else done.completeExceptionally(failure!!)
+        }
+        done.await()
     }
 }
 public fun startNativeContainer(vararg modules: Module): NativeContainer = NativeContainer(modules.toList())

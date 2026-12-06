@@ -33,7 +33,7 @@ public class NavEntryOwner internal constructor(public val entry: NavEntry, pare
         lifecycle.moveTo(LifecycleState.Destroyed)
         var failure: Throwable? = null
         try { models.clearAndJoin() } catch (error: Throwable) { failure = error }
-        try { scope.close() } catch (error: Throwable) {
+        try { scope.closeAndJoin() } catch (error: Throwable) {
             if (failure == null) failure = error else if (failure !== error) failure.addSuppressed(error)
         }
         failure?.let { throw it }
@@ -114,7 +114,7 @@ public class NavigationHost(public val navigator: Navigator, parentScope: Scope,
                 if (failure == null) failure = error else if (failure !== error) failure.addSuppressed(error)
             }
             owners.clear()
-            try { hostScope.close() } catch (error: Throwable) {
+            try { hostScope.closeAndJoin() } catch (error: Throwable) {
                 if (failure == null) failure = error else if (failure !== error) failure.addSuppressed(error)
             }
             failure?.let { throw it }

@@ -66,6 +66,12 @@ Screen scopes then share the appropriate account service while owning their
 own screen models. Closing a parent closes descendants before its services.
 Configure and resolve the graph on its owner dispatcher.
 
+Use `closeAndJoin` for scopes that own ViewModels or other `SuspendCloseable`
+resources. It waits for child owners before closing their dependencies and
+continues cleanup after cancellation or a failed destructor. Concurrent callers
+wait for the same teardown. Synchronous `close` rejects such a scope before
+releasing anything, so dependent work cannot outlive an already closed service.
+
 ## License
 
 MIT. The Fluent Emoji artwork retains its upstream MIT license in

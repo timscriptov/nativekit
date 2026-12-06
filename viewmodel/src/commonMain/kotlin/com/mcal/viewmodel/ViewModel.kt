@@ -2,10 +2,11 @@ package com.mcal.viewmodel
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import com.mcal.di.SuspendCloseable
 import kotlin.coroutines.CoroutineContext
 
 /** An account or navigation entry owns a model. Clearing is terminal and idempotent. */
-abstract class ViewModel(private val dispatcher: CoroutineContext = Dispatchers.Default.limitedParallelism(1)) : AutoCloseable {
+abstract class ViewModel(private val dispatcher: CoroutineContext = Dispatchers.Default.limitedParallelism(1)) : SuspendCloseable {
     private val job = SupervisorJob(dispatcher[Job])
     private val cleared = MutableStateFlow(false)
     private val released = CompletableDeferred<Unit>()
@@ -36,4 +37,5 @@ abstract class ViewModel(private val dispatcher: CoroutineContext = Dispatchers.
     /** Runs after all owner coroutines have stopped; awaitCleared also waits for this hook. */
     protected open suspend fun onCleared() {}
     final override fun close() = clear()
+    final override suspend fun closeAndJoin() = awaitCleared()
 }
