@@ -16,6 +16,9 @@ pub use writer::{Compression, Writer};
 mod abi;
 pub use abi::*;
 
+#[cfg(target_arch = "wasm32")]
+mod wasm;
+
 const CHUNK: usize = 64 * 1024;
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug)]
