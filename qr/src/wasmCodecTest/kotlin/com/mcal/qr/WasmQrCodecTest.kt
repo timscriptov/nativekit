@@ -6,10 +6,10 @@ import kotlin.test.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 
-private fun moduleLocation(): String = js("() => globalThis.process.env.NATIVEKIT_QR_MODULE || ''")
-private fun fixtureLocation(module: String): String = js("(module) => new URL('./delayed-open.mjs', module).href")
+private fun moduleLocation(): String = js("globalThis.process.env.NATIVEKIT_QR_MODULE || ''")
+private fun fixtureLocation(module: String): String = js("new URL('./delayed-open.mjs', module).href")
 private external interface DelayedQrModule : JsAny { val opened: Int; val closed: Int; fun release() }
-private fun fixtureModule(url: String): Promise<DelayedQrModule> = js("(url) => import(/* webpackIgnore: true */ url)")
+private fun fixtureModule(url: String): Promise<DelayedQrModule> = js("import(/* webpackIgnore: true */ url)")
 
 class WasmQrCodecTest {
     @Test fun textAndBinaryRoundTrip() = runTest { WasmQrCodec.open(moduleLocation()).use(::verifyQrTextAndBinary) }

@@ -71,9 +71,9 @@ private external interface QrModule : JsAny {
     fun loadQrRuntime(wasmUrl: String?): Promise<QrRuntimeBridge>
 }
 private external interface QrRuntimeBridge : JsAny { fun createCodec(): QrBridge }
-private fun importQrModule(url: String): Promise<QrModule> = js("(url) => import(/* webpackIgnore: true */ url)")
-private fun resolveModuleUrl(path: String): String = js("(path) => new URL(path, globalThis.document?.baseURI || globalThis.location?.href || 'file:///').href")
-private fun closeLate(pending: Promise<QrBridge>): Unit = js("(pending) => { pending.then(value => value.close(), () => {}).catch(() => {}); }")
+private fun importQrModule(url: String): Promise<QrModule> = js("import(/* webpackIgnore: true */ url)")
+private fun resolveModuleUrl(path: String): String = js("new URL(path, globalThis.document?.baseURI || globalThis.location?.href || 'file:///').href")
+private fun closeLate(pending: Promise<QrBridge>): Unit = js("{ pending.then(value => value.close(), () => {}).catch(() => {}); }")
 
 /** Compiled code only. Share a factory; keep a separate decoder for each camera/session. */
 public class WasmQrRuntime private constructor(private var runtime: QrRuntimeBridge?) : QrCodecFactory, AutoCloseable {
