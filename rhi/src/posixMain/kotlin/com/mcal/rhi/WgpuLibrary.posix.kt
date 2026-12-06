@@ -8,13 +8,18 @@ import kotlin.native.Platform
 
 private class PosixWgpuLibrary(private val handle: COpaquePointer) : WgpuLibrary {
     override fun symbol(name: String): COpaquePointer {
-        dlsym(handle, name)?.let { return it }
         val lookup = dlsym(handle, "nk_runtime_lookup")
             ?.reinterpret<CFunction<(CPointer<ByteVar>, ULong) -> COpaquePointer?>>()
-        val bytes = name.encodeToByteArray()
-        return checkNotNull(lookup?.let { call -> bytes.usePinned { call(it.addressOf(0), bytes.size.toULong()) } }) {
-            "Missing wgpu symbol $name"
+        if (lookup != null) {
+            val version = checkNotNull(dlsym(handle, "nk_runtime_abi_version"))
+                .reinterpret<CFunction<() -> UInt>>()
+            check(version() == 1u) { "Unsupported NativeKit runtime ABI" }
+            val bytes = name.encodeToByteArray()
+            return checkNotNull(bytes.usePinned { lookup(it.addressOf(0), bytes.size.toULong()) }) {
+                "Missing wgpu symbol $name"
+            }
         }
+        return checkNotNull(dlsym(handle, name)) { "Missing wgpu symbol $name" }
     }
     override fun close() { check(dlclose(handle) == 0) { "Cannot unload wgpu renderer" } }
 }

@@ -6,13 +6,18 @@ import platform.windows.*
 
 private class WindowsTextLibrary(private val handle: HMODULE) : TextLibrary {
     override fun symbol(name: String): COpaquePointer {
-        GetProcAddress(handle, name)?.let { return it.reinterpret() }
         val lookup = GetProcAddress(handle, "nk_runtime_lookup")
             ?.reinterpret<CFunction<(CPointer<ByteVar>, ULong) -> COpaquePointer?>>()
-        val bytes = name.encodeToByteArray()
-        return checkNotNull(lookup?.let { call -> bytes.usePinned { call(it.addressOf(0), bytes.size.toULong()) } }) {
-            "Missing text symbol $name"
+        if (lookup != null) {
+            val version = checkNotNull(GetProcAddress(handle, "nk_runtime_abi_version"))
+                .reinterpret<CFunction<() -> UInt>>()
+            check(version() == 1u) { "Unsupported NativeKit runtime ABI" }
+            val bytes = name.encodeToByteArray()
+            return checkNotNull(bytes.usePinned { lookup(it.addressOf(0), bytes.size.toULong()) }) {
+                "Missing text symbol $name"
+            }
         }
+        return checkNotNull(GetProcAddress(handle, name)?.reinterpret()) { "Missing text symbol $name" }
     }
     override fun close() { check(FreeLibrary(handle) != 0) { "Cannot unload text renderer" } }
 }
