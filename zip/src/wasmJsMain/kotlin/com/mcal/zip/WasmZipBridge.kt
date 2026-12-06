@@ -70,7 +70,7 @@ private fun sourceError(message: String): JsAny = js("new Error(message)")
 
 internal class WasmZipSourceBridge(val source: RandomAccessSource, val size: Long, var context: CoroutineContext) {
     var failure: Throwable? = null
-    @OptIn(ExperimentalCoroutinesApi::class)
+    @OptIn(DelicateCoroutinesApi::class)
     val provider: ZipSourceProvider = sourceProvider { position, length ->
         // The operation owns the read job. Settle the JS promise explicitly even
         // when that job is cancelled; never throw a source failure into its parent.

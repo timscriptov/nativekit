@@ -11,6 +11,7 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | `input` | Keyboards, pointers, precise scrolling and controller navigation |
 | `capture` | Camera/microphone use cases, lifecycle binding and bounded frame analysis |
 | `io` | Bounded asynchronous byte streams, 64-bit native files and browser Blob/OPFS adapters |
+| `zip` | Streaming ZIP/ZIP64 archives through one Native/Wasm API and asynchronous IO |
 | `runtime-core` | Awaited asynchronous resource disposal and explicit resource owners |
 | `zip` | Streaming ZIP64 archives, CRC validation and native/browser worker adapters |
 | `qr` | Text/binary QR encoding and recognition with a shared Rust engine on Native/Wasm |

@@ -140,3 +140,26 @@ test("a rejected asynchronous source unwinds Rust and leaves the runtime usable"
     const writer = runtime.openOutput(1);
     runtime.start(writer, "after-failure", 0); runtime.finish(writer);
 });
+
+test("large retained metadata survives allocator growth between asynchronous reads", async () => {
+    const env = engine(), writer = env.runtime.openOutput(1);
+    for (let i = 0; i < 400; i++) {
+        env.runtime.start(writer, "x".repeat(3000) + i, 0);
+        env.runtime.write(writer, Uint8Array.of(i & 255));
+    }
+    env.runtime.finish(writer);
+    const bytes = env.bytes();
+    const runtime = createZipEngine(module, {
+        async read(id, position, destination) {
+            const count = Math.min(destination.length, bytes.length - position);
+            destination.set(bytes.subarray(position, position + count)); return count;
+        }, write() { throw new Error("Unused output"); }, flush() { return 0; },
+    }, createZipBindings);
+    const archive = await runtime.openBlob(1, bytes.length), entries = runtime.entries(archive);
+    assert.equal(entries.length, 400);
+    assert.equal(entries[399].name, "x".repeat(3000) + 399);
+    const entry = runtime.openEntry(archive, 399);
+    assert.deepEqual((await runtime.readEntry(entry)).bytes, Uint8Array.of(399 & 255));
+    assert.equal((await runtime.readEntry(entry)).verified, true);
+    runtime.closeReader(archive);
+});

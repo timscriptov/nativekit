@@ -22,7 +22,7 @@ function utf8(text) {
     return encoder.encode(text);
 }
 
-/** One independent instance per engine. Host reads are synchronous worker-only ranges;
+/** One independent instance per engine. Reads may suspend through Asyncify;
  * writes consume owned blocks into a bounded window drained between engine operations. */
 export function createZipEngine(module, host, createBindings) {
     let instance;
