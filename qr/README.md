@@ -44,6 +44,12 @@ Instances and decoder state belong to each opened codec, rather than a global
 TeleMesh bridge. Cancelling opening releases a decoder that finishes loading late.
 Returned arrays do not borrow Wasm linear memory.
 
+To initialize once and create codecs synchronously later, load `WasmQrRuntime`.
+It implements `QrCodecFactory` and shares compiled code, not decoder memory.
+`NativeQrCodec.factory(libraryPath)` supplies the same factory interface on Native.
+Create a codec for each camera/session and dispose it with that owner. Closing
+the Wasm factory prevents creation and leaves existing codecs independently owned.
+
 Use a worker for CPU processing. `CaptureSession.analyze` can provide a bounded
 latest-frame stream; it does not make a synchronous decode interruptible midway.
 The host supplies CPU pixels when its preview is a platform/GPU-only image.

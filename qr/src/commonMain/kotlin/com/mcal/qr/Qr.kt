@@ -79,6 +79,9 @@ public interface QrCodec : AutoCloseable {
     public fun decodeRgba(width: Int, height: Int, pixels: ByteArray, rowStride: Int = width * 4): List<QrDetection>
 }
 
+/** A factory can be shared by screens; each codec owns its mutable recognition state. */
+public fun interface QrCodecFactory { public fun create(): QrCodec }
+
 internal fun qrImageBytes(width: Int, height: Int, rowStride: Int, channels: Int, available: Int): Int {
     require(width in 1..QrLimits.MAX_IMAGE_EDGE && height in 1..QrLimits.MAX_IMAGE_EDGE &&
         width.toLong() * height <= QrLimits.MAX_IMAGE_PIXELS) { "Invalid QR image dimensions" }
@@ -87,4 +90,9 @@ internal fun qrImageBytes(width: Int, height: Int, rowStride: Int, channels: Int
     val required = (height - 1L) * rowStride + row
     require(required <= QrLimits.MAX_INPUT_BYTES && required <= available) { "QR image is truncated or too large" }
     return required.toInt()
+}
+
+internal fun qrTextBytes(text: String): ByteArray {
+    require(text.length <= QrLimits.MAX_TEXT_BYTES) { "QR payload is too large" }
+    return text.encodeToByteArray(throwOnInvalidSequence = true)
 }

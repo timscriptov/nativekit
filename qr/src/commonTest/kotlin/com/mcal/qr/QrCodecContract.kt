@@ -63,6 +63,7 @@ internal fun verifyQrFailures(codec: QrCodec) {
     assertFailsWith<IllegalArgumentException> { codec.decodeRgba(4, 4, ByteArray(63)) }
     assertFailsWith<IllegalArgumentException> { codec.decodeRgba(1, 2, ByteArray(8), Int.MAX_VALUE) }
     assertFailsWith<IllegalArgumentException> { codec.encodeBytes(ByteArray(QrLimits.MAX_BINARY_BYTES + 1)) }
+    assertFailsWith<IllegalArgumentException> { codec.encodeText("x".repeat(QrLimits.MAX_TEXT_BYTES + 1)) }
     assertFailsWith<CharacterCodingException> { codec.encodeText("\uD800") }
     val failure = assertFailsWith<QrException> { codec.encodeText("x".repeat(4000)) }
     assertEquals(-6, failure.status)

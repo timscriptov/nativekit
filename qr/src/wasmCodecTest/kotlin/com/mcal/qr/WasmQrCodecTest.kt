@@ -17,6 +17,22 @@ class WasmQrCodecTest {
     @Test fun moreThanOneCodeCanBeRecognized() = runTest { WasmQrCodec.open(moduleLocation()).use(::verifyMultipleQrCodes) }
     @Test fun malformedInputAndClosedCodecsFailCleanly() = runTest { WasmQrCodec.open(moduleLocation()).use(::verifyQrFailures) }
 
+    @Test fun factoriesShareCodeWithoutSharingDecoderMemory() = runTest {
+        val runtime = WasmQrRuntime.load(moduleLocation())
+        val first = runtime.create()
+        val second = runtime.create()
+        try {
+            val left = first.encodeText("one").raster(5)
+            val saved = first.decodeLuma(left.width, left.height, left.pixels).single()
+            second.close()
+            runtime.close()
+            assertFailsWith<IllegalStateException> { runtime.create() }
+            val right = first.encodeText("two").raster(5)
+            assertEquals("two", first.decodeLuma(right.width, right.height, right.pixels).single().textOrNull())
+            assertEquals("one", saved.textOrNull())
+        } finally { first.close(); second.close(); runtime.close() }
+    }
+
     @Test fun cancelledOpeningReleasesALateRealDecoder() = runTest {
         val url = fixtureLocation(moduleLocation())
         val fixture = fixtureModule(url).await()

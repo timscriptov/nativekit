@@ -32,7 +32,7 @@ public class NativeQrCodec private constructor(private val api: QrApi, private v
     private fun alive() {
         check(!closed) { "QR codec is closed" }
     }
-    override fun encodeText(text: String, correction: QrErrorCorrection): QrCode = encode(text.encodeToByteArray(throwOnInvalidSequence = true), 0u, correction)
+    override fun encodeText(text: String, correction: QrErrorCorrection): QrCode = encode(qrTextBytes(text), 0u, correction)
     override fun encodeBytes(bytes: ByteArray, correction: QrErrorCorrection): QrCode = encode(bytes, 1u, correction)
     private fun encode(bytes: ByteArray, mode: UInt, correction: QrErrorCorrection): QrCode = synchronized(lock) { memScoped {
         alive()
@@ -75,6 +75,7 @@ public class NativeQrCodec private constructor(private val api: QrApi, private v
         failure?.let { throw it }
     }
     public companion object {
+        public fun factory(libraryPath: String? = null): QrCodecFactory = QrCodecFactory { open(libraryPath) }
         public fun open(libraryPath: String? = null): NativeQrCodec {
             check(sizeOf<COpaquePointerVar>() == 8L) { "NativeKit currently targets 64-bit native platforms" }
             val library = openQrLibrary(libraryPath)

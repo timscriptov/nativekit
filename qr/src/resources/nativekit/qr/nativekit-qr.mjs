@@ -13,9 +13,17 @@ async function loadBytes(url) {
 
 /** One owned Rust/Wasm decoder. No camera, DOM, application bridge or global mutable registry. */
 export async function openQr(wasmUrl = null) {
+    return (await loadQrRuntime(wasmUrl)).createCodec();
+}
+
+/** The shared object retains compiled code, while every codec gets its own linear memory. */
+export async function loadQrRuntime(wasmUrl = null) {
     const url = new URL(wasmUrl ?? "./nativekit-qr.wasm", import.meta.url);
-    const { instance } = await WebAssembly.instantiate(await loadBytes(url), {});
-    const e = instance.exports;
+    const module = await WebAssembly.compile(await loadBytes(url));
+    return { createCodec() { return createCodec(new WebAssembly.Instance(module, {}).exports); } };
+}
+
+function createCodec(e) {
     for (const name of ["nk_qr_abi_version", "nk_qr_last_error", "nk_qr_wasm_buffer", "nk_qr_encode",
         "nk_qr_decoder_create", "nk_qr_decoder_destroy", "nk_qr_decode", "nk_qr_result_info", "nk_qr_result_copy"]) {
         if (typeof e[name] !== "function") throw new Error(`Missing QR runtime symbol ${name}`);
