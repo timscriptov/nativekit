@@ -9,7 +9,7 @@ internal actual fun readStringResource(directory:String?,name:String):String? {
     return memScoped {
         val executable=allocArray<UShortVar>(32768)
         val count=GetModuleFileNameW(null,executable,32768u)
-        val folder=if(count in 1u..32767u)executable.toKString().substringBeforeLast('\\')else "."
+        val folder=if(count in 1u..32767u)executable.toKStringFromUtf16().substringBeforeLast('\\')else "."
         val paths=if(directory!=null)listOf("$directory/$name")else listOf("$folder/resources/strings/$name","resources/strings/$name","localization/src/resources/$name")
         for(path in paths){
             val file=CreateFileW(path.wcstr.ptr,GENERIC_READ,FILE_SHARE_READ.convert(),null,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,null)
