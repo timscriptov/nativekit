@@ -7,7 +7,7 @@ import platform.posix.*
 import kotlin.test.*
 
 class NativeFilesTest {
-    @Test fun unicodePathsAndSparseOffsetsBeyondFourGiBRoundTripWithoutBufferingTheFile() = runBlocking {
+    @Test fun unicodePathsAndSparseOffsetsBeyondFourGiBRoundTripWithoutBufferingTheFile() = runBlocking<Unit> {
         val directory = getenv("TMPDIR")?.toKString() ?: "/tmp"
         val path = "$directory/nativekit-io-${getpid()}-данные.bin"
         val position = 4L * 1024 * 1024 * 1024 + 123
@@ -28,7 +28,7 @@ class NativeFilesTest {
             NativeFiles.openRead(path).use { input -> assertEquals(16L, input.size()) }
         } finally { remove(path) }
     }
-    @Test fun closeIsTerminalAndConcurrentReadersKeepIndependentOffsets() = runBlocking {
+    @Test fun closeIsTerminalAndConcurrentReadersKeepIndependentOffsets() = runBlocking<Unit> {
         val directory = getenv("TMPDIR")?.toKString() ?: "/tmp"
         val path = "$directory/nativekit-io-${getpid()}-readers.bin"
         try {
