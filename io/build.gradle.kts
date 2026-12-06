@@ -9,6 +9,11 @@ kotlin {
     sourceSets.matching { it.name == "wasmJsMain" }.configureEach {
         dependencies { implementation(libs.kotlinx.browser) }
     }
+    // DIR and mode_t differ between Unix families and cannot share cinterop metadata.
+    // Compile the same private implementation within each compatible family instead.
+    sourceSets.matching { it.name in setOf("linuxMain", "androidNativeMain", "appleMain") }.configureEach {
+        kotlin.srcDir("src/unixMain/kotlin")
+    }
     if (targets.withType<KotlinNativeTarget>().isNotEmpty()) {
         val native = sourceSets.getByName("nativeMain")
         val posix = sourceSets.create("posixMain") { dependsOn(native) }
