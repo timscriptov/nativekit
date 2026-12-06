@@ -1,4 +1,4 @@
-use crate::{Draw, Presenter, Renderer};
+use crate::{Draw, Presenter, Renderer, adapter_preference::AdapterPreference};
 use raw_window_handle::*;
 use std::{ffi::c_void, num::NonZeroIsize, ptr::NonNull};
 
@@ -147,7 +147,8 @@ impl NativeSurface {
             defaults
         };
         let mut failures = Vec::new();
-        for &candidate in candidates {
+        let mut preference = AdapterPreference::new(candidates, explicit.is_none() && !software);
+        while let Some((candidate, accept_tier)) = preference.next() {
             if (candidate & wgpu::Instance::enabled_backend_features()).is_empty() {
                 continue;
             }
@@ -181,6 +182,11 @@ impl NativeSurface {
                     continue;
                 }
             };
+            if preference.defer(candidate, adapter.get_info().device_type, accept_tier) {
+                // Release this probe before another backend touches the borrowed window.
+                // No device or swapchain is created until a suitable adapter is selected.
+                continue;
+            }
             let renderer = match Renderer::new(&adapter, width, height, scale).await {
                 Ok(renderer) => renderer,
                 Err(error) => {

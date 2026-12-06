@@ -120,6 +120,12 @@ It renders into an offscreen texture and presents through the same pipeline
 on native surfaces. Presentation preserves encoded RGB on unorm and sRGB
 swap chains.
 
+Automatic native selection tries hardware adapters in platform order before
+trying unclassified devices and then known software adapters. An explicit backend
+or software request preserves
+the caller's choice. Each discarded probe releases its native surface before
+the next backend accesses the window.
+
 The native C interface is declared in `renderer/include/nativekit_renderer.h`.
 Contexts belong to their creating thread; IDs are never reused. Frame commands
 are batched, uploads are copied before returning, and errors stay inside the ABI.

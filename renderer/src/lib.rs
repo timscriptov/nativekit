@@ -9,6 +9,8 @@ pub use presenter::Presenter;
 pub use renderer::{Draw, Renderer};
 
 #[cfg(not(target_arch = "wasm32"))]
+mod adapter_preference;
+#[cfg(not(target_arch = "wasm32"))]
 mod native_surface;
 
 #[cfg(not(target_arch = "wasm32"))]

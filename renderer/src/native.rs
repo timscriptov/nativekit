@@ -405,12 +405,7 @@ pub unsafe extern "C" fn nk_renderer_info(
             wgpu::Backend::BrowserWebGpu => 5,
             _ => 0,
         };
-        let hardware = matches!(
-            info.device_type,
-            wgpu::DeviceType::IntegratedGpu
-                | wgpu::DeviceType::DiscreteGpu
-                | wgpu::DeviceType::VirtualGpu
-        );
+        let hardware = crate::adapter_preference::hardware_accelerated(info.device_type);
         let bytes = info.name.as_bytes();
         let value = Capabilities {
             backend,
