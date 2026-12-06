@@ -1,0 +1,200 @@
+package com.mcal.nativekit.gradle
+
+import com.android.build.api.dsl.ApplicationExtension
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import org.gradle.api.*
+import org.gradle.api.file.*
+import org.gradle.api.provider.*
+import org.gradle.api.tasks.*
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
+import java.io.File
+import java.security.MessageDigest
+import java.util.Properties
+import java.util.zip.ZipFile
+
+public abstract class NativeKitApplicationExtension {
+    /** A public commonMain class with a no-argument constructor, implementing NativeKitApplication. */
+    public abstract val applicationFactory: Property<String>
+    public abstract val applicationId: Property<String>
+    public abstract val label: Property<String>
+    public abstract val versionName: Property<String>
+    public abstract val versionCode: Property<Int>
+    public abstract val androidAbis: SetProperty<String>
+}
+
+@CacheableTask
+public abstract class GenerateAndroidLauncher : DefaultTask() {
+    @get:Input public abstract val applicationFactory: Property<String>
+    @get:Input public abstract val label: Property<String>
+    @get:OutputDirectory public abstract val directory: DirectoryProperty
+
+    @TaskAction public fun generate() {
+        val factory = applicationFactory.get()
+        require(factory.matches(Regex("[A-Za-z_][A-Za-z_0-9]*(\\.[A-Za-z_][A-Za-z_0-9]*)+"))) {
+            "nativekit.applicationFactory must be the qualified name of a commonMain application class"
+        }
+        val root = directory.get().asFile
+        root.mkdirs()
+        File(root, "kotlin/NativeKitAndroidEntry.kt").apply {
+            parentFile.mkdirs()
+            writeText("""
+                @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.experimental.ExperimentalNativeApi::class)
+                package com.mcal.nativekit.launcher
+                import kotlinx.cinterop.*
+                import platform.posix.size_t
+                @CName("ANativeActivity_onCreate")
+                fun nativeKitOnCreate(activity: COpaquePointer?, state: COpaquePointer?, size: size_t) {
+                    if (activity != null) com.mcal.platform.android.NativeKitAndroid.start(activity, $factory())
+                }
+            """.trimIndent() + "\n")
+        }
+        val escaped = label.get().replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
+        File(root, "AndroidManifest.xml").writeText("""
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <uses-feature android:glEsVersion="0x00030000" android:required="false" />
+                <application android:label="$escaped" android:hasCode="false" android:allowBackup="false"
+                    android:theme="@android:style/Theme.Material.NoActionBar">
+                    <activity android:name="android.app.NativeActivity" android:exported="true"
+                        android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|density|uiMode"
+                        android:enableOnBackInvokedCallback="false">
+                        <meta-data android:name="android.app.lib_name" android:value="nativekit_app" />
+                        <intent-filter>
+                            <action android:name="android.intent.action.MAIN" />
+                            <category android:name="android.intent.category.LAUNCHER" />
+                        </intent-filter>
+                    </activity>
+                </application>
+            </manifest>
+        """.trimIndent() + "\n")
+    }
+}
+
+@CacheableTask
+public abstract class PrepareAndroidRuntime : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) public abstract val archive: RegularFileProperty
+    @get:Input public abstract val sha256: Property<String>
+    @get:Input public abstract val abi: Property<String>
+    @get:OutputDirectory public abstract val directory: DirectoryProperty
+
+    @TaskAction public fun unpack() {
+        val digest = MessageDigest.getInstance("SHA-256")
+        archive.get().asFile.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+        }
+        check(digest.digest().joinToString("") { "%02x".format(it) } == sha256.get()) { "NativeKit runtime checksum mismatch" }
+        val output = directory.get().asFile
+        output.deleteRecursively(); output.mkdirs()
+        var library = false
+        ZipFile(archive.get().asFile).use { zip ->
+            zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+                val destination = when {
+                    entry.name == "lib/libnativekit_runtime.so" -> File(output, "jni/${abi.get()}/libnativekit_runtime.so").also { library = true }
+                    entry.name.startsWith("licenses/") || entry.name in setOf("LICENSE.txt", "runtime.properties") ->
+                        File(output, "assets/licenses/nativekit/${abi.get()}/${entry.name}")
+                    else -> return@forEach
+                }
+                check(destination.toPath().normalize().startsWith(output.toPath())) { "Invalid runtime archive path" }
+                destination.parentFile.mkdirs()
+                zip.getInputStream(entry).use { input -> destination.outputStream().use { input.copyTo(it) } }
+            }
+        }
+        check(library) { "Android runtime archive contains no NativeKit shared library" }
+    }
+}
+
+/** Supplies the launcher and OS integration; applications provide only their commonMain screen. */
+public class NativeKitApplicationPlugin : Plugin<Project> {
+    override fun apply(project: Project) = with(project) {
+        pluginManager.apply("org.jetbrains.kotlin.multiplatform")
+        pluginManager.apply("com.android.application")
+        val version = Properties().apply {
+            NativeKitApplicationPlugin::class.java.getResourceAsStream("/nativekit-version.properties")!!.use(::load)
+        }.getProperty("version")
+        val manifest = Properties().apply {
+            NativeKitApplicationPlugin::class.java.getResourceAsStream("/nativekit-runtime.properties")!!.use(::load)
+        }
+        val extension = extensions.create("nativekit", NativeKitApplicationExtension::class.java)
+        extension.applicationId.convention("com.example.nativekit")
+        extension.label.convention("NativeKit")
+        extension.versionName.convention("1.0")
+        extension.versionCode.convention(1)
+        extension.androidAbis.convention(setOf("arm64-v8a", "x86_64"))
+        val launcher = tasks.register("generateNativeKitAndroidLauncher", GenerateAndroidLauncher::class.java) {
+            it.applicationFactory.set(extension.applicationFactory)
+            it.label.set(extension.label)
+            it.directory.set(layout.buildDirectory.dir("generated/nativekit/launcher"))
+        }
+        val kotlin = extensions.getByType(KotlinMultiplatformExtension::class.java)
+        val targets = mapOf("arm64-v8a" to kotlin.androidNativeArm64(), "x86_64" to kotlin.androidNativeX64())
+        kotlin.applyDefaultHierarchyTemplate()
+        kotlin.sourceSets.getByName("commonMain").dependencies {
+            api("com.github.timscriptov.nativekit:platform:$version")
+        }
+        targets.values.forEach { target ->
+            target.compilations.getByName("main").defaultSourceSet.kotlin.srcDir(launcher.flatMap { it.directory.dir("kotlin") })
+            target.binaries.sharedLib {
+                baseName = "nativekit_app"
+                linkerOpts("-Wl,-z,max-page-size=16384")
+            }
+        }
+        val android = extensions.getByType(ApplicationExtension::class.java)
+        android.compileSdk = 36
+        android.namespace = "com.example.nativekit"
+        android.buildFeatures.buildConfig = false
+        android.sourceSets.getByName("main").manifest.srcFile(launcher.flatMap { it.directory.file("AndroidManifest.xml") })
+        val components = extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
+        components.finalizeDsl {
+            val appId = extension.applicationId.get()
+            require(appId.matches(Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+"))) { "Invalid Android applicationId" }
+            it.namespace = appId
+            it.defaultConfig.applicationId = appId
+            it.defaultConfig.minSdk = 26; it.defaultConfig.targetSdk = 36
+            it.defaultConfig.versionName = extension.versionName.get()
+            it.defaultConfig.versionCode = extension.versionCode.get()
+            val abis = extension.androidAbis.get()
+            require(abis.isNotEmpty() && abis.all { abi -> abi in targets }) { "NativeKit supports arm64-v8a and x86_64" }
+            it.defaultConfig.ndk.abiFilters += abis
+        }
+        val fonts = configurations.create("nativeKitFonts") { it.isCanBeConsumed = false; it.isTransitive = false }
+        dependencies.add(fonts.name, "com.github.timscriptov.nativekit:text:$version:resources@jar")
+        val prepareFonts = tasks.register("prepareNativeKitFonts", Sync::class.java) {
+            it.from(provider { zipTree(fonts.singleFile) })
+            it.into(layout.buildDirectory.dir("generated/nativekit/fonts"))
+        }
+        android.sourceSets.getByName("main").assets.srcDir(prepareFonts)
+        val runtimeTasks = targets.map { (abi, target) ->
+            val capital = target.name.replaceFirstChar(Char::uppercaseChar)
+            val runtime = configurations.create("nativeKit${capital}Runtime") { it.isCanBeConsumed = false; it.isTransitive = false }
+            dependencies.add(runtime.name, "com.github.timscriptov.nativekit:runtime-${target.name.lowercase()}:$version@zip")
+            tasks.register("prepareNativeKit${capital}Runtime", PrepareAndroidRuntime::class.java) {
+                it.archive.set(layout.file(provider { runtime.singleFile }))
+                it.sha256.set(manifest.getProperty("${target.name}.sha256"))
+                it.abi.set(abi)
+                it.directory.set(layout.buildDirectory.dir("generated/nativekit/runtime/${target.name}"))
+            }.also { task ->
+                android.sourceSets.getByName("main").jniLibs.srcDir(task.flatMap { it.directory.dir("jni") })
+                android.sourceSets.getByName("main").assets.srcDir(task.flatMap { it.directory.dir("assets") })
+            }
+        }
+        for (type in listOf(NativeBuildType.DEBUG, NativeBuildType.RELEASE)) {
+            val name = type.name.lowercase().replaceFirstChar(Char::uppercaseChar)
+            val libraries = tasks.register("prepareNativeKit${name}Libraries", Sync::class.java) { sync ->
+                sync.into(layout.buildDirectory.dir("generated/nativekit/libraries/${type.name.lowercase()}"))
+                targets.forEach { (abi, target) ->
+                    val binary = target.binaries.getSharedLib(type)
+                    sync.from(provider { if (abi in extension.androidAbis.get()) listOf(binary.outputFile) else emptyList<File>() }) {
+                        it.into(abi)
+                    }
+                }
+                sync.dependsOn(provider { targets.filterKeys { it in extension.androidAbis.get() }.values.map { it.binaries.getSharedLib(type).linkTaskProvider } })
+            }
+            android.sourceSets.getByName(type.name.lowercase()).jniLibs.srcDir(libraries)
+            tasks.matching { it.name == "pre${name}Build" }.configureEach {
+                it.dependsOn(launcher, prepareFonts, libraries, runtimeTasks)
+            }
+        }
+    }
+}
