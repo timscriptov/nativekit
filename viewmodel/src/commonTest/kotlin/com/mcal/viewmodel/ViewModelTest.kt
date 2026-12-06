@@ -1,14 +1,16 @@
 package com.mcal.viewmodel
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
 import kotlin.test.*
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ViewModelTest {
-    @Test fun clearReturnsImmediatelyAndAwaitIncludesOwnerAndResourceCleanup()=runBlocking<Unit>{
+    @Test fun clearReturnsImmediatelyAndAwaitIncludesOwnerAndResourceCleanup()=runTest{
         val started=CompletableDeferred<Unit>();val stopping=CompletableDeferred<Unit>()
         val releaseOwner=CompletableDeferred<Unit>();val cleanup=CompletableDeferred<Unit>();val releaseCleanup=CompletableDeferred<Unit>()
         var clearing=0;var released=0
-        val model=object:ViewModel(){
+        val model=object:ViewModel(StandardTestDispatcher(testScheduler)){
             override fun onClearing(){clearing++}
             override suspend fun onCleared(){cleanup.complete(Unit);releaseCleanup.await();released++}
         }
@@ -29,11 +31,11 @@ class ViewModelTest {
         }finally{releaseOwner.complete(Unit);releaseCleanup.complete(Unit);withTimeout(5000){model.awaitCleared()}}
     }
 
-    @Test fun cleanupStillRunsAfterAnImmediateHookFailsAndBothFailuresReachTheWaiter()=runBlocking<Unit>{
+    @Test fun cleanupStillRunsAfterAnImmediateHookFailsAndBothFailuresReachTheWaiter()=runTest{
         var released=0
         val first=IllegalStateException("Immediate cleanup failed")
         val second=IllegalArgumentException("Resource cleanup failed")
-        val model=object:ViewModel(){
+        val model=object:ViewModel(StandardTestDispatcher(testScheduler)){
             override fun onClearing(){throw first}
             override suspend fun onCleared(){released++;throw second}
         }
