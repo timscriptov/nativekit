@@ -28,6 +28,40 @@ libraries for all declared targets. Native binaries are distributed as versioned
 Maven ZIP archives. Application host integration is still in progress before the
 first stable release.
 
+## Use from Gradle
+
+Add JitPack to the application's `settings.gradle.kts`:
+
+```kotlin
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+        maven("https://jitpack.io") {
+            content { includeGroup("com.github.timscriptov.nativekit") }
+        }
+    }
+}
+```
+
+Use the same published revision for every NativeKit module. For example, in a
+Kotlin Multiplatform module's `build.gradle.kts`:
+
+```kotlin
+val nativeKit = "58a7040cf5e41f7a542ac64eb71fbaa3aa1fed36"
+kotlin.sourceSets.commonMain.dependencies {
+    implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
+    implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
+    implementation("com.github.timscriptov.nativekit:di:$nativeKit")
+    implementation("com.github.timscriptov.nativekit:navigation:$nativeKit")
+    implementation("com.github.timscriptov.nativekit:viewmodel:$nativeKit")
+}
+```
+
+The published variant metadata selects the target KLIB. Applications using native
+rendering also package the matching `runtime-<target>@zip`, fonts and licenses as
+described below. These resources need explicit packaging tasks; adding the Kotlin
+dependency alone does not embed a shared library or an Apple static archive.
+
 ## Build
 
 Use JDK 17 or newer. The Gradle wrapper selects the matching Kotlin compiler.
