@@ -2,60 +2,155 @@ package com.mcal.di
 
 import kotlin.reflect.KClass
 
-/** Native dependency graph. Configure/resolve on its owner dispatcher; services may be concurrent.
- * This is our implementation, not the org.koin library. No reflection, JVM or code generation. */
-enum class Lifetime { SINGLE, FACTORY, SCOPED }
-class Definition<T : Any>(val type: KClass<T>, val lifetime: Lifetime, val create: Scope.() -> T)
-class Module {
-    @PublishedApi internal val definitions = mutableListOf<Definition<*>>()
-    inline fun <reified T : Any> single(noinline create: Scope.() -> T) { definitions += Definition(T::class, Lifetime.SINGLE, create) }
-    inline fun <reified T : Any> factory(noinline create: Scope.() -> T) { definitions += Definition(T::class, Lifetime.FACTORY, create) }
-    inline fun <reified T : Any> scoped(noinline create: Scope.() -> T) { definitions += Definition(T::class, Lifetime.SCOPED, create) }
+public enum class Lifetime { SINGLE, FACTORY, SCOPED }
+
+public data class Qualifier(public val value: String) {
+    init { require(value.isNotBlank()) }
 }
-fun module(block: Module.() -> Unit): Module = Module().apply(block)
-class NativeContainer(modules: List<Module>) : AutoCloseable {
+public fun named(value: String): Qualifier = Qualifier(value)
+
+public data class DependencyKey(public val type: KClass<*>, public val qualifier: Qualifier? = null) {
+    override fun toString(): String = type.simpleName.orEmpty() + (qualifier?.let { "[${it.value}]" } ?: "")
+}
+
+public class Parameters @PublishedApi internal constructor(@PublishedApi internal val values: List<Any?>) {
+    public inline fun <reified T> get(index: Int = 0): T {
+        require(index in values.indices) { "Missing creation parameter $index" }
+        val value = values[index]
+        require(value is T) { "Creation parameter $index must be ${T::class.simpleName}" }
+        return value
+    }
+    public companion object { public val Empty: Parameters = Parameters(emptyList()) }
+}
+public fun parametersOf(vararg values: Any?): Parameters = Parameters(values.toList())
+
+public class Definition @PublishedApi internal constructor(
+    public val key: DependencyKey,
+    public val lifetime: Lifetime,
+    public val scopeKind: String?,
+    public val alias: DependencyKey?,
+    internal val create: Scope.(Parameters) -> Any,
+)
+
+public class Module {
+    @PublishedApi internal val definitions = mutableListOf<Definition>()
+    public inline fun <reified T : Any> single(qualifier: Qualifier? = null, noinline create: Scope.() -> T) {
+        definitions += Definition(DependencyKey(T::class, qualifier), Lifetime.SINGLE, null, null) { create() }
+    }
+    public inline fun <reified T : Any> factory(qualifier: Qualifier? = null, noinline create: Scope.(Parameters) -> T) {
+        definitions += Definition(DependencyKey(T::class, qualifier), Lifetime.FACTORY, null, null, create)
+    }
+    public inline fun <reified T : Any> scoped(qualifier: Qualifier? = null, kind: String? = null, noinline create: Scope.() -> T) {
+        require(kind == null || kind.isNotBlank())
+        definitions += Definition(DependencyKey(T::class, qualifier), Lifetime.SCOPED, kind, null) { create() }
+    }
+    public inline fun <reified T : Any, reified Implementation : T> bind(qualifier: Qualifier? = null, target: Qualifier? = null) {
+        definitions += Definition(DependencyKey(T::class, qualifier), Lifetime.FACTORY, null, DependencyKey(Implementation::class, target)) { error("Alias provider cannot be invoked") }
+    }
+}
+public fun module(block: Module.() -> Unit): Module = Module().apply(block)
+
+/** Configure and resolve on the owner's dispatcher. Factory results belong to the caller. */
+public class NativeContainer(modules: List<Module>) : AutoCloseable {
     private val definitions = modules.flatMap { it.definitions }.also { all ->
-        require(all.map { it.type }.distinct().size == all.size) { "Duplicate dependency definition" }
-    }.associateBy { it.type }
-    val root = Scope("root", this)
+        require(all.map { it.key }.distinct().size == all.size) { "Duplicate dependency definition" }
+    }.associateBy { it.key }
     private val scopes = linkedMapOf<String, Scope>()
-    internal fun definition(type: KClass<*>): Definition<*> = definitions[type] ?: error("Missing dependency: ${type.simpleName}")
-    inline fun <reified T : Any> get(): T = root.get()
-    fun createScope(id: String): Scope {
-        require(id.isNotBlank() && id != "root")
-        return scopes.getOrPut(id) { Scope(id, this) }
-    }
-    fun closeScope(id: String) { scopes.remove(id)?.close() }
-    override fun close() { scopes.values.toList().forEach { it.close() }; scopes.clear(); root.close() }
-}
-class Scope internal constructor(val id: String, private val container: NativeContainer) : AutoCloseable {
-    private val instances = linkedMapOf<KClass<*>, Any>()
-    private val resolving = mutableSetOf<KClass<*>>()
+    private val resolving = mutableListOf<Pair<String, DependencyKey>>()
     private var closed = false
-    @Suppress("UNCHECKED_CAST")
-    fun <T : Any> resolve(type: KClass<T>): T {
-        check(!closed) { "Scope $id is closed" }
-        instances[type]?.let { return it as T }
-        val d = container.definition(type)
-        if (d.lifetime == Lifetime.SINGLE && this !== container.root) return container.root.resolve(type)
-        if (d.lifetime != Lifetime.FACTORY) instances[type]?.let { return it as T }
-        check(resolving.add(type)) { "Dependency cycle at ${type.simpleName}" }
-        try {
-            return (d.create(this) as T).also { if (d.lifetime != Lifetime.FACTORY) instances[type] = it }
-        } finally { resolving.remove(type) }
+    public val root: Scope = Scope("root", "root", null, this)
+
+    internal fun definition(key: DependencyKey): Definition = definitions[key] ?: error("Missing dependency: ${chain(key)}")
+    private fun chain(key: DependencyKey): String = (resolving.map { "${it.second}@${it.first}" } + key.toString()).joinToString(" -> ")
+    internal fun <T> constructing(scope: Scope, key: DependencyKey, create: () -> T): T {
+        val item = scope.id to key
+        check(item !in resolving) { "Dependency cycle: ${chain(key)}@${scope.id}" }
+        resolving += item
+        try { return create() } finally { resolving.removeAt(resolving.lastIndex) }
     }
-    fun <T : Any> declare(type: KClass<T>, instance: T) { check(!closed && type !in instances); instances[type] = instance }
-    inline fun <reified T : Any> declare(instance: T) = declare(T::class, instance)
-    inline fun <reified T : Any> get(): T = resolve(T::class)
+    public inline fun <reified T : Any> get(qualifier: Qualifier? = null, parameters: Parameters = Parameters.Empty): T = root.get(qualifier, parameters)
+    public fun createScope(id: String, kind: String = id, parent: Scope = root): Scope {
+        check(!closed); require(id.isNotBlank() && id != "root" && kind.isNotBlank())
+        check(parent.container === this && !parent.isClosed) { "Parent scope is unavailable" }
+        return scopes[id]?.also { check(it.parent === parent && it.kind == kind) { "Scope $id already has another owner" } }
+            ?: Scope(id, kind, parent, this).also { scopes[id] = it; parent.children += it }
+    }
+    public fun closeScope(id: String) { scopes[id]?.close() }
+    internal fun removed(scope: Scope) { scopes.remove(scope.id); scope.parent?.children?.remove(scope) }
     override fun close() {
         if (closed) return
         closed = true
-        var failure: Throwable? = null
-        instances.values.toList().asReversed().distinct().forEach {
-            try { (it as? AutoCloseable)?.close() } catch (e: Throwable) { if (failure == null) failure = e }
+        try { root.close() } finally { scopes.clear() }
+    }
+}
+
+public class Scope internal constructor(
+    public val id: String,
+    public val kind: String,
+    public val parent: Scope?,
+    internal val container: NativeContainer,
+) : AutoCloseable {
+    private val instances = linkedMapOf<DependencyKey, Any>()
+    private val declarations = linkedMapOf<DependencyKey, Any>()
+    internal val children = mutableListOf<Scope>()
+    public var isClosed: Boolean = false
+        private set
+
+    @Suppress("UNCHECKED_CAST")
+    public fun <T : Any> resolve(type: KClass<T>, qualifier: Qualifier? = null, parameters: Parameters = Parameters.Empty): T = resolve(DependencyKey(type, qualifier), parameters) as T
+
+    private fun resolve(key: DependencyKey, parameters: Parameters): Any {
+        check(!isClosed) { "Scope $id is closed" }
+        var declared: Scope? = this
+        while (declared != null) {
+            declared.declarations[key]?.let { return it }
+            declared = declared.parent
         }
-        instances.clear()
+        val definition = container.definition(key)
+        definition.alias?.let { target -> return container.constructing(this, key) { resolve(target, parameters) } }
+        val owner = when (definition.lifetime) {
+            Lifetime.SINGLE -> container.root
+            Lifetime.FACTORY -> this
+            Lifetime.SCOPED -> if (definition.scopeKind == null) this else generateSequence(this) { it.parent }
+                .firstOrNull { it.kind == definition.scopeKind } ?: error("Dependency $key requires ${definition.scopeKind} scope")
+        }
+        check(!owner.isClosed) { "Dependency owner ${owner.id} is closed" }
+        if (definition.lifetime != Lifetime.FACTORY) owner.instances[key]?.let { return it }
+        return container.constructing(owner, key) {
+            definition.create(owner, parameters).also {
+                check(key.type.isInstance(it)) { "Provider for $key returned an incompatible type" }
+                if (definition.lifetime != Lifetime.FACTORY) owner.instances[key] = it
+            }
+        }
+    }
+    public fun <T : Any> declare(type: KClass<T>, instance: T, qualifier: Qualifier? = null) {
+        val key = DependencyKey(type, qualifier)
+        check(!isClosed && key !in instances && key !in declarations) { "Duplicate or closed scope declaration: $key" }
+        declarations[key] = instance; instances[key] = instance
+    }
+    public inline fun <reified T : Any> declare(instance: T, qualifier: Qualifier? = null): Unit = declare(T::class, instance, qualifier)
+    public inline fun <reified T : Any> get(qualifier: Qualifier? = null, parameters: Parameters = Parameters.Empty): T = resolve(T::class, qualifier, parameters)
+
+    /** Descendant owners stop first. A failed destructor cannot prevent the remaining releases. */
+    override fun close() {
+        if (isClosed) return
+        isClosed = true
+        var failure: Throwable? = null
+        fun release(resource: AutoCloseable) {
+            try { resource.close() } catch (error: Throwable) {
+                if (failure == null) failure = error else if (failure !== error) failure!!.addSuppressed(error)
+            }
+        }
+        children.toList().asReversed().forEach(::release)
+        val released = mutableListOf<Any>()
+        instances.values.toList().asReversed().forEach { value ->
+            if (released.none { it === value }) {
+                released += value
+                (value as? AutoCloseable)?.let(::release)
+            }
+        }
+        instances.clear(); declarations.clear(); children.clear(); container.removed(this)
         failure?.let { throw it }
     }
 }
-fun startNativeContainer(vararg modules: Module): NativeContainer = NativeContainer(modules.toList())
+public fun startNativeContainer(vararg modules: Module): NativeContainer = NativeContainer(modules.toList())
