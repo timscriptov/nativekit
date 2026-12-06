@@ -43,7 +43,7 @@ internal class WasmQrCodec internal constructor(private var bridge: QrBridge?) :
         /** moduleUrl is an application asset URL, never a URL read from a scanned code. */
         public suspend fun open(moduleUrl: String = "nativekit/qr/nativekit-qr.mjs", wasmUrl: String? = null): WasmQrCodec {
             require(moduleUrl.isNotBlank())
-            val module = importQrModule(resolveModuleUrl(moduleUrl)).await()
+            val module = importQrModule(moduleUrl).await()
             val pending = module.openQr(wasmUrl)
             val opened = try { pending.await() }
             catch (e: CancellationException) {
@@ -71,8 +71,16 @@ private external interface QrModule : JsAny {
     fun loadQrRuntime(wasmUrl: String?): Promise<QrRuntimeBridge>
 }
 private external interface QrRuntimeBridge : JsAny { fun createCodec(): QrBridge }
-private fun importQrModule(url: String): Promise<QrModule> = js("import(/* webpackIgnore: true */ url)")
-private fun resolveModuleUrl(path: String): String = js("new URL(path, globalThis.document?.baseURI || globalThis.location?.href || 'file:///').href")
+private fun importQrModule(path: String): Promise<QrModule> = js("""{
+    return (async () => {
+        let base = globalThis.document?.baseURI || globalThis.location?.href;
+        if (!base && globalThis.process?.versions?.node) {
+            const {pathToFileURL} = await import(/* webpackIgnore: true */ 'node:url');
+            base = pathToFileURL(globalThis.process.cwd() + '/').href;
+        }
+        return import(/* webpackIgnore: true */ new URL(path, base || 'file:///').href);
+    })();
+}""")
 private fun closeLate(pending: Promise<QrBridge>): Unit = js("{ pending.then(value => value.close(), () => {}).catch(() => {}); }")
 
 /** Compiled code only. Share a factory; keep a separate decoder for each camera/session. */
@@ -83,7 +91,7 @@ internal class WasmQrRuntime private constructor(private var runtime: QrRuntimeB
     public companion object {
         public suspend fun load(moduleUrl: String = "nativekit/qr/nativekit-qr.mjs", wasmUrl: String? = null): WasmQrRuntime {
             require(moduleUrl.isNotBlank())
-            val module = importQrModule(resolveModuleUrl(moduleUrl)).await()
+            val module = importQrModule(moduleUrl).await()
             return WasmQrRuntime(module.loadQrRuntime(wasmUrl).await())
         }
     }
