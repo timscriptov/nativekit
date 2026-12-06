@@ -48,7 +48,7 @@ impl Presenter {
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
-                entry_point: Some(if format.is_srgb() {
+                entry_point: Some(if format.has_srgb_suffix() {
                     "fragment_srgb"
                 } else {
                     "fragment_main"
