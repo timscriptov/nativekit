@@ -43,12 +43,14 @@ public class BrowserWebView(
     override fun loadUrl(url: String) {
         alive(); checkUrl(url)
         if (!allow(url)) return
+        cancelScripts()
         mutable.value = WebViewState(url = url, loading = true)
         frame.loadUrl(url, ++loadSequence)
     }
     override fun loadHtml(html: String, baseUrl: String?) {
         alive()
         baseUrl?.let(::checkUrl)
+        cancelScripts()
         mutable.value = WebViewState(url = baseUrl ?: "about:blank", loading = true)
         frame.loadHtml(html, baseUrl, ++loadSequence)
     }
@@ -60,8 +62,8 @@ public class BrowserWebView(
         if (!closed && sequence == loadSequence)
             mutable.value = mutable.value.copy(loading = false, error = WebViewError(-1, message))
     }
-    override fun stop() { alive(); frame.stop(); mutable.value = mutable.value.copy(loading = false) }
-    override fun reload() { alive(); frame.reload(++loadSequence); mutable.value = mutable.value.copy(loading = true, progress = 0f, error = null) }
+    override fun stop() { alive(); cancelScripts(); frame.stop(); mutable.value = mutable.value.copy(loading = false) }
+    override fun reload() { alive(); cancelScripts(); frame.reload(++loadSequence); mutable.value = mutable.value.copy(loading = true, progress = 0f, error = null) }
     override fun goBack(): Boolean { alive(); return false }
     override fun goForward(): Boolean { alive(); return false }
     override fun setBounds(bounds: WebViewBounds) { alive(); frame.bounds(bounds.x, bounds.y, bounds.width, bounds.height) }
@@ -81,12 +83,15 @@ public class BrowserWebView(
             }
         }
     }
+    private fun cancelScripts() {
+        val waiting = pending.values.toList(); pending.clear()
+        waiting.forEach { it.cancel() }
+    }
     override fun close() {
         if (closed) return
         closed = true
         frame.close()
-        val waiting = pending.values.toList(); pending.clear()
-        waiting.forEach { it.cancel() }
+        cancelScripts()
         mutable.value = mutable.value.copy(loading = false, closed = true)
     }
 }
@@ -111,49 +116,61 @@ private fun createFrame(
 ): BrowserFrame = js("""{
     const mount = document.getElementById(mountId);
     if (!mount) throw new Error('WebView mount element was not found');
-    let frame = document.createElement('iframe');
-    frame.setAttribute('title', 'Web content');
-    frame.setAttribute('sandbox', scripts ? 'allow-scripts allow-same-origin allow-forms' : 'allow-same-origin allow-forms');
-    frame.style.cssText = 'position:absolute;border:0;display:none';
-    let sequence = 0, closed = false;
-    function onLoad() {
-        if (closed) return;
-        let title = '', url = null;
-        try { title = frame.contentDocument?.title || ''; url = frame.contentWindow.location.href; } catch (_) {}
-        loaded(sequence, url, title);
+    let frame = null, closed = false, source = null;
+    let style = {position:'absolute',border:'0',display:'none'}, visible = false;
+    function replace(next, value) {
+        const previous = frame;
+        frame = null;
+        if (previous) previous.remove();
+        source = value;
+        const current = document.createElement('iframe');
+        current.setAttribute('title', 'Web content');
+        const origin = value.url ? ' allow-same-origin' : '';
+        current.setAttribute('sandbox', (scripts ? 'allow-scripts allow-forms' : 'allow-forms') + origin);
+        Object.assign(current.style, style);
+        current.style.display = visible ? 'block' : 'none';
+        current.addEventListener('load', () => {
+            if (closed || frame !== current) return;
+            let title = '', url = null;
+            try { title = current.contentDocument?.title || ''; url = current.contentWindow.location.href; } catch (_) {}
+            loaded(next, url, title);
+        });
+        current.addEventListener('error', () => {
+            if (!closed && frame === current) failed(next, 'The browser could not load this document');
+        });
+        if (value.url) current.src = value.url;
+        else if (value.base) {
+            const parsed = new DOMParser().parseFromString(value.html, 'text/html');
+            const tag = parsed.createElement('base'); tag.href = value.base; parsed.head.prepend(tag);
+            current.srcdoc = '<!doctype html>' + parsed.documentElement.outerHTML;
+        } else current.srcdoc = value.html;
+        frame = current;
+        mount.appendChild(current);
     }
-    function onError() { if (!closed) failed(sequence, 'The browser could not load this document'); }
-    frame.addEventListener('load', onLoad);
-    frame.addEventListener('error', onError);
-    mount.appendChild(frame);
     return {
-        loadUrl(url, next) { sequence = next; frame.setAttribute('sandbox', scripts ? 'allow-scripts allow-same-origin allow-forms' : 'allow-same-origin allow-forms'); frame.removeAttribute('srcdoc'); frame.src = url; },
-        loadHtml(html, base, next) {
-            sequence = next;
-            frame.setAttribute('sandbox', scripts ? 'allow-scripts allow-forms' : 'allow-forms');
-            if (base) {
-                const parsed = new DOMParser().parseFromString(html, 'text/html');
-                const tag = parsed.createElement('base'); tag.href = base; parsed.head.prepend(tag);
-                frame.srcdoc = '<!doctype html>' + parsed.documentElement.outerHTML;
-            } else frame.srcdoc = html;
+        loadUrl(url, next) { replace(next, {url}); },
+        loadHtml(html, base, next) { replace(next, {html, base}); },
+        reload(next) { if (source) replace(next, source); },
+        stop() { const previous=frame; frame=null; if(previous)previous.remove(); },
+        bounds(x,y,w,h) {
+            Object.assign(style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+            if (frame) Object.assign(frame.style,style);
         },
-        reload(next) { sequence = next; try { frame.contentWindow.location.reload(); } catch (_) { frame.src = frame.src; } },
-        stop() { try { frame.contentWindow.stop(); } catch (_) {} },
-        bounds(x,y,w,h) { Object.assign(frame.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'}); },
-        visible(value) { frame.style.display = value ? 'block' : 'none'; },
-        focus() { frame.focus(); },
+        visible(value) { visible=value; style.display=value?'block':'none'; if(frame)frame.style.display=style.display; },
+        focus() { if(frame)frame.focus(); },
         evaluate(script, callback) {
+            const current=frame;
             try {
-                const result = frame.contentWindow.eval(script);
+                if (!current) throw new Error('WebView has no active document');
+                const result = current.contentWindow.eval(script);
                 Promise.resolve(result).then(value => {
-                    if (!closed) { try { callback(value === undefined ? null : JSON.stringify(value), null); } catch(error) { callback(null, String(error)); } }
-                }, error => { if (!closed) callback(null, String(error)); });
+                    if (!closed && frame === current) {
+                        try { callback(value === undefined ? null : JSON.stringify(value), null); }
+                        catch(error) { callback(null, String(error)); }
+                    }
+                }, error => { if (!closed && frame === current) callback(null, String(error)); });
             } catch(error) { callback(null, String(error)); }
         },
-        close() {
-            closed = true;
-            frame.removeEventListener('load', onLoad); frame.removeEventListener('error', onError);
-            frame.remove(); frame.src = 'about:blank';
-        }
+        close() { closed=true; const previous=frame; frame=null; source=null; if(previous)previous.remove(); }
     };
 }""")

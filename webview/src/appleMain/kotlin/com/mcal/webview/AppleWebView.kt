@@ -45,7 +45,7 @@ public class AppleWebView(
     }
     override fun loadUrl(url: String) { alive(); checkUrl(url); nativeView.loadRequest(NSURLRequest.requestWithURL(requireNotNull(NSURL.URLWithString(url)))) }
     override fun loadHtml(html: String, baseUrl: String?) { alive(); baseUrl?.let(::checkUrl); nativeView.loadHTMLString(html, baseUrl?.let(NSURL::URLWithString)) }
-    override fun stop() { alive(); nativeView.stopLoading(); update(loading = false) }
+    override fun stop() { alive(); cancelScripts(); nativeView.stopLoading(); update(loading = false) }
     override fun reload() { alive(); nativeView.reload() }
     override fun goBack(): Boolean { alive(); if (!nativeView.canGoBack) return false; nativeView.goBack(); return true }
     override fun goForward(): Boolean { alive(); if (!nativeView.canGoForward) return false; nativeView.goForward(); return true }
@@ -71,14 +71,17 @@ public class AppleWebView(
             }
         }
     }
+    private fun cancelScripts() {
+        val waiting = pending.values.toList(); pending.clear()
+        waiting.forEach { it.cancel() }
+    }
     override fun close() {
         if (closed) return
         alive(); closed = true
         nativeView.stopLoading()
         nativeView.navigationDelegate = null
         nativeView.removeFromSuperview()
-        val waiting = pending.values.toList(); pending.clear()
-        waiting.forEach { it.cancel() }
+        cancelScripts()
         mutable.value = mutable.value.copy(loading = false, closed = true)
     }
 
@@ -88,12 +91,14 @@ public class AppleWebView(
             val action = decidePolicyForNavigationAction
             val url = action.request.URL?.absoluteString
             val decision = if (closed || url == null) NavigationDecision.Cancel
-                else navigation(NavigationRequest(url, action.targetFrame?.mainFrame ?: true, action.navigationType == WKNavigationTypeLinkActivated))
+                else try {
+                    navigation(NavigationRequest(url, action.targetFrame?.mainFrame ?: true, action.navigationType == WKNavigationTypeLinkActivated))
+                } catch (_: Throwable) { update(WebViewError(-2, "Navigation policy failed")); NavigationDecision.Cancel }
             decisionHandler(if (decision == NavigationDecision.Allow) WKNavigationActionPolicy.WKNavigationActionPolicyAllow else WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
-            if (decision == NavigationDecision.OpenExternally && url != null) openExternal(url)
+            if (decision == NavigationDecision.OpenExternally && url != null) try { openExternal(url) } catch (_: Throwable) { update(WebViewError(-2, "External navigation failed")) }
         }
         @ObjCSignatureOverride
-        override fun webView(webView: WKWebView, didStartProvisionalNavigation: WKNavigation?) { update(loading = true) }
+        override fun webView(webView: WKWebView, didStartProvisionalNavigation: WKNavigation?) { cancelScripts(); update(loading = true) }
         @ObjCSignatureOverride
         override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) { update(loading = false) }
         @ObjCSignatureOverride
