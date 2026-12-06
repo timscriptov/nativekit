@@ -43,6 +43,11 @@ Create a codec for each camera/session and dispose it with that owner. Compiled
 browser code is cached independently of decoder instances. Opening another codec
 does not share mutable decoder state, and closing one leaves its siblings valid.
 
+To load code once and create codecs synchronously afterward, use
+`QrRuntime.open()` in common code. It implements `QrCodecFactory`. Close the
+factory when its owner is disposed; already-created codecs remain usable until
+their own owners close them. Creation after factory disposal fails explicitly.
+
 Use a worker for CPU processing. `CaptureSession.analyze` can provide a bounded
 latest-frame stream; it does not make a synchronous decode interruptible midway.
 The host supplies CPU pixels when its preview is a platform/GPU-only image.

@@ -84,7 +84,7 @@ private fun importQrModule(path: String): Promise<QrModule> = js("""{
 private fun closeLate(pending: Promise<QrBridge>): Unit = js("{ pending.then(value => value.close(), () => {}).catch(() => {}); }")
 
 /** Compiled code only. Share a factory; keep a separate decoder for each camera/session. */
-internal class WasmQrRuntime private constructor(private var runtime: QrRuntimeBridge?) : QrCodecFactory, AutoCloseable {
+internal class WasmQrRuntime private constructor(private var runtime: QrRuntimeBridge?) : QrRuntime {
     override fun create(): WasmQrCodec = WasmQrCodec(checkNotNull(runtime) { "QR runtime is closed" }.createCodec())
     /** Existing codecs own their instances and remain valid. No new codecs can be created. */
     override fun close() { runtime = null }

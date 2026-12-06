@@ -89,6 +89,15 @@ internal expect suspend fun platformQrCodec(): QrCodec
 /** A factory can be shared by screens; each codec owns its mutable recognition state. */
 public fun interface QrCodecFactory { public fun create(): QrCodec }
 
+/** Loaded code and an owned factory; created codecs have independent lifetimes. */
+public interface QrRuntime : QrCodecFactory, AutoCloseable {
+    public companion object {
+        public suspend fun open(): QrRuntime = platformQrRuntime()
+    }
+}
+
+internal expect suspend fun platformQrRuntime(): QrRuntime
+
 internal fun qrImageBytes(width: Int, height: Int, rowStride: Int, channels: Int, available: Int): Int {
     require(width in 1..QrLimits.MAX_IMAGE_EDGE && height in 1..QrLimits.MAX_IMAGE_EDGE &&
         width.toLong() * height <= QrLimits.MAX_IMAGE_PIXELS) { "Invalid QR image dimensions" }
