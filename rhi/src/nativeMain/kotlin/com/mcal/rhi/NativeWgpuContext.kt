@@ -60,7 +60,7 @@ public class NativeWgpuContext private constructor(private val api: Api, private
         alive();require(quads.size <= 100_000)
         val records = if(quads.isEmpty())null else allocArray<ULongVar>(quads.size*12)
         for((index,quad) in quads.withIndex()) {
-            val record = records!! + index*12
+            val record = (records!! + index*12)!!
             val floats = record.reinterpret<FloatVar>()
             fun rect(offset: Int,value: Rect) {
                 floats[offset]=value.x;floats[offset+1]=value.y;floats[offset+2]=value.width;floats[offset+3]=value.height
@@ -112,7 +112,7 @@ public class NativeWgpuContext private constructor(private val api: Api, private
     public companion object {
         public fun open(width: Int,height: Int,scale: Float = 1f,surface: WgpuSurface = WgpuSurface(WgpuSurface.Kind.Offscreen),backend: WgpuBackend = WgpuBackend.Auto,software: Boolean = false,libraryPath: String? = null): NativeWgpuContext {
             require(width > 0 && height > 0 && scale.isFinite() && scale > 0f && backend != WgpuBackend.WebGPU)
-            check(sizeOf<COpaquePointerVar>() == 8) { "NativeKit currently targets 64-bit native platforms" }
+            check(sizeOf<COpaquePointerVar>() == 8L) { "NativeKit currently targets 64-bit native platforms" }
             val library=WgpuLibrary.open(libraryPath)
             var api:Api?=null;var handle=0uL
             try {
