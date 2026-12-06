@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.*
+import platform.darwin.*
 import platform.WebKit.*
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -56,7 +57,7 @@ public class AppleWebView(
         return suspendCancellableCoroutine { continuation ->
             val id = ++nextScript
             pending[id] = continuation
-            continuation.invokeOnCancellation { pending.remove(id) }
+            continuation.invokeOnCancellation { dispatch_async(dispatch_get_main_queue()) { pending.remove(id) } }
             nativeView.evaluateJavaScript(script) { result, error ->
                 pending.remove(id)?.let { waiting ->
                     if (error != null) waiting.resumeWithException(WebViewException(error.code.toInt(), error.localizedDescription))
@@ -82,19 +83,24 @@ public class AppleWebView(
     }
 
     private inner class Delegate : NSObject(), WKNavigationDelegateProtocol {
+        @ObjCSignatureOverride
         override fun webView(webView: WKWebView, decidePolicyForNavigationAction: WKNavigationAction, decisionHandler: (WKNavigationActionPolicy) -> Unit) {
             val action = decidePolicyForNavigationAction
             val url = action.request.URL?.absoluteString
             val decision = if (closed || url == null) NavigationDecision.Cancel
                 else navigation(NavigationRequest(url, action.targetFrame?.mainFrame ?: true, action.navigationType == WKNavigationTypeLinkActivated))
-            decisionHandler(if (decision == NavigationDecision.Allow) WKNavigationActionPolicyAllow else WKNavigationActionPolicyCancel)
+            decisionHandler(if (decision == NavigationDecision.Allow) WKNavigationActionPolicy.WKNavigationActionPolicyAllow else WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
             if (decision == NavigationDecision.OpenExternally && url != null) openExternal(url)
         }
+        @ObjCSignatureOverride
         override fun webView(webView: WKWebView, didStartProvisionalNavigation: WKNavigation?) { update(loading = true) }
+        @ObjCSignatureOverride
         override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) { update(loading = false) }
+        @ObjCSignatureOverride
         override fun webView(webView: WKWebView, didFailProvisionalNavigation: WKNavigation?, withError: NSError) {
             if (withError.code != NSURLErrorCancelled) update(WebViewError(withError.code.toInt(), withError.localizedDescription), false)
         }
+        @ObjCSignatureOverride
         override fun webView(webView: WKWebView, didFailNavigation: WKNavigation?, withError: NSError) {
             if (withError.code != NSURLErrorCancelled) update(WebViewError(withError.code.toInt(), withError.localizedDescription), false)
         }

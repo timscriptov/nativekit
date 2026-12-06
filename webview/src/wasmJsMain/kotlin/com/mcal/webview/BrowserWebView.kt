@@ -1,3 +1,4 @@
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
 package com.mcal.webview
 
 import kotlin.js.*
@@ -110,7 +111,7 @@ private fun createFrame(
 ): BrowserFrame = js("""{
     const mount = document.getElementById(mountId);
     if (!mount) throw new Error('WebView mount element was not found');
-    const frame = document.createElement('iframe');
+    let frame = document.createElement('iframe');
     frame.setAttribute('title', 'Web content');
     frame.setAttribute('sandbox', scripts ? 'allow-scripts allow-same-origin allow-forms' : 'allow-same-origin allow-forms');
     frame.style.cssText = 'position:absolute;border:0;display:none';
@@ -126,9 +127,10 @@ private fun createFrame(
     frame.addEventListener('error', onError);
     mount.appendChild(frame);
     return {
-        loadUrl(url, next) { sequence = next; frame.removeAttribute('srcdoc'); frame.src = url; },
+        loadUrl(url, next) { sequence = next; frame.setAttribute('sandbox', scripts ? 'allow-scripts allow-same-origin allow-forms' : 'allow-same-origin allow-forms'); frame.removeAttribute('srcdoc'); frame.src = url; },
         loadHtml(html, base, next) {
             sequence = next;
+            frame.setAttribute('sandbox', scripts ? 'allow-scripts allow-forms' : 'allow-forms');
             if (base) {
                 const parsed = new DOMParser().parseFromString(html, 'text/html');
                 const tag = parsed.createElement('base'); tag.href = base; parsed.head.prepend(tag);
