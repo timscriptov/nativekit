@@ -58,6 +58,7 @@ fn primitives_images_and_atlas_preserve_pixel_and_alpha_contracts() {
                 format,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             queue.write_texture(
                 texture.as_image_copy(),
@@ -103,6 +104,7 @@ fn primitives_images_and_atlas_preserve_pixel_and_alpha_contracts() {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = output.create_view(&Default::default());
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -155,14 +157,17 @@ fn primitives_images_and_atlas_preserve_pixel_and_alpha_contracts() {
             });
         device
             .poll(wgpu::PollType::Wait {
-                submission_index: Some(submission),
+                submission_index: submission,
                 timeout: Some(std::time::Duration::from_secs(30)),
             })
             .unwrap();
         rx.recv_timeout(std::time::Duration::from_secs(5))
             .unwrap()
             .unwrap();
-        let bytes = readback.slice(..).get_mapped_range();
+        let bytes = readback
+            .slice(..)
+            .get_mapped_range()
+            .expect("mapped readback");
         let pixel = |x: usize, y: usize| {
             <[u8; 4]>::try_from(&bytes[(y * 64 + x) * 4..(y * 64 + x + 1) * 4]).unwrap()
         };
