@@ -18,8 +18,11 @@ impl Drop for Context {
     }
 }
 unsafe fn create(surface: *const SurfaceDescriptor) -> Context {
+    unsafe { create_backend(surface, 1, 1) }
+}
+unsafe fn create_backend(surface: *const SurfaceDescriptor, backend: u32, flags: u32) -> Context {
     let mut handle = 0;
-    ok(unsafe { nk_renderer_create(surface, 37, 19, 1., 1, 1, &mut handle) });
+    ok(unsafe { nk_renderer_create(surface, 37, 19, 1., backend, flags, &mut handle) });
     assert_ne!(handle, 0);
     Context(handle)
 }
@@ -246,7 +249,12 @@ mod x11 {
         Window(display, id)
     }
     #[test]
-    fn native_surface_presents_resizes_and_replaces_the_destroyed_x11_window() {
+    fn vulkan_auto_and_gl_present_resize_and_replace_the_destroyed_x11_window() {
+        for (backend, flags) in [(1, 1), (0, 1), (4, 0)] {
+            unsafe { replace_window(backend, flags) };
+        }
+    }
+    unsafe fn replace_window(backend: u32, flags: u32) {
         unsafe {
             let display = Display(XOpenDisplay(ptr::null()));
             assert!(!display.0.is_null(), "GPU surface test requires DISPLAY");
@@ -259,8 +267,12 @@ mod x11 {
                 screen,
                 ..Default::default()
             };
-            let context = create(&descriptor);
+            let context = create_backend(&descriptor, backend, flags);
             let h = context.0;
+            let mut info = Capabilities::default();
+            ok(nk_renderer_info(h, &mut info, ptr::null_mut(), 0));
+            assert_eq!(info.backend, if backend == 0 { 1 } else { backend });
+            eprintln!("NativeKit native surface backend: {}", info.backend);
             for _ in 0..3 {
                 ok(nk_renderer_render(h, 0xff123456, ptr::null(), 0));
             }
