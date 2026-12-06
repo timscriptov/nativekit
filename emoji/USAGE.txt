@@ -1,0 +1,29 @@
+TeleMesh Emoji — Kotlin/Native + Kotlin/Wasm, no JVM target or runtime dependencies.
+
+Gradle: implementation(project(":core:emoji"))
+The root devTarget selection applies to this module like other common modules.
+
+EmojiCatalog.search("кот", limit = 30)       // Russian / English / Unicode / codepoint ID
+EmojiCatalog.find("❤️")                      // accepts emoji presentation selector variants
+EmojiCatalog.runs("Привет ❤️")              // original UTF-16 ranges for inline rendering
+EmojiUnicode.eraseBefore(text, cursor)       // keeps emoji sequences intact
+EmojiUnicode.insert(text, start, end, emoji.unicode)
+
+EmojiCatalog.packs                           // static transparent PNG sticker packs
+EmojiCatalog.credit                          // author, license, source revision
+EmojiAssets(EmojiAssetSource { path -> readBundledFile(path) }).load(emoji.asset)
+
+The host supplies its resource reader and image decoder. Native: bundle/asset directory.
+Browser: same-origin /web/emoji/. No third-party CDN or API key. The library never sends
+chat text or search queries over the network. EmojiShelf is immutable account-local state:
+a ViewModel persists shelf.entries() using the existing encrypted account store, and
+restores it with EmojiShelf.restore(entries). No shared mutable recent/favorite lists.
+
+Resources are checked in under src/resources/emoji, including unmodified PNG files,
+MIT license and assets.json (source URLs, revision, dimensions, hashes). Android, desktop,
+Apple and browser packaging explicitly include this directory. Builds do not download
+or generate emoji assets. Render/input adapters consume these APIs; the proposed chat
+picker design is delivered separately for review, not presented as an implemented screen.
+
+Fluent Emoji 3D: Copyright (c) Microsoft Corporation. MIT.
+Full notice: src/resources/emoji/LICENSE-Fluent-Emoji.txt.

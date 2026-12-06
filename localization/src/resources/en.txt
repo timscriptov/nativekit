@@ -1,0 +1,2 @@
+action.clear_search=Clear search
+text.search=Search

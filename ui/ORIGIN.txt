@@ -1,0 +1,4 @@
+UI runtime and widgets adapted from timscriptov/minecraft-kmp
+Source: https://github.com/timscriptov/minecraft-kmp/tree/ecfc180165e85b9ab00dfc9316a5d81ad135cd36/core/ui
+Commit: ecfc180165e85b9ab00dfc9316a5d81ad135cd36
+Kotlin/Native and Kotlin/Wasm adaptation; no game code or JVM runtime.
