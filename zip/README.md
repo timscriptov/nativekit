@@ -41,6 +41,29 @@ it. `safeName` rejects traversal, absolute paths and nonportable special names;
 filesystem extraction must additionally enforce its root and symlink policy.
 This module does not automatically extract into the filesystem.
 
-The Rust core and native C ABI are in `native/`. The C header specifies callback
-lifetime and layout. Browser worker integration is still being implemented;
-the common Wasm API alone is not a browser archive implementation.
+Entry streams can be copied into another archive on the same runtime. Foreign
+callbacks and child jobs cannot re-enter an active runtime: such calls fail
+explicitly instead of waiting for an owner lock that they already depend on.
+Open archives/writers outside an active archive operation.
+
+## Browser
+
+`WasmZipRuntime.load()` loads application assets from `nativekit/zip/`. Resolve
+the `zip` publication's `resources` classifier JAR and package its contents as
+static assets. The host can override the module, Wasm and worker URLs explicitly.
+`runtime.openArchive(blob)` reads Blob/File ranges using FileReaderSync inside
+an owned module worker. Creating an archive accepts the same asynchronous
+`io.Sink` interface used by native code.
+
+Each operation sends at most 64 KiB of input. The worker's output window is
+bounded to 8 MiB and drained to the sink before the next operation. Browser
+limits can lower the defaults. The worker permits at most 1024 live archive,
+writer and entry handles. Its deadline terminates an unresponsive worker and
+settles pending requests. Disposal closes resources before terminating it;
+cancellation waits for a sent operation's reply before reusing its owner gate.
+The original Blob/File is not modified or materialized as a whole-file buffer.
+
+The Rust core and C ABI are in `native/`. The C header specifies callback
+lifetime and layout. Build a standalone native library for ABI checks with
+`cargo rustc --locked --manifest-path zip/native/Cargo.toml --release --lib --crate-type cdylib`.
+Published native hosts use the combined `runtime` binary and its matching headers.

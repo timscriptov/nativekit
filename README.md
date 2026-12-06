@@ -12,6 +12,7 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | `capture` | Camera/microphone use cases, lifecycle binding and bounded frame analysis |
 | `io` | Bounded asynchronous byte streams, 64-bit native files and browser Blob/OPFS adapters |
 | `runtime-core` | Awaited asynchronous resource disposal and explicit resource owners |
+| `zip` | Streaming ZIP64 archives, CRC validation and native/browser worker adapters |
 | `qr` | Text/binary QR encoding and recognition with a shared Rust engine on Native/Wasm |
 | `di` | Singleton, factory and scoped dependency ownership |
 | `navigation` | Typed routes, entry identities, results and back-stack snapshots |
@@ -27,10 +28,9 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 The modules use their own runtime and do not depend on Jetpack Compose or Koin.
 Packages remain under `com.mcal`.
 
-The repository is being extracted from TeleMesh. JitPack publishes the Kotlin
-libraries for all declared targets. Native binaries are distributed as versioned
-Maven ZIP archives. Application host integration is still in progress before the
-first stable release.
+JitPack publishes the Kotlin libraries for all declared targets. Native binaries
+are distributed as versioned Maven ZIP archives. APIs remain under development
+before the first stable release.
 
 ## Use from Gradle
 
@@ -177,10 +177,9 @@ NATIVEKIT_WGPU_LIBRARY="$PWD/renderer/target/debug/libnativekit_renderer.so" \
   ./gradlew :rhi:linuxX64Test -PwgpuTests=true
 ```
 
-`runtime` bundles the independently usable graphics, text and QR crates into one
+`runtime` bundles the independently usable graphics, text, QR and ZIP crates into one
 native binary. Build it with `cargo build --locked --manifest-path runtime/Cargo.toml`
-and pass the same library path to `NativeTextEngine.open`,
-`NativeWgpuContext.open` and `NativeQrCodec.open`. Their typed loaders validate the runtime ABI and resolve
+and pass the same library path to their typed factories. The loaders validate the runtime ABI and resolve
 entry points through `nk_runtime_lookup`. The combined static archive includes
 one Rust runtime, rather than linking independent Rust static libraries.
 

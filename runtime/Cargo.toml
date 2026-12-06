@@ -13,6 +13,7 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 nativekit-renderer = { path = "../renderer" }
 nativekit-text = { path = "../text/native" }
 nativekit-qr = { path = "../qr/native" }
+nativekit-zip = { path = "../zip/native" }
 
 [profile.release]
 lto = "thin"

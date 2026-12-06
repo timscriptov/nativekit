@@ -92,7 +92,7 @@ targets.forEach { target ->
         artifact(archive.flatMap { it.archive }) { extension = "zip"; builtBy(archive) }
         pom {
             this.name.set("NativeKit runtime for $target")
-            description.set("Rust/wgpu renderer, text engine and QR codec, native ABI 1, for $target")
+            description.set("Rust/wgpu renderer, text engine, QR and ZIP codecs, native ABI 1, for $target")
         }
     }
 }
@@ -111,4 +111,18 @@ tasks.register<FetchRuntimeArchive>("fetchQrWasmRuntime") {
     downloadUrl.set(qrWasmName.map { "https://github.com/timscriptov/nativekit/releases/download/$release/$it" })
     expectedSha256.set(qrAsset("sha256", Regex("[a-f0-9]{64}")))
     archive.set(layout.buildDirectory.file(qrWasmName.map { "downloads/$it" }))
+}
+
+fun zipAsset(key: String, pattern: Regex): Provider<String> = providers.provider {
+    val value = requireNotNull(manifest.getProperty("zipWasm.$key")) {
+        "ZIP Wasm assets are not published for this source revision"
+    }
+    require(value.matches(pattern)) { "Invalid ZIP Wasm $key" }
+    value
+}
+val zipWasmName = zipAsset("archive", Regex("[A-Za-z0-9._-]+\\.zip"))
+tasks.register<FetchRuntimeArchive>("fetchZipWasmRuntime") {
+    downloadUrl.set(zipWasmName.map { "https://github.com/timscriptov/nativekit/releases/download/$release/$it" })
+    expectedSha256.set(zipAsset("sha256", Regex("[a-f0-9]{64}")))
+    archive.set(layout.buildDirectory.file(zipWasmName.map { "downloads/$it" }))
 }

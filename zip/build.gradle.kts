@@ -22,3 +22,17 @@ kotlin {
         wasmJs { browser { testTask { useKarma { useChromeHeadless() } } } }
     }
 }
+
+evaluationDependsOn(":runtime")
+val wasmArchive = project(":runtime").tasks.named("fetchZipWasmRuntime")
+val unpackWasm = tasks.register<Sync>("unpackZipWasmResources") {
+    dependsOn(wasmArchive)
+    from(wasmArchive.map { zipTree(it.outputs.files.singleFile) })
+    into(layout.buildDirectory.dir("wasm-resources"))
+}
+val resources = tasks.register<Jar>("zipResourcesJar") {
+    dependsOn(unpackWasm)
+    archiveClassifier.set("resources")
+    from(unpackWasm)
+}
+publishing.publications.withType<MavenPublication>().matching { it.name == "kotlinMultiplatform" }.configureEach { artifact(resources) }
