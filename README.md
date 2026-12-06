@@ -5,6 +5,9 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | Module | Purpose |
 | --- | --- |
 | `ui` | Declarative UI, layout, lazy lists, text input, focus, themes and widgets |
+| `ui-renderer` | Shared UI canvas backed by the graphics device |
+| `platform` | Application window API and built-in Android native host |
+| `gradle-plugin` | Android launcher generation and native application packaging |
 | `rhi` | Graphics device, glyph atlas and a typed Kotlin/Native boundary to Rust/wgpu |
 | `text` | Font registration, shaping, rasterization, UTF-16 carets and selection |
 | `image-editor` | Immutable photo transforms, adjustments, drawing, layers and shaped text |
@@ -39,10 +42,12 @@ JitPack publishes the Kotlin libraries for all declared targets. Native binaries
 are distributed as versioned Maven ZIP archives. APIs remain under development
 before the first stable release.
 
-Android arm64/x64 have published native engines, including the Android window
-surface for wgpu. A complete application host with built-in system services is
-still being extracted. In particular, capture currently provides the common
-lifecycle/use-case layer; its default camera/microphone drivers are unfinished.
+Android arm64/x64 have a built-in window host, wgpu rendering, bundled fonts,
+normalized input and lifecycle ownership. The application plugin generates the
+launcher and packages the native engines. Software keyboard/IME integration and
+the remaining system services are unfinished. In particular, capture currently
+provides the common lifecycle/use-case layer; its default camera/microphone
+drivers are unfinished.
 Published target KLIBs and native binaries do not by themselves prove that all
 OS integrations are ready. Those drivers belong in NativeKit rather than in
 application-specific adapter implementations.
@@ -66,7 +71,7 @@ Use the same published version for every NativeKit module. For example, in a
 Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
-val nativeKit = "0.1.0-alpha.4"
+val nativeKit = "0.1.0-alpha.6"
 kotlin.sourceSets.commonMain.dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
@@ -81,14 +86,90 @@ kotlin.sourceSets.commonMain.dependencies {
 
 The published variant metadata selects the target KLIB. Applications using native
 rendering also package the matching `runtime-<target>@zip`, fonts and licenses as
-described below. These resources need explicit packaging tasks; adding the Kotlin
-dependency alone does not embed a shared library or an Apple static archive.
+described below. The Android application plugin handles that packaging. Other
+hosts still need explicit packaging tasks; adding a Kotlin module dependency
+alone does not embed a shared library or an Apple static archive.
 
 Use semantic release tags for browser applications. A full Git hash can be
 converted into an invalid npm version when Kotlin imports a Wasm library's
 JavaScript resources. The ZIP and QR common APIs have been verified in a fresh
 Maven-only consumer at `0.1.0-alpha.4`: seven tests on Linux and the same seven
 tests in Chrome. This verifies those components, not the unfinished system hosts.
+
+## Android application
+
+The standalone [hello sample](samples/hello) uses the published
+`0.1.0-alpha.6` SDK. Its only application source is in `commonMain`.
+NativeKit supplies the NativeActivity entrypoint, manifest, native window,
+rendering, fonts, normalized input and lifecycle. No application-owned Android
+adapter is required for this screen.
+
+Configure the plugin and dependency repositories in `settings.gradle.kts`:
+
+```kotlin
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+        maven("https://jitpack.io")
+    }
+    resolutionStrategy.eachPlugin {
+        if (requested.id.id == "com.mcal.nativekit.application") {
+            useModule("com.github.timscriptov.nativekit:gradle-plugin:${requested.version}")
+        }
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+        maven("https://jitpack.io")
+    }
+}
+```
+
+Apply the plugin in `build.gradle.kts`:
+
+```kotlin
+plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.6" }
+nativekit {
+    applicationFactory.set("com.example.HelloApplication")
+    applicationId.set("com.example.hello")
+    label.set("Hello")
+}
+```
+
+Implement the application in `src/commonMain/kotlin/com/example/HelloApplication.kt`:
+
+```kotlin
+package com.example
+
+import com.mcal.platform.ApplicationWindow
+import com.mcal.platform.NativeKitApplication
+
+class HelloApplication : NativeKitApplication {
+    override fun create(window: ApplicationWindow) {
+        window.setContent { Text("Hello, NativeKit") }
+    }
+}
+```
+
+Use JDK 17, Gradle 8.14.4 and Android SDK 36. The plugin pins NDK
+`28.2.13676358`; Android API 26 is the minimum. Set `ANDROID_HOME` or add
+`sdk.dir` to the application's ignored `local.properties`. From this repository:
+
+```sh
+./gradlew -p samples/hello assembleDebug
+```
+
+A fresh Maven-only consumer at `0.1.0-alpha.6` built a signed debug APK for
+ARM64 and x86_64 from one common application source. Both native entrypoints,
+runtime/font/license packaging, APK signature and 16 KiB alignment passed
+inspection. No physical device execution has been verified. This plugin uses
+Kotlin/Native Android targets; the Kotlin Gradle plugin currently emits its
+missing `androidTarget()` warning for this Native-only arrangement.
 
 ## Build
 

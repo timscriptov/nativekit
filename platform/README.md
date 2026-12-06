@@ -1,7 +1,7 @@
 # Application host
 
-This module is under development and is not included in the published
-`0.1.0-alpha.4` release.
+The Android host is published in `0.1.0-alpha.6`. Other platform launchers and
+several system services remain under development.
 
 Application code implements `NativeKitApplication` in `commonMain` and receives
 an `ApplicationWindow`. The window supplies its UI scene, normalized input,
@@ -16,17 +16,17 @@ destroys them; CPU font resources remain alive until cancelled application jobs
 finish on the UI looper. Pending frame and coroutine callbacks retain the code
 they execute after Activity destruction.
 
-The application Gradle plugin is being verified separately. It will generate the
-native launcher and package the matching runtime, fonts and licenses. The
-`samples/hello` screen exercises the common application API; its current launcher
-is an SDK template that will be replaced by plugin generation.
+The application Gradle plugin generates the native launcher and packages the
+matching runtime, fonts and licenses. The standalone
+[hello sample](../samples/hello) consumes the published SDK and contains only
+common application source. See the [application setup](../README.md#android-application).
 
 IME composition and software keyboard integration, system permission/result
 callbacks, capture, WebView and the remaining system services are still pending.
 Other platform launchers are also pending. Compiling a target does not establish
 that these drivers exist.
 
-The initial Android host and reference shared libraries have compiled for ARM64
-and x86_64. The reference APK passed signature, native entrypoint, runtime/font
-packaging and 16 KiB ELF alignment checks. Shared input/canvas/cache tests passed
-on Linux. Physical Android device execution has not been verified.
+A fresh Maven-only application built a signed APK for ARM64 and x86_64 with
+this default host. Its signature, native entrypoints, runtime/font/license
+packaging and 16 KiB alignment passed inspection. Shared input/canvas/cache
+tests passed on Linux. Physical Android device execution has not been verified.
