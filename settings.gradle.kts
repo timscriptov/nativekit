@@ -33,3 +33,5 @@ include(":webview")
 include(":image-editor")
 
 include(":runtime")
+
+include(":capture")
