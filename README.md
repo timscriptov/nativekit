@@ -10,6 +10,7 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | `image-editor` | Immutable photo transforms, adjustments, drawing, layers and shaped text |
 | `input` | Keyboards, pointers, precise scrolling and controller navigation |
 | `capture` | Camera/microphone use cases, lifecycle binding and bounded frame analysis |
+| `qr` | Text/binary QR encoding and recognition with a shared Rust engine on Native/Wasm |
 | `di` | Singleton, factory and scoped dependency ownership |
 | `navigation` | Typed routes, entry identities, results and back-stack snapshots |
 | `viewmodel` | Structured coroutine ownership and resource cleanup |
@@ -154,12 +155,12 @@ NATIVEKIT_WGPU_LIBRARY="$PWD/renderer/target/debug/libnativekit_renderer.so" \
   ./gradlew :rhi:linuxX64Test -PwgpuTests=true
 ```
 
-`runtime` bundles the independently usable graphics and text crates into one
+`runtime` bundles the independently usable graphics, text and QR crates into one
 native binary. Build it with `cargo build --locked --manifest-path runtime/Cargo.toml`
-and pass the same library path to `NativeTextEngine.open` and
-`NativeWgpuContext.open`. Their typed loaders validate the runtime ABI and resolve
+and pass the same library path to `NativeTextEngine.open`,
+`NativeWgpuContext.open` and `NativeQrCodec.open`. Their typed loaders validate the runtime ABI and resolve
 entry points through `nk_runtime_lookup`. The combined static archive includes
-one Rust runtime, rather than linking two independent Rust static libraries.
+one Rust runtime, rather than linking independent Rust static libraries.
 
 Native archives are published as `runtime-linuxx64`, `runtime-linuxarm64`,
 `runtime-androidnativearm64`, `runtime-androidnativex64`, `runtime-mingwx64`,
@@ -270,3 +271,11 @@ MIT for the library source. Bundled fonts retain their individual OFL licenses.
 The Fluent Emoji artwork retains its upstream MIT license in
 `emoji/src/resources/emoji/LICENSE-Fluent-Emoji.txt`.
 Source provenance is recorded in the corresponding modules.
+
+## QR codes
+
+Add `com.github.timscriptov.nativekit:qr` at the same revision as other modules.
+Native hosts use the matching runtime ZIP. Browser hosts unpack the QR resource
+JAR and load the Wasm code lazily; each camera or operation owns a separate codec.
+The library handles pixels and owned results, without camera permissions or URL
+actions. See [QR usage and ownership](qr/README.md).
