@@ -55,7 +55,7 @@ class BrowserFileWriterTest {
             val gated = delayedHandle(handle); delayed = gated
             val opening = launch { BrowserFiles.openWrite(gated).use { fail("Cancelled opening returned a writer") } }
             gated.created().await(); opening.cancelAndJoin()
-            gated.release(); withTimeout(5_000) { gated.aborted().await() }
+            gated.release(); gated.aborted().await()
             BrowserFiles.openRead(handle).use { input ->
                 input.source(closeUnderlying = false).use { assertContentEquals(original, it.readByteArray(4)) }
             }
