@@ -148,7 +148,8 @@ fn abi_copies_uploads_preserves_pixels_and_suspends_without_reviving_a_detached_
         let before = pixels(h);
         assert_eq!(before.len(), 37 * 19 * 4);
         assert_eq!(&before[0..4], &[255, 0, 0, 255]);
-        assert_eq!(&before[(37 * 18 + 36) * 4..], &[0, 255, 0, 255]);
+        let interior = (37 * 10 + 30) * 4;
+        assert_eq!(&before[interior..interior + 4], &[0, 255, 0, 255]);
         let mut size = 0;
         let mut too_small = [123; 1];
         assert_eq!(

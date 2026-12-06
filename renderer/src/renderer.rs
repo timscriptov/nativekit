@@ -375,7 +375,11 @@ impl Renderer {
     }
 
     /// Hosts append presentation to this encoder so the complete frame uses one submission.
-    pub fn encode(&mut self, clear: u32, draws: &[Draw]) -> Result<wgpu::CommandEncoder, String> {
+    pub(crate) fn encode(
+        &mut self,
+        clear: u32,
+        draws: &[Draw],
+    ) -> Result<wgpu::CommandEncoder, String> {
         if draws.len() > 100_000 {
             return Err("UI frame exceeds its command limit".into());
         }
