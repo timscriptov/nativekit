@@ -32,11 +32,12 @@ class ResourceOwnerTest {
         assertSame(original, a.await()); assertSame(original, b.await())
         assertEquals(2, closed); assertEquals(listOf(other), original.suppressedExceptions)
         var waited = false
+        val closing = CompletableDeferred<Unit>(); val finish = CompletableDeferred<Unit>()
         val c = ResourceOwner()
-        c.own(object : AsyncCloseable { override suspend fun closeAndJoin() { yield(); waited = true } })
-        val cancelled = launch { awaitCancellation() }
-        cancelled.cancelAndJoin()
-        withContext(NonCancellable) { c.closeAndJoin() }
+        c.own(object : AsyncCloseable { override suspend fun closeAndJoin() { closing.complete(Unit); finish.await(); waited = true } })
+        val cancelled = launch { c.closeAndJoin() }
+        closing.await(); cancelled.cancel(); assertFalse(cancelled.isCompleted)
+        finish.complete(Unit); cancelled.join()
         assertTrue(waited)
     }
     @Test fun registrationAfterCloseReleasesTheRejectedResourceBeforeThrowing() = runTest {
