@@ -1,3 +1,5 @@
+@file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
 plugins { alias(libs.plugins.kotlin.multiplatform) }
@@ -14,5 +16,9 @@ kotlin {
     }
     if (providers.gradleProperty("zipTests").orNull == "true") {
         sourceSets.matching { it.name == "linuxX64Test" }.configureEach { kotlin.srcDir("src/nativeArchiveTest/kotlin") }
+    }
+    if (providers.gradleProperty("zipBrowserTests").orNull == "true") {
+        sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/wasmBrowserTest/kotlin")
+        wasmJs { browser { testTask { useKarma { useChromeHeadless() } } } }
     }
 }

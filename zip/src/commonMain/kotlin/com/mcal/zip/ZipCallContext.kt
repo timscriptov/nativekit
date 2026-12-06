@@ -33,10 +33,11 @@ internal suspend fun <T> withZipCall(runtime: Any, owner: Any, operation: suspen
 internal suspend fun <T> withZipCleanup(runtime: Any, owner: Any, parent: ZipCallContext?, operation: suspend () -> T): T =
     withZipFrame(runtime, owner, parent, operation)
 private suspend fun <T> withZipFrame(runtime: Any, owner: Any, parent: ZipCallContext?, operation: suspend () -> T): T {
-    val inherited = parent ?: currentCoroutineContext()[ZipCallContext]
+    var inherited = parent ?: currentCoroutineContext()[ZipCallContext]
+    while (inherited != null && !inherited.active.value) inherited = inherited.parent
     var prior = inherited
     while (prior != null) {
-        check(prior.owner !== owner) { "A ZIP operation cannot recursively enter its own resource" }
+        check(!prior.active.value || prior.owner !== owner) { "A ZIP operation cannot recursively enter its own resource" }
         prior = prior.parent
     }
     val call = ZipCallContext(runtime, owner, inherited)
