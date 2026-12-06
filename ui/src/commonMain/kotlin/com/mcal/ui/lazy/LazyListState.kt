@@ -33,6 +33,7 @@ public class LazyListState(
     internal var anchorOffset: Float = initialFirstVisibleItemScrollOffset
 
     internal var snapExtent:Float=0f
+    internal var snapWheelThreshold:Float=0f
     internal var wheelRemainder:Float=0f
     internal var positionChanged:((Int,Float)->Unit)?=null
     internal var pending: Pair<Int, Float>? =

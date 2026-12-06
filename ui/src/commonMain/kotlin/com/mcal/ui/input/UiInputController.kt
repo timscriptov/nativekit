@@ -30,7 +30,7 @@ public class UiInputController(private val scene:UiScene,input:InputDispatcher,p
     PointerAction.Exit->{scene.pointerExit();false}
    }
   }
-  is InputEvent.Scroll->{val (dx,dy)=event.pixels(40f,scene.windowSize.width,scene.windowSize.height);if(event.modifiers.shift && dx==0f)scene.scrollAt(event.x,event.y,dy,0f)else scene.scrollAt(event.x,event.y,dx,dy)}
+  is InputEvent.Scroll->{if(event.phase==ScrollPhase.End)scene.finishScroll();val (dx,dy)=event.pixels(40f,scene.windowSize.width,scene.windowSize.height);if(event.modifiers.shift && dx==0f)scene.scrollAt(event.x,event.y,dy,0f,event.trackpad)else scene.scrollAt(event.x,event.y,dx,dy,event.trackpad)}
   is InputEvent.Text->{scene.preeditText(null);scene.typeText(event.text)}
   is InputEvent.Preedit->scene.preeditText(event.text,event.caret)
   is InputEvent.Button->button(event.button)?.let{gamepad.button(it,event.down)} ?: false

@@ -474,6 +474,12 @@ internal class UiLayout(
         val innerWidth = (width - node.modifier.padding * 2).coerceAtLeast(0f)
         val innerHeight = (height - node.modifier.padding * 2).coerceAtLeast(0f)
         val visibleSize = if (horizontal) innerWidth else innerHeight
+        val pageSize = runtime.pager?.let {
+            when (val size = runtime.pageSize) {
+                com.mcal.ui.pager.PageSize.Fill -> visibleSize
+                is com.mcal.ui.pager.PageSize.Fixed -> minOf(size.size, visibleSize)
+            }.also { extent -> it.measure(extent + node.gap) }
+        }
         val sizes = runtime.sizes(if (horizontal) innerHeight else innerWidth, node.gap, horizontal)
         state.totalItemsCount = count
         if (count == 0 || visibleSize == 0f) {
@@ -482,6 +488,8 @@ internal class UiLayout(
             state.canScrollForward = false
             state.canScrollBackward = false
             scroll[node.key] = 0f
+            state.firstVisibleItemKey = null
+            state.positionChanged?.invoke(0, 0f)
             runtime.trim(emptySet())
             return Measure(node, width, if (horizontal && wrapCrossAxis) 0f else height)
         }
@@ -491,14 +499,17 @@ internal class UiLayout(
             requested = sizes.offset(index.coerceAtMost(count - 1)) + offset
             state.pending = null
         }
-        val extent = (sizes.total() - visibleSize).coerceAtLeast(0.0)
+        fun totalSize(): Double = if (pageSize != null) maxOf(sizes.total(), sizes.offset(count - 1) + visibleSize) else sizes.total()
+        val extent = (totalSize() - visibleSize).coerceAtLeast(0.0)
         var offset = requested.coerceIn(0.0, extent)
         val measured = HashMap<Int, Measure>()
         fun item(index: Int): Measure =
             measured.getOrPut(index) {
                 val content = runtime.item(index)
-                val itemWidth = if (horizontal) intrinsicWidth(content) else innerWidth
-                val result = measure(content, itemWidth, availableHeight = innerHeight)
+                val itemWidth = if (horizontal) pageSize ?: intrinsicWidth(content) else innerWidth
+                val result = measure(content, itemWidth,
+                    forcedHeight = if (pageSize != null && horizontal) innerHeight else pageSize,
+                    availableHeight = innerHeight, fillAssignedWidth = pageSize != null)
                 val bounded =
                     if (horizontal) {
                         if (result.width > 0f) result
@@ -519,7 +530,7 @@ internal class UiLayout(
                 index--
             }
             if (index >= 0) item(index)
-            offset = (sizes.total() - visibleSize).coerceAtLeast(0.0)
+            offset = (totalSize() - visibleSize).coerceAtLeast(0.0)
         }
         if (pendingAnchor==null && requested > 0 && requested >= extent) measureEnd()
         else {
@@ -542,12 +553,12 @@ internal class UiLayout(
                 index++
             }
             offset = sizes.offset(anchor) + within
-            if (offset > (sizes.total() - visibleSize).coerceAtLeast(0.0)) measureEnd()
+            if (offset > (totalSize() - visibleSize).coerceAtLeast(0.0)) measureEnd()
         }
         runtime.pinnedIndex?.takeIf { it in 0 until count }?.let { item(it) }
         val indices = measured.keys.sorted()
         runtime.trim(indices.toSet())
-        val contentSize = (sizes.total() + node.modifier.padding * 2).toFloat()
+        val contentSize = (totalSize() + node.modifier.padding * 2).toFloat()
         val measuredHeight =
             if (horizontal && wrapCrossAxis)
                 minOf(
@@ -563,7 +574,7 @@ internal class UiLayout(
         state.anchorOffset=state.firstVisibleItemScrollOffset
         state.positionChanged?.invoke(state.firstVisibleItemIndex,state.firstVisibleItemScrollOffset)
         state.canScrollBackward = offset > 0
-        state.canScrollForward = offset < (sizes.total() - visibleSize).coerceAtLeast(0.0)
+        state.canScrollForward = offset < (totalSize() - visibleSize).coerceAtLeast(0.0)
         return Measure(
             node,
             width,

@@ -53,6 +53,21 @@ internal constructor(
 
     public fun FocusOnEnter(tag:String):Unit {val requested=remember("initial-focus-$tag"){false};if(!requested.value){requested.value=true;scene.focusAfterLayout(tag)}}
 
+    internal fun invalidateScene() = scene.invalidate()
+
+    internal fun refreshGroup(
+        modifier: Modifier,
+        state: PullToRefreshState,
+        content: UiScope.() -> Unit,
+        indicator: UiScope.() -> Unit,
+    ) {
+        val key = modifier.testTag ?: autoKey()
+        val scope = UiScope(scene, theme, childPath(key), textStyle, textColor)
+        scope.Box(Modifier.fillMaxSize(), content)
+        scope.Box(Modifier.fillMaxWidth(), indicator)
+        children.add(UiNode.Refresh(key, modifier, scope.children.toList(), state))
+    }
+
     internal val children = ArrayList<UiNode>()
     private var position = 0
     private val stateKeys = HashSet<String>()

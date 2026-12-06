@@ -89,7 +89,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         private set
     private var continuousAnimation=false
     /** Keep VSync for pending placement as well as visible indeterminate animations. */
-    public val needsAnimationFrame:Boolean get()=dirty || layoutDirty || theme.motionEnabled && continuousAnimation
+    public val needsAnimationFrame:Boolean get()=dirty || layoutDirty || lazyLists.values.any { it.pager?.needsFrame == true } || theme.motionEnabled && continuousAnimation
 
     public var layoutCount: Long = 0
         private set
@@ -140,6 +140,8 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     private var capturedKey: String? = null
     private var pointerId: Int? = null
     private var scrollKey: String? = null
+    private var refreshKey: String? = null
+    private var verticalDrag = false
     private var scrollCandidates: List<String> = emptyList()
     private var gestureKey:String?=null
     private var gestureModifier:UiModifier?=null
@@ -343,6 +345,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                 if (key in usedLazyLists) false
                 else {
                     value.state.invalidate = {}
+                    value.pager?.invalidate = {}
                     remembered.keys.removeAll { it.startsWith(value.prefix) }
                     true
                 }
@@ -361,6 +364,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                         modal != null && inputFlat.none { it.node.key == capturedKey })
             )
                 cancelPointer()
+            if (refreshKey != null && inputFlat.none { it.node.key == refreshKey }) cancelPointer()
             if (modal != null && focusedKey != null && inputFlat.none { it.node.key == focusedKey })
                 setFocus(
                     inputFlat.firstOrNull { interactive(it.node) && enabled(it.node) }?.node?.key,
@@ -511,14 +515,19 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             }
         }
         val target = inputFlat.lastOrNull { interactive(it.node) && hit(it, x, y) }
+        refreshKey = inputFlat.lastOrNull {
+            it.node is UiNode.Refresh && hit(it, x, y) &&
+                (target == null || descendant(it, target.node.key))
+        }?.node?.key
         val scrollers = inputFlat.filter {
             it.node is UiNode.Group &&
                 it.node.scrollable &&
+                ((it.node as? UiNode.LazyList)?.runtime?.userScrollEnabled != false) &&
                 hit(it, x, y) &&
                 (target == null || descendant(it, target.node.key))
         }
         val gesture=inputFlat.lastOrNull{(it.node.modifier.onHorizontalSwipe!=null || it.node.modifier.onLongClick!=null || it.node.modifier.onPressChange!=null) && hit(it,x,y) && (target==null || it.node.key==target.node.key || descendant(it,target.node.key))}
-        if (target == null && scrollers.isEmpty() && gesture==null) {
+        if (target == null && scrollers.isEmpty() && gesture==null && refreshKey==null) {
             setFocus(null)
             return modal != null
         }
@@ -561,6 +570,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             if (maxOf(dx, dy) <= 8f) return true
             dragging = true
             val horizontal = dx > dy * 1.25f
+            verticalDrag = !horizontal
             swipeDragging=horizontal && gestureModifier?.onHorizontalSwipe!=null && target?.node !is UiNode.Slider
             if(swipeDragging){capturedKey=null;gestureModifier?.onSwipeProgress?.invoke(x-startX);lastX=x;lastY=y;return true}
             sliderDragging = target?.node is UiNode.Slider && (horizontal || (target.node as UiNode.Slider).circular)
@@ -576,6 +586,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                     val group = flat.firstOrNull { it.node.key == key }?.node as? UiNode.Group
                     group != null && (group.axis == UiNode.Axis.Horizontal) == horizontal
                 }
+                scrollKey?.let { key -> (flat.firstOrNull { it.node.key == key }?.node as? UiNode.LazyList)?.runtime?.pager?.beginGesture() }
                 // Once scrolling owns the gesture, rebinding/recycling rows cannot revive its tap.
                 capturedKey = null
             }
@@ -591,8 +602,8 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                     if (group?.axis == UiNode.Axis.Horizontal)
                         (lastX - x) * if (rightToLeft) -1 else 1
                     else lastY - y
-                scrollBy(key, delta)
-            }
+                dragScroll(key, delta)
+            } ?: if (verticalDrag) refreshState()?.pull(y - lastY) else null
         lastY = y
         lastX = x
         return true
@@ -614,7 +625,10 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         val swipe=gestureModifier?.onHorizontalSwipe?.takeIf{swipeDragging && flat.any{it.node.key==gestureKey}}
         val distance=x-startX
         scrollKey?.let{key->val state=(flat.firstOrNull{it.node.key==key}?.node as? UiNode.LazyList)?.runtime?.state;if(dragging && state!=null && state.snapExtent>0){val offset=scroll[key] ?: 0f;val snapped=kotlin.math.round(offset/state.snapExtent)*state.snapExtent;scrollBy(key,snapped-offset)}}
-        cancelPointer()
+        scrollKey?.let { key -> (flat.firstOrNull { it.node.key == key }?.node as? UiNode.LazyList)?.runtime?.pager?.endGesture() }
+        val refresh = refreshState()
+        cancelPointer(cancelRefresh = false)
+        refresh?.release()
         swipe?.invoke(if(abs(distance)>=56f)distance else 0f)
         if (click) {
             if (takesPointerFocus(target.node)) setFocus(target.node.key, reveal = false)
@@ -633,7 +647,13 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         return true
     }
 
-    public fun cancelPointer() {
+    public fun cancelPointer(): Unit = cancelPointer(cancelRefresh = true)
+
+    private fun cancelPointer(cancelRefresh: Boolean) {
+        if (cancelRefresh) refreshState()?.cancel()
+        refreshKey = null
+        verticalDrag = false
+        scrollKey?.let { key -> (flat.firstOrNull { it.node.key == key }?.node as? UiNode.LazyList)?.runtime?.pager?.endGesture(cancelled = true) }
         if(pointerId!=null)flat.firstOrNull{it.node.key==capturedKey}?.let{samplePointer(it,lastX,lastY,3)}
         gestureModifier?.onPressChange?.invoke(false)
         gestureModifier?.onSwipeProgress?.invoke(0f)
@@ -658,17 +678,21 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     public fun wheel(x: Float, y: Float, delta: Float): Boolean = scrollAt(x,y,0f,delta)
 
     /** Independent axes preserve precise trackpad motion through nested horizontal/vertical lists. */
-    public fun scrollAt(x:Float,y:Float,dx:Float,dy:Float):Boolean {
+    public fun scrollAt(x:Float,y:Float,dx:Float,dy:Float,precise:Boolean=false):Boolean {
         if(!listOf(x,y,dx,dy).all{it.isFinite()})return false
         prepareInput();useInputMode(UiInputMode.Pointer)
         fun axis(horizontal:Boolean,delta:Float):Boolean {
             if(delta==0f)return false
-            for(p in inputFlat.asReversed())if(p.node is UiNode.Group && p.node.scrollable && (p.node.axis==UiNode.Axis.Horizontal)==horizontal && hit(p,x,y) && scrollBy(p.node.key,delta,true))return true
+            for(p in inputFlat.asReversed())if(p.node is UiNode.Group && p.node.scrollable && (p.node.axis==UiNode.Axis.Horizontal)==horizontal && (p.node as? UiNode.LazyList)?.runtime?.userScrollEnabled != false && hit(p,x,y) && scrollBy(p.node.key,delta,!precise))return true
             return false
         }
         val horizontal=axis(true,dx);val vertical=axis(false,dy)
         val fallback=if(dx==0f && !vertical)axis(true,dy)else false
         return horizontal || vertical || fallback || modal!=null
+    }
+
+    public fun finishScroll() {
+        lazyLists.values.forEach { it.pager?.endGesture() }
     }
 
     public fun scrollFocused(delta: Float): Boolean {
@@ -1088,6 +1112,8 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             if(holdElapsed>=.45f)longPress()
         }
         textFields.advanceLongPress(!dragging)
+        lazyLists.values.forEach { it.pager?.advance(elapsedSeconds, theme.motionEnabled) }
+        prepareInput()
         val p = placed ?: return
         if (theme.motionEnabled)
             animationTime = (animationTime + elapsedSeconds.coerceAtMost(.1f)) % 3600f
@@ -1766,13 +1792,37 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         invalidate()
     }
 
+    private fun refreshState(): com.mcal.ui.PullToRefreshState? =
+        (inputFlat.firstOrNull { it.node.key == refreshKey }?.node as? UiNode.Refresh)?.state
+
+    private fun dragScroll(key: String, delta: Float) {
+        val group = flat.firstOrNull { it.node.key == key }?.node as? UiNode.Group ?: return
+        val vertical = group.axis == UiNode.Axis.Vertical
+        var remaining = delta
+        val refresh = if (vertical) refreshState() else null
+        if (remaining > 0f && refresh?.isDragging == true)
+            remaining += refresh.pull(-remaining)
+        for (candidate in scrollCandidates.asReversed()) {
+            val p = flat.firstOrNull { it.node.key == candidate } ?: continue
+            val owner = p.node as? UiNode.Group ?: continue
+            if (owner.axis != group.axis) continue
+            val before = scroll[candidate] ?: 0f
+            scrollBy(candidate, remaining)
+            remaining -= (scroll[candidate] ?: 0f) - before
+            if (abs(remaining) < .001f) break
+        }
+        if (vertical && remaining < 0f) refresh?.pull(-remaining)
+    }
+
     private fun scrollBy(key: String, amount: Float, snap:Boolean=false): Boolean {
         val p = flat.firstOrNull { it.node.key == key } ?: return false
         val old = scroll[key] ?: 0f
         val state=(p.node as? UiNode.LazyList)?.runtime?.state
-        val delta=if(snap && state!=null && state.snapExtent>0){val accumulated=state.wheelRemainder+amount;val steps=(accumulated/state.snapExtent).toInt();state.wheelRemainder=accumulated-steps*state.snapExtent;if(steps==0)return true;steps*state.snapExtent}else amount
+        val delta=if(snap && state!=null && state.snapExtent>0){val threshold=state.snapWheelThreshold.takeIf{it>0f} ?: state.snapExtent;val accumulated=state.wheelRemainder+amount;val steps=(accumulated/threshold).toInt();state.wheelRemainder=accumulated-steps*threshold;if(steps==0)return true;steps*state.snapExtent}else amount
         val value = (old + delta).coerceIn(0f, p.scrollExtent)
         if (old == value) return false
+        val pager = (p.node as? UiNode.LazyList)?.runtime?.pager
+        if (pager != null && !snap && !isPointerActive) pager.beginGesture(preciseScroll = true)
         scroll[key] = value
         (p.node as? UiNode.LazyList)?.runtime?.scrollAnchor(value)
         layoutDirty = true

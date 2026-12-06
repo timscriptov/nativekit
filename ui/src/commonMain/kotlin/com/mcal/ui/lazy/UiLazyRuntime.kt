@@ -18,6 +18,10 @@ internal class UiLazyRuntime(
     private var horizontal = false
     private var gap = -1f
     private var sizes = UiLazySizeIndex(provider.count, if(state.snapExtent>0)state.snapExtent.toDouble()else 64.0, 0.0)
+    var pager: com.mcal.ui.pager.PagerState? = null
+    var pageSize: com.mcal.ui.pager.PageSize = com.mcal.ui.pager.PageSize.Fill
+    var userScrollEnabled: Boolean = true
+    private var estimatedSize = -1f
     var pinnedIndex: Int? = null
     val prefix = "@lazy/$key/"
 
@@ -36,6 +40,7 @@ internal class UiLazyRuntime(
         state.firstVisibleItemScrollOffset = (offset - sizes.offset(index)).toFloat()
         state.firstVisibleItemKey=provider.key(index)
         state.anchorOffset=state.firstVisibleItemScrollOffset
+        state.positionChanged?.invoke(index, state.firstVisibleItemScrollOffset)
     }
 
     fun update(next: LazyListScope, nextState: LazyListState) {
@@ -73,12 +78,13 @@ internal class UiLazyRuntime(
             this.width != width ||
                 this.gap != gap ||
                 this.horizontal != horizontal ||
-                sizes.count != provider.count
+                sizes.count != provider.count || estimatedSize != state.snapExtent
         ) {
+            estimatedSize = state.snapExtent
             this.width = width
             this.horizontal = horizontal
             this.gap = gap
-            sizes = UiLazySizeIndex(provider.count, if(state.snapExtent>0)state.snapExtent.toDouble()else 64.0, gap.toDouble())
+            sizes = UiLazySizeIndex(provider.count, if(state.snapExtent>0)(state.snapExtent - if(pager!=null)gap else 0f).coerceAtLeast(1f).toDouble()else 64.0, gap.toDouble())
         }
         return sizes
     }

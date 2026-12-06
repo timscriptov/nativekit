@@ -39,6 +39,13 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
             com.mcal.ui.layout.UiHorizontalAlignment.Start,
     ) : UiNode(key, modifier)
 
+    internal class Refresh(
+        key: String,
+        modifier: UiModifier,
+        children: List<UiNode>,
+        val state: com.mcal.ui.PullToRefreshState,
+    ) : Group(key, modifier, Axis.Overlay, 0f, children)
+
     internal class TabStrip(
         key: String,
         modifier: UiModifier,
