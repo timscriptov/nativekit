@@ -17,6 +17,9 @@ public data class WgpuQuad(
     public val clip: Rect? = null,
 )
 public data class WgpuCapabilities(public val backend: WgpuBackend, public val renderer: String, public val hardwareAccelerated: Boolean, public val maxTextureSize: Int)
+/** A frame could not fit its visible resources; the owner may reduce media quality and retry. */
+public class WgpuResourceLimitException(message: String) : IllegalStateException(message)
+
 public class WgpuException(public val status: Int, message: String) : IllegalStateException(message)
 
 /** Window-independent command boundary, implemented by the native and browser hosts. */

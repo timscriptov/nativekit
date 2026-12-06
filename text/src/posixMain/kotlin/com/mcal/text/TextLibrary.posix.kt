@@ -24,6 +24,6 @@ private class PosixTextLibrary(private val handle: COpaquePointer) : TextLibrary
     override fun close() { check(dlclose(handle) == 0) { "Cannot unload text renderer" } }
 }
 internal actual fun openTextLibrary(path: String?): TextLibrary {
-    val name = path ?: if (Platform.osFamily == OsFamily.IOS || Platform.osFamily == OsFamily.MACOSX) null else "libnativekit_text.so"
+    val name = path ?: if (Platform.osFamily == OsFamily.IOS || Platform.osFamily == OsFamily.MACOSX) null else "libnativekit_runtime.so"
     return PosixTextLibrary(checkNotNull(dlopen(name,RTLD_NOW or RTLD_LOCAL)) { dlerror()?.toKString() ?: "Cannot load text renderer" })
 }

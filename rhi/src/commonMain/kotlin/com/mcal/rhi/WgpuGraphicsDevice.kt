@@ -4,7 +4,7 @@ import com.mcal.text.*
 import kotlin.math.*
 
 /** Owns its kernel. The injected text engine belongs to the surrounding font/window scope. */
-public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:TextEngine,private val textCacheLimit:Int=512,private val imageCacheLimit:Int=128):GraphicsDevice {
+public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:TextEngine,private val textCacheLimit:Int=512,private val imageCacheLimit:Int=128,private val imageBytesLimit:Long=64L*1024*1024,private val atlasBytesLimit:Long=16L*1024*1024):GraphicsDevice {
  override val capabilities:Capabilities=kernel.capabilities.let{Capabilities(when(it.backend){WgpuBackend.Vulkan->Backend.VULKAN;WgpuBackend.Metal->Backend.METAL;WgpuBackend.DirectX12->Backend.DIRECTX12;WgpuBackend.OpenGL->Backend.OPENGL;WgpuBackend.WebGPU->Backend.WEBGPU;WgpuBackend.Auto->error("Kernel must report its actual backend")},it.renderer,it.hardwareAccelerated,it.maxTextureSize)}
  private var width=1;private var height=1;private var scale=1f;private var closed=false;private var frameOpen=false;private var frame=0L;private var nextImage=1uL;private var clear=0
  private val commands=ArrayList<DrawCommand>()
@@ -16,7 +16,7 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
  private data class Slot(val page:Page,val x:Int,val y:Int,val width:Int,val height:Int,val left:Int,val top:Int)
  private val pages=ArrayList<Page>();private val glyphs=HashMap<GlyphKey,Slot>()
  public var lastFrame:WgpuFrame=WgpuFrame.Suspended;private set
- init{require(textCacheLimit>0 && imageCacheLimit>0)}
+ init{require(textCacheLimit>0 && imageCacheLimit>0 && imageBytesLimit>0 && atlasBytesLimit>0)}
  private fun alive(){check(!closed){"Graphics device is closed"}}
  private fun id():ULong {check(nextImage<ULong.MAX_VALUE);return nextImage++}
  override fun resize(width:Int,height:Int,scale:Float){
@@ -41,13 +41,20 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
   return text.layout(value,style).also{layouts[key]=it;while(layouts.size>textCacheLimit){val first=layouts.keys.first();layouts.remove(first)?.close()}}
  }
  override fun measureText(text:String,size:Float,emphasized:Boolean,italic:Boolean,monospace:Boolean):Float {alive();return layout(text,size,emphasized,italic,monospace).metrics.width}
- private fun slot(key:GlyphKey):Slot {
+ private fun slot(key:GlyphKey,bitmap:GlyphBitmap):Slot {
   glyphs[key]?.let{it.page.used=frame;return it}
-  val bitmap=text.glyph(key)
   val edge=minOf(1024,capabilities.maxTextureSize)
   require(bitmap.width+2<=edge && bitmap.height+2<=edge){"Glyph exceeds atlas dimensions"}
   var page=pages.lastOrNull{p->p.format==bitmap.format && fits(p,bitmap.width,bitmap.height)}
-  if(page==null){page=Page(id(),edge,bitmap.format);pages+=page}
+  if(page==null){
+   val bytes=edge.toLong()*edge*if(bitmap.format==GlyphFormat.Coverage8)1 else 4
+   while(pages.sumOf{it.pixels.size.toLong()}+bytes>atlasBytesLimit || pages.size>=8){
+    val old=pages.filter{it.used!=frame}.minByOrNull{it.used}
+     ?: throw WgpuResourceLimitException("Visible glyphs exceed the atlas budget")
+    kernel.removeImage(old.id);pages.remove(old);glyphs.entries.removeAll{it.value.page===old}
+   }
+   page=Page(id(),edge,bitmap.format);pages+=page
+  }
   if(page.x+bitmap.width+1>edge){page.x=1;page.y+=page.row+2;page.row=0}
   val slot=Slot(page,page.x,page.y,bitmap.width,bitmap.height,bitmap.left,bitmap.top)
   val channels=if(bitmap.format==GlyphFormat.Coverage8)1 else 4
@@ -60,7 +67,8 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
   alive();check(frameOpen){"No frame to present"}
   try {
    val output=ArrayList<WgpuQuad>();val clips=ArrayList<Rect>();clips+=Rect(0f,0f,width/scale,height/scale)
-   fun add(quad:WgpuQuad){if(quad.bounds.width>0 && quad.bounds.height>0 && clips.last().width>0 && clips.last().height>0)output+=quad.copy(clip=clips.last())}
+   fun visible(bounds:Rect):Boolean=bounds.intersect(clips.last()).let{it.width>0 && it.height>0}
+   fun add(quad:WgpuQuad){if(visible(quad.bounds) || quad.rotation!=0f && clips.last().width>0 && clips.last().height>0)output+=quad.copy(clip=clips.last())}
    for(command in commands)when(command){
     is DrawCommand.PushClip->clips+=clips.last().intersect(command.rect)
     DrawCommand.PopClip->{check(clips.size>1){"Unbalanced render clips"};clips.removeAt(clips.lastIndex)}
@@ -68,9 +76,19 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
     is DrawCommand.Glass->add(WgpuQuad(command.bounds,command.tint,WgpuBrush.Glass,command.radius))
     is DrawCommand.Line->{val dx=command.x2-command.x1;val dy=command.y2-command.y1;val length=sqrt(dx*dx+dy*dy);if(length>0)add(WgpuQuad(Rect((command.x1+command.x2-length)/2,(command.y1+command.y2-command.width)/2,length,command.width),command.color,radius=command.width/2,rotation=atan2(dy,dx)))}
     is DrawCommand.Pixels->{
-     if(command.bounds.width<=0f || command.bounds.height<=0f)continue
+     if(!visible(command.bounds))continue
      require(command.width>0 && command.height>0 && command.width.toLong()*command.height<=Int.MAX_VALUE/4 && command.rgba.size.toLong()==command.width.toLong()*command.height*4)
-     val image=images.getOrPut(command.source){Image(id(),Long.MIN_VALUE,0,0,frame)}
+     val previous=images[command.source]
+     // A source must describe one immutable image version throughout a submitted frame.
+     if(previous?.used==frame)require(previous.serial==command.serial && previous.width==command.width && previous.height==command.height){"An image source changed within one frame"}
+     val bytes=command.width.toLong()*command.height*4
+     if(bytes>imageBytesLimit)throw WgpuResourceLimitException("Image exceeds the image cache budget")
+     while(images.values.sumOf{it.width.toLong()*it.height*4}-(previous?.let{it.width.toLong()*it.height*4} ?: 0)+bytes>imageBytesLimit || previous==null && images.size>=imageCacheLimit){
+      val old=images.entries.filter{it.value!==previous && it.value.used!=frame}.minByOrNull{it.value.used}
+       ?: throw WgpuResourceLimitException("Visible images exceed the image cache budget")
+      kernel.removeImage(old.value.id);images.remove(old.key)
+     }
+     val image=previous ?: Image(id(),Long.MIN_VALUE,0,0,frame).also{images[command.source]=it}
      if(image.serial!=command.serial || image.width!=command.width || image.height!=command.height){kernel.upload(image.id,command.width,command.height,command.rgba);image.serial=command.serial;image.width=command.width;image.height=command.height};image.used=frame
      val region=command.sourceRect;val ratio=command.width.toFloat()/command.height;val box=command.bounds.width/command.bounds.height
      val uv=if(region!=null)Rect(region.x/command.width,region.y/command.height,region.width/command.width,region.height/command.height)else if(ratio>box){val w=box/ratio;Rect((1-w)/2,0f,w,1f)}else{val h=ratio/box;Rect(0f,(1-h)/2,1f,h)}
@@ -78,8 +96,14 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
     }
     is DrawCommand.Text->{
      val value=layout(command.text,command.size,command.emphasized,command.italic,command.monospace)
-     for(glyph in value.glyphs){val s=slot(glyph.key);if(s.width==0 || s.height==0)continue
-      val bounds=Rect(command.x+glyph.x+s.left/scale,command.y+glyph.y-s.top/scale,s.width/scale,s.height/scale)
+     if(clips.last().width<=0 || clips.last().height<=0)continue
+     for(glyph in value.glyphs){
+      val cached=glyphs[glyph.key];val bitmap=if(cached==null)text.glyph(glyph.key)else null
+      val left=cached?.left ?: bitmap!!.left;val top=cached?.top ?: bitmap!!.top
+      val w=cached?.width ?: bitmap!!.width;val h=cached?.height ?: bitmap!!.height
+      val bounds=Rect(command.x+glyph.x+left/scale,command.y+glyph.y-top/scale,w/scale,h/scale)
+      if(!visible(bounds))continue
+      val s=cached?.also{it.page.used=frame} ?: slot(glyph.key,bitmap!!)
       val tint=if(s.page.format==GlyphFormat.Rgba8)(command.color and 0xff000000.toInt()) or 0x00ffffff else command.color
       add(WgpuQuad(bounds,tint,if(s.page.format==GlyphFormat.Coverage8)WgpuBrush.Glyph else WgpuBrush.Image,uv=Rect(s.x.toFloat()/s.page.edge,s.y.toFloat()/s.page.edge,s.width.toFloat()/s.page.edge,s.height.toFloat()/s.page.edge),image=s.page.id))
      }
@@ -88,8 +112,7 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
    check(clips.size==1){"Unbalanced render clips"}
    pages.filter{it.dirty}.forEach{kernel.upload(it.id,it.edge,it.edge,it.pixels,it.format==GlyphFormat.Coverage8);it.dirty=false}
    lastFrame=kernel.render(clear,output)
-   while(images.size>imageCacheLimit){val old=images.entries.filter{it.value.used!=frame}.minByOrNull{it.value.used} ?: break;kernel.removeImage(old.value.id);images.remove(old.key)}
-   while(pages.size>8){val old=pages.filter{it.used!=frame}.minByOrNull{it.used} ?: break;kernel.removeImage(old.id);pages.remove(old);glyphs.entries.removeAll{it.value.page===old}}
+
   }finally{frameOpen=false;commands.clear()}
  }
  private fun clearText(){var failure:Throwable?=null;layouts.values.forEach{try{it.close()}catch(e:Throwable){if(failure==null)failure=e else failure!!.addSuppressed(e)}};layouts.clear();failure?.let{throw it}}

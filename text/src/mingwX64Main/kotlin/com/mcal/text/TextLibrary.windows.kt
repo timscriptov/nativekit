@@ -21,4 +21,4 @@ private class WindowsTextLibrary(private val handle: HMODULE) : TextLibrary {
     }
     override fun close() { check(FreeLibrary(handle) != 0) { "Cannot unload text renderer" } }
 }
-internal actual fun openTextLibrary(path: String?): TextLibrary = WindowsTextLibrary(checkNotNull(LoadLibraryW(path ?: "nativekit_text.dll")) { "Cannot load text renderer (${GetLastError()})" })
+internal actual fun openTextLibrary(path: String?): TextLibrary = WindowsTextLibrary(checkNotNull(LoadLibraryW(path ?: "nativekit_runtime.dll")) { "Cannot load text renderer (${GetLastError()})" })

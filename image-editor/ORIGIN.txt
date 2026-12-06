@@ -1,0 +1,2 @@
+Image editing operations extracted from timscriptov/messenger_kmp at 9bab24d78e49e54e9fc1517c1ef21d883d6a0ad7.
+Text rasterization uses NativeKit text-engine ownership and shaping.

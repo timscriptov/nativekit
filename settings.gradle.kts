@@ -29,3 +29,7 @@ include(":text")
 include(":input")
 
 include(":webview")
+
+include(":image-editor")
+
+include(":runtime")

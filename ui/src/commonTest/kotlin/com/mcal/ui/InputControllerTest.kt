@@ -9,6 +9,25 @@ import com.mcal.ui.runtime.UiScene
 import kotlin.test.*
 
 class InputControllerTest {
+    @Test fun escapeReachesItsOwnerOncePerPressAndDisposalRemovesTheHandler() {
+        val input = InputDispatcher()
+        val scene = UiScene(UiTextMeasurer { _, _ -> 10f })
+        scene.prepare(300f, 200f)
+        var backs = 0
+        val controller = UiInputController(scene, input, onBack = { backs++ })
+        val device = DeviceId(1)
+        input.dispatch(InputEvent.Keyboard(device, HardwareKey.Escape, KeyAction.Down))
+        input.dispatch(InputEvent.Keyboard(device, HardwareKey.Escape, KeyAction.Down))
+        assertEquals(1, backs)
+        input.dispatch(InputEvent.Keyboard(device, HardwareKey.Escape, KeyAction.Up))
+        input.dispatch(InputEvent.Keyboard(device, HardwareKey.Escape, KeyAction.Down))
+        assertEquals(2, backs)
+        controller.close()
+        input.dispatch(InputEvent.Keyboard(device, HardwareKey.Escape, KeyAction.Up))
+        input.dispatch(InputEvent.Keyboard(device, HardwareKey.Escape, KeyAction.Down))
+        assertEquals(2, backs)
+        input.close()
+    }
     @Test fun keyboardAndPointerUseTheSameControlsAndDisposeReleasesPressedState() {
         val input = InputDispatcher()
         val scene = UiScene(UiTextMeasurer { _, _ -> 10f })

@@ -6,6 +6,29 @@ import kotlin.test.*
 import platform.posix.*
 private fun fontBytes(path:String):ByteArray {val file=checkNotNull(fopen(path,"rb"));try{check(fseek(file,0,SEEK_END)==0);val size=ftell(file).toInt();rewind(file);return ByteArray(size).also{b->b.usePinned{check(fread(it.addressOf(0),1u,size.toULong(),file)==size.toULong())}}}finally{fclose(file)}}
 class WgpuFontDrawingTest {
+ @Test fun clippedGlyphsNeverAllocateAtlasPagesAndBudgetFailureAllowsANewFrame(){
+  val directory=checkNotNull(getenv("NATIVEKIT_FONT_DIRECTORY")).toKString()
+  val text=NativeTextEngine.open(listOf(fontBytes("$directory/Inter.ttf")),libraryPath=checkNotNull(getenv("NATIVEKIT_TEXT_LIBRARY")).toKString())
+  var uploads=0;var frames=0
+  val kernel=object:WgpuKernel {
+   override val capabilities=WgpuCapabilities(WgpuBackend.Vulkan,"test",false,1024)
+   override fun resize(width:Int,height:Int,scale:Float){}
+   override fun upload(image:ULong,width:Int,height:Int,pixels:ByteArray,mask:Boolean){uploads++}
+   override fun removeImage(image:ULong){}
+   override fun render(clearColor:Int,quads:List<WgpuQuad>):WgpuFrame{frames++;return WgpuFrame.Presented}
+   override fun close(){}
+  }
+  val device=WgpuGraphicsDevice(kernel,text,atlasBytesLimit=1)
+  try{
+   device.resize(100,100)
+   device.beginFrame(0).submit(DrawCommand.Text("offscreen",500f,0f,20f,-1));device.present()
+   assertEquals(0,uploads)
+   device.beginFrame(0).submit(DrawCommand.Text("visible",0f,0f,20f,-1))
+   assertFailsWith<WgpuResourceLimitException>{device.present()}
+   assertEquals(0,uploads)
+   device.beginFrame(0);device.present();assertEquals(2,frames)
+  }finally{device.close();text.close()}
+ }
  @Test fun measuring_cpu_raster_and_gpu_glyph_atlas_share_the_same_layout(){
   val directory=checkNotNull(getenv("NATIVEKIT_FONT_DIRECTORY")).toKString()
   val text=NativeTextEngine.open(listOf(fontBytes("$directory/Inter.ttf")),libraryPath=checkNotNull(getenv("NATIVEKIT_TEXT_LIBRARY")).toKString())

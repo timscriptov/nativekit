@@ -7,6 +7,7 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | `ui` | Declarative UI, layout, lazy lists, text input, focus, themes and widgets |
 | `rhi` | Graphics device, glyph atlas and a typed Kotlin/Native boundary to Rust/wgpu |
 | `text` | Font registration, shaping, rasterization, UTF-16 carets and selection |
+| `image-editor` | Immutable photo transforms, adjustments, drawing, layers and shaped text |
 | `input` | Keyboards, pointers, precise scrolling and controller navigation |
 | `di` | Singleton, factory and scoped dependency ownership |
 | `navigation` | Typed routes, entry identities, results and back-stack snapshots |
@@ -23,8 +24,9 @@ The modules use their own runtime and do not depend on Jetpack Compose or Koin.
 Packages remain under `com.mcal`.
 
 The repository is being extracted from TeleMesh. JitPack publishes the Kotlin
-libraries for all declared targets. Native renderer packaging and application
-integration are still in progress before the first stable release.
+libraries for all declared targets. Native binaries are distributed as versioned
+Maven ZIP archives. Application host integration is still in progress before the
+first stable release.
 
 ## Build
 
@@ -117,7 +119,26 @@ and pass the same library path to `NativeTextEngine.open` and
 `NativeWgpuContext.open`. Their typed loaders validate the runtime ABI and resolve
 entry points through `nk_runtime_lookup`. The combined static archive includes
 one Rust runtime, rather than linking two independent Rust static libraries.
-Native binary distribution through Maven remains in progress.
+
+Native archives are published as `runtime-linuxx64`, `runtime-linuxarm64`,
+`runtime-androidnativearm64`, `runtime-androidnativex64`, `runtime-mingwx64`,
+`runtime-iosarm64`, `runtime-iossimulatorarm64`, `runtime-macosarm64` and
+`runtime-macosx64` in the same JitPack group and version as the Kotlin modules.
+Resolve them in a separate Gradle configuration with `@zip`, then unpack them
+with a `Sync` task. They are native binaries, not Kotlin compilation dependencies.
+
+Each archive contains `lib/`, C headers, `runtime.properties` and dependency
+licenses. Apple archives also include `linker-options.txt`. Android packaging
+places `libnativekit_runtime.so` in its ABI directory; Linux and Windows hosts
+ship the shared library beside their application libraries. Apple applications
+link the archive and retain/export `nk_runtime_lookup` for the typed loaders.
+The archive manifest pins a public source revision and SHA-256 values; the
+publication task verifies each downloaded archive before publishing it.
+
+Image and glyph-atlas caches enforce byte budgets before allocating resources.
+Clipped glyphs consume no atlas slots. Current-frame resources cannot be evicted
+while earlier commands still reference them. If a visible frame exceeds its
+budget, `WgpuResourceLimitException` lets the host reduce media quality and retry.
 
 ## Fonts and input
 
@@ -145,6 +166,20 @@ before lower-priority consumers. Platform hosts submit logical key, pointer,
 IME, scroll and controller events; `KeyMaps` translates common platform codes.
 `UiInputController` connects a dispatcher to a scene. Close it when its UI owner
 is disposed and advance its controller navigation while `needsFrame` is true.
+
+## Image editing
+
+`ImageEditor.render` exports a new image from an immutable `EditSpec`; it never
+writes into the source photo. The editor supports crop, rotation, perspective,
+color adjustments, curves, selective blur, drawing and transformed layers.
+`EditHistory` keeps a bounded undo stack and shares immutable layer buffers.
+Long pixel operations accept cancellation checkpoints.
+
+`TextRasterizer` receives a `() -> TextEngine` factory from the host, so the
+editor uses the same registered fonts and shaping as screen rendering. Each
+operation creates and closes its font owner on the calling thread; it retains
+no native handles between edits. Text is fitted into a bounded image instead
+of truncating long labels. Run it on the editor's worker dispatcher.
 
 ## Pagers and refresh
 

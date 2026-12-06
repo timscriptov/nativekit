@@ -52,10 +52,12 @@ public class UiInputController(private val scene:UiScene,input:InputDispatcher,p
   }
   val key=when(event.key){HardwareKey.Tab->UiKey.Tab;HardwareKey.Enter->UiKey.Enter;HardwareKey.Space->UiKey.Space;HardwareKey.Left->UiKey.Left;HardwareKey.Right->UiKey.Right;HardwareKey.Up->UiKey.Up;HardwareKey.Down->UiKey.Down;HardwareKey.Home->UiKey.Home;HardwareKey.End->UiKey.End;HardwareKey.Backspace->UiKey.Backspace;HardwareKey.Delete->UiKey.Delete;HardwareKey.Escape->UiKey.Escape;else->null} ?: return false
   if(key==UiKey.Enter || key==UiKey.Space)activationKey=event.device to event.key
-  return scene.key(key,event.modifiers.shift,command,UiInputMode.Keyboard)
+  if(scene.key(key,event.modifiers.shift,command,UiInputMode.Keyboard))return true
+  if(key==UiKey.Escape){onBack();return true}
+  return false
  }
  private fun button(value:GamepadButton):UiGamepadAction?=when(value){GamepadButton.A->UiGamepadAction.Confirm;GamepadButton.B,GamepadButton.Back->UiGamepadAction.Back;GamepadButton.DpadUp->UiGamepadAction.Up;GamepadButton.DpadDown->UiGamepadAction.Down;GamepadButton.DpadLeft->UiGamepadAction.Left;GamepadButton.DpadRight->UiGamepadAction.Right;GamepadButton.LeftShoulder->UiGamepadAction.PreviousTab;GamepadButton.RightShoulder->UiGamepadAction.NextTab;else->null}
  private fun useGamepad(device:DeviceId){if(gamepadDevice!=device){gamepad.reset();leftX=0f;leftY=0f;gamepadDevice=device}}
- private fun reset(){gamepad.reset();gamepadDevice=null;activationKey=null;leftX=0f;leftY=0f;pointers.clear();scene.cancelPointer();scene.releaseKey()}
+ private fun reset(){gamepad.reset();gamepadDevice=null;activationKey=null;leftX=0f;leftY=0f;pointers.clear();scene.preeditText(null);scene.cancelPointer();scene.releaseKey()}
  override fun close(){subscription.close();reset()}
 }

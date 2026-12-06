@@ -21,4 +21,4 @@ private class WindowsWgpuLibrary(private val handle: HMODULE) : WgpuLibrary {
     }
     override fun close() { check(FreeLibrary(handle) != 0) { "Cannot unload wgpu renderer" } }
 }
-internal actual fun openWgpuLibrary(path: String?): WgpuLibrary = WindowsWgpuLibrary(checkNotNull(LoadLibraryW(path ?: "nativekit_renderer.dll")) { "Cannot load wgpu renderer (${GetLastError()})" })
+internal actual fun openWgpuLibrary(path: String?): WgpuLibrary = WindowsWgpuLibrary(checkNotNull(LoadLibraryW(path ?: "nativekit_runtime.dll")) { "Cannot load wgpu renderer (${GetLastError()})" })
