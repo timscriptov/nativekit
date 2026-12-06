@@ -51,13 +51,14 @@ Use the same published revision for every NativeKit module. For example, in a
 Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
-val nativeKit = "05916fbeccea429202cdafd73819b555553b346f"
+val nativeKit = "6d2df048a53b61b153c2c5df6605e11636054778"
 kotlin.sourceSets.commonMain.dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
     implementation("com.github.timscriptov.nativekit:di:$nativeKit")
     implementation("com.github.timscriptov.nativekit:navigation:$nativeKit")
     implementation("com.github.timscriptov.nativekit:viewmodel:$nativeKit")
+    implementation("com.github.timscriptov.nativekit:io:$nativeKit")
 }
 ```
 
@@ -115,7 +116,7 @@ continues cleanup after cancellation or a failed destructor. Concurrent callers
 wait for the same teardown. Synchronous `close` rejects such a scope before
 releasing anything, so dependent work cannot outlive an already closed service.
 
-`runtime-core.AsyncCloseable` is the shared disposal protocol for I/O and DI.
+`AsyncCloseable` in `runtime-core` is the shared disposal protocol for I/O and DI.
 `ResourceOwner` closes explicitly registered resources in reverse order and waits
 for every close, including after cancellation or another resource's failure.
 Owners form an acyclic graph; they do not create background jobs or global state.
