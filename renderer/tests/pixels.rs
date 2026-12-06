@@ -191,3 +191,116 @@ fn primitives_images_and_atlas_preserve_pixel_and_alpha_contracts() {
         assert!(errors.pop().await.is_none(), "GPU validation failed");
     });
 }
+
+#[test]
+fn frame_graph_preserves_clips_and_renders_the_glass_backdrop() {
+    use nativekit_renderer::{Draw, Renderer};
+    pollster::block_on(async {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                force_fallback_adapter: true,
+                ..Default::default()
+            })
+            .await
+            .expect("software adapter");
+        let mut renderer = Renderer::new(&adapter, 64, 64, 2.).await.unwrap();
+        let errors = renderer
+            .device
+            .push_error_scope(wgpu::ErrorFilter::Validation);
+        renderer.upload(1, 1, 1, false, &[0, 255, 0, 255]).unwrap();
+        let left = Draw {
+            quad: Quad::from_argb([0., 0., 32., 32.], 0xffff0000, 0.),
+            image: None,
+            clip: Some([0., 0., 16., 32.]),
+        };
+        let mut right = Draw {
+            quad: Quad::from_argb([16., 0., 16., 32.], 0xffffffff, 0.),
+            image: Some(1),
+            clip: None,
+        };
+        right.quad.shape[2] = Quad::IMAGE;
+        let mut glass = Draw {
+            quad: Quad::from_argb([8., 8., 16., 16.], 0x800000ff, 2.),
+            image: None,
+            clip: None,
+        };
+        glass.quad.shape[2] = Quad::GLASS;
+        renderer.render(0xff000000, &[left, right, glass]).unwrap();
+        let bytes = read_output(&renderer);
+        let pixel = |x: usize, y: usize| {
+            <[u8; 4]>::try_from(&bytes[(y * 64 + x) * 4..(y * 64 + x + 1) * 4]).unwrap()
+        };
+        assert_eq!(pixel(0, 0), [255, 0, 0, 255]);
+        assert_eq!(pixel(63, 0), [0, 255, 0, 255]);
+        let middle = pixel(32, 32);
+        assert!(
+            middle[0] > 20 && middle[1] > 20 && middle[2] > 80 && middle[3] == 255,
+            "Glass backdrop missing: {middle:?}"
+        );
+        renderer.upload(1, 1, 1, false, &[0, 0, 255, 255]).unwrap();
+        renderer.render(0xff000000, &[right]).unwrap();
+        let updated = read_output(&renderer);
+        assert_eq!(
+            &updated[(16 * 64 + 48) * 4..(16 * 64 + 49) * 4],
+            &[0, 0, 255, 255]
+        );
+        renderer.remove_image(1);
+        assert!(renderer.render(0xffffffff, &[right]).is_err());
+        assert_eq!(
+            updated,
+            read_output(&renderer),
+            "Rejected frame changed the existing image"
+        );
+        assert!(renderer.resize(0, 64, 1.).is_err());
+        assert!(renderer.resize(64, 64, f32::NAN).is_err());
+        assert!(errors.pop().await.is_none());
+    });
+}
+
+fn read_output(renderer: &nativekit_renderer::Renderer) -> Vec<u8> {
+    let buffer = renderer.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("readback"),
+        size: 64 * 64 * 4,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut encoder = renderer.device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        renderer.output().as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(256),
+                rows_per_image: Some(64),
+            },
+        },
+        renderer.output().size(),
+    );
+    let submission = renderer.queue.submit([encoder.finish()]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |result| {
+            tx.send(result).unwrap();
+        });
+    renderer
+        .device
+        .poll(wgpu::PollType::Wait {
+            submission_index: submission,
+            timeout: Some(std::time::Duration::from_secs(30)),
+        })
+        .unwrap();
+    rx.recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    let view = buffer.slice(..).get_mapped_range().unwrap();
+    let bytes = view.to_vec();
+    drop(view);
+    buffer.unmap();
+    bytes
+}
