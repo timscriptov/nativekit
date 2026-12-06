@@ -2,6 +2,8 @@ package com.mcal.zip
 
 import com.mcal.io.IoResource
 import com.mcal.io.Source
+import com.mcal.io.RandomAccessSource
+import com.mcal.io.Sink
 
 public data class ZipLimits(
     public val entries: Int = 10_000,
@@ -51,3 +53,15 @@ public interface ZipArchiveWriter : IoResource {
     /** Writes the directory and flushes output. Success is required before using the archive. */
     public suspend fun finish()
 }
+
+/** Platform-independent archive service. Drivers and worker selection are internal. */
+public interface ZipRuntime : IoResource {
+    /** Transfers source ownership, including on failure, unless closeSource=false. */
+    public suspend fun openArchive(source: RandomAccessSource, limits: ZipLimits = ZipLimits(), closeSource: Boolean = true): ZipArchive
+    /** Transfers destination ownership, including on failure, unless closeSink=false. */
+    public suspend fun createArchive(destination: Sink, limits: ZipLimits = ZipLimits(), closeSink: Boolean = true): ZipArchiveWriter
+    public companion object {
+        public suspend fun open(): ZipRuntime = platformZipRuntime()
+    }
+}
+internal expect suspend fun platformZipRuntime(): ZipRuntime

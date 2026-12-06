@@ -5,10 +5,9 @@ import com.mcal.io.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.w3c.files.Blob
 
 /** An owned browser worker. Package the matching ZIP resources beside the application. */
-public class WasmZipRuntime private constructor(private var bridge: ZipBridge?) : IoResource {
+internal class WasmZipRuntime private constructor(private var bridge: ZipBridge?) : ZipRuntime {
     private val gate = Mutex()
     private val resources = mutableListOf<WasmZipOwned>()
     private var closeFailure: Throwable? = null
@@ -44,30 +43,39 @@ public class WasmZipRuntime private constructor(private var bridge: ZipBridge?) 
             if (nested != null) dispose() else gate.withLock { dispose() }
         }
     }
-    /** Blob ranges are read in the worker. The original Blob/File is never modified. */
-    public suspend fun openArchive(blob: Blob, limits: ZipLimits = ZipLimits()): ZipArchive {
-        check(activeZipCall(this) == null) { "ZIP resources must be opened outside an active operation" }
-        return gate.withLock {
-            val calls = checkNotNull(bridge) { "ZIP runtime is closed" }
-            withZipCall(this, this) {
-                val reply = zipReply(calls.openBlob(blob, limits.browserValues()))
-                try {
-                    checkZip(reply); check(reply.handle > 0)
-                    currentCoroutineContext().ensureActive()
-                    val entries = readEntries(reply, limits)
-                    WasmZipArchive(this@WasmZipRuntime, reply.handle, entries).also { resources += it }
-                } catch (error: Throwable) {
-                    if (reply.status == 0 && reply.handle > 0) {
-                        try { checkZip(zipReply(calls.closeReader(reply.handle))) }
-                        catch (cleanup: Throwable) { if (cleanup !== error) error.addSuppressed(cleanup) }
+    override suspend fun openArchive(source: RandomAccessSource, limits: ZipLimits, closeSource: Boolean): ZipArchive {
+        var acquired: WasmZipArchive? = null
+        try {
+            check(activeZipCall(this) == null) { "ZIP resources must be opened outside an active operation" }
+            return gate.withLock {
+                val calls = checkNotNull(bridge) { "ZIP runtime is closed" }
+                withZipCall(this, this) {
+                    val size = source.size(); require(size in 0..9007199254740991L)
+                    val input = WasmZipSourceBridge(source, size, currentCoroutineContext())
+                    val reply = zipReply(calls.openSource(size.toDouble(), input.provider, limits.browserValues()))
+                    try {
+                        currentCoroutineContext().ensureActive(); checkZip(reply, input.failure); check(reply.handle > 0)
+                        val entries = readEntries(reply, limits)
+                        WasmZipArchive(this@WasmZipRuntime, reply.handle, entries, input, closeSource).also { resources += it; acquired = it }
+                    } catch (error: Throwable) {
+                        if (reply.status == 0 && reply.handle > 0) {
+                            try { checkZip(zipReply(calls.closeReader(reply.handle))) }
+                            catch (cleanup: Throwable) { if (cleanup !== error) error.addSuppressed(cleanup) }
+                        }
+                        throw error
                     }
-                    throw error
                 }
             }
+        } catch (error: Throwable) {
+            try {
+                val owned = acquired
+                if (owned != null) owned.close() else if (closeSource) withContext(NonCancellable) { source.close() }
+            } catch (cleanup: Throwable) { if (cleanup !== error) error.addSuppressed(cleanup) }
+            throw error
         }
     }
     /** This call owns destination on failure too, unless closeSink=false is explicit. */
-    public suspend fun createArchive(destination: Sink, limits: ZipLimits = ZipLimits(), closeSink: Boolean = true): ZipArchiveWriter {
+    override suspend fun createArchive(destination: Sink, limits: ZipLimits, closeSink: Boolean): ZipArchiveWriter {
         var acquired: WasmZipWriter? = null
         try {
             check(activeZipCall(this) == null) { "ZIP resources must be opened outside an active operation" }

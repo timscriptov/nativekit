@@ -5,7 +5,7 @@ import kotlinx.coroutines.*
 import org.khronos.webgl.*
 
 internal class WasmZipArchive(private val runtime: WasmZipRuntime, private var handle: Int,
-    override val entries: List<ZipEntry>) : ZipArchive, WasmZipOwned {
+    override val entries: List<ZipEntry>, private val input: WasmZipSourceBridge, private val closeSource: Boolean) : ZipArchive, WasmZipOwned {
     private val children = mutableListOf<WasmZipEntrySource>()
     override suspend fun openEntry(index: Int): ZipEntrySource = runtime.access(this) { calls ->
         require(index in entries.indices)
@@ -28,8 +28,9 @@ internal class WasmZipArchive(private val runtime: WasmZipRuntime, private var h
                 require(offset >= 0 && length >= 0 && offset <= destination.size && length <= destination.size - offset)
                 if (length == 0) return@access 0
                 val count = minOf(length, 65536)
+                input.context = currentCoroutineContext(); input.failure = null
                 val reply = zipReply(calls.read(entry.handle, count))
-                checkZip(reply); currentCoroutineContext().ensureActive()
+                currentCoroutineContext().ensureActive(); checkZip(reply, input.failure)
                 check(reply.bytes.length <= count && (reply.bytes.length > 0 || reply.verified))
                 val bytes = reply.bytes.toByteArray(); bytes.copyInto(destination, offset)
                 entry.checked = reply.verified
@@ -49,7 +50,10 @@ internal class WasmZipArchive(private val runtime: WasmZipRuntime, private var h
     override suspend fun dispose(calls: ZipBridge) {
         val id = handle; handle = 0
         children.forEach { it.handle = 0 }; children.clear()
-        if (id > 0) checkZip(zipReply(calls.closeReader(id)))
+        var failure: Throwable? = null
+        try { if (id > 0) checkZip(zipReply(calls.closeReader(id))) } catch (error: Throwable) { failure = error }
+        try { if (closeSource) input.source.close() } catch (error: Throwable) { failure = zipCleanupFailure(failure, error) }
+        failure?.let { throw it }
     }
 }
 internal class WasmZipEntrySource(private val owner: WasmZipArchive, var handle: Int, override val entry: ZipEntry) : ZipEntrySource {

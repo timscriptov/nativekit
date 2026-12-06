@@ -5,8 +5,12 @@ import kotlin.js.*
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
+import kotlin.coroutines.CoroutineContext
 import org.khronos.webgl.Int8Array
 import org.w3c.files.Blob
+import com.mcal.io.*
+import org.khronos.webgl.*
 
 internal external interface ZipReply : JsAny {
     val status: Int
@@ -31,6 +35,7 @@ internal external interface ZipEntryValue : JsAny {
 }
 internal external interface ZipBridge : JsAny {
     fun openBlob(blob: Blob, limits: JsArray<JsNumber>): Promise<ZipReply>
+    fun openSource(size: Double, provider: ZipSourceProvider, limits: JsArray<JsNumber>): Promise<ZipReply>
     fun openOutput(limits: JsArray<JsNumber>): Promise<ZipReply>
     fun openEntry(handle: Int, index: Int): Promise<ZipReply>
     fun read(handle: Int, maximum: Int): Promise<ZipReply>
@@ -46,7 +51,7 @@ internal external interface ZipModule : JsAny { fun openZipRuntime(wasmUrl: Stri
 internal fun importZipModule(url: String): Promise<ZipModule> = js("import(/* webpackIgnore: true */ url)")
 internal fun zipModuleUrl(path: String): String = js("new URL(path, globalThis.document?.baseURI || globalThis.location?.href || 'file:///').href")
 internal fun closeLateZip(pending: Promise<ZipBridge>): Unit = js("{ pending.then(runtime => runtime.close(), () => {}).catch(() => {}); }")
-internal fun checkZip(reply: ZipReply) { if (reply.status != 0) throw ZipException(reply.status, reply.message) }
+internal fun checkZip(reply: ZipReply, cause: Throwable? = null) { if (reply.status != 0) throw (cause ?: ZipException(reply.status, reply.message)) }
 /** Await settlement before unlocking the runtime, even if its caller was cancelled. */
 internal suspend fun zipReply(pending: Promise<ZipReply>): ZipReply = withContext(NonCancellable) { pending.await() }
 internal fun ZipLimits.browserValues(): JsArray<JsNumber> {
@@ -58,3 +63,31 @@ internal fun ZipLimits.browserValues(): JsArray<JsNumber> {
 }
 private fun jsLimits(entries: Int, nameBytes: Int, retained: Int, metadata: Double, archive: Double, entry: Double, total: Double): JsArray<JsNumber> =
     js("[entries, nameBytes, retained, metadata, archive, entry, total]")
+
+internal external interface ZipSourceProvider : JsAny { fun read(position: Double, length: Int): Promise<Int8Array> }
+private fun sourceProvider(read: (Double, Int) -> Promise<Int8Array>): ZipSourceProvider = js("({read})")
+
+internal class WasmZipSourceBridge(val source: RandomAccessSource, val size: Long, var context: CoroutineContext) {
+    var failure: Throwable? = null
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val provider: ZipSourceProvider = sourceProvider { position, length ->
+        val supervisor = SupervisorJob(context[Job])
+        CoroutineScope(context + supervisor).promise(start = CoroutineStart.ATOMIC) {
+            try {
+                currentCoroutineContext().ensureActive()
+                require(position.isFinite() && position >= 0 && position == position.toLong().toDouble() && length in 1..65536)
+                val at = position.toLong(); require(at <= size && length.toLong() <= size - at)
+                val bytes = ByteArray(length); var done = 0
+                while (done < length) {
+                    currentCoroutineContext().ensureActive()
+                    val count = source.readAt(at + done, bytes, done, length - done)
+                    if (count == -1) throw EndOfSourceException("ZIP input was truncated")
+                    check(count in 1..(length - done)) { "Invalid ZIP source read count" }
+                    done += count
+                }
+                bytes.toInt8Array()
+            } catch (error: Throwable) { failure = error; throw error }
+            finally { supervisor.complete() }
+        }
+    }
+}

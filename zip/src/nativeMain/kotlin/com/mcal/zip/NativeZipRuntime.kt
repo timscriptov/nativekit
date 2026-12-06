@@ -13,11 +13,11 @@ import kotlin.coroutines.ContinuationInterceptor
  * suspend on its own dispatcher. Callbacks must not re-enter this runtime or its archives.
  * Closing waits for operations, child readers, sources and sinks before unloading Rust.
  */
-public class NativeZipRuntime private constructor(
+internal class NativeZipRuntime private constructor(
     internal val api: ZipApi,
     private val worker: CoroutineDispatcher,
     private val stopWorker: () -> Unit,
-) : IoResource {
+) : ZipRuntime {
     private val gate = Mutex()
     private val resources = mutableListOf<NativeZipOwned>()
     private var closed = false
@@ -64,7 +64,7 @@ public class NativeZipRuntime private constructor(
     }
 
     /** With closeSource=true, this call owns source, including cancellation or opening failure. */
-    public suspend fun openArchive(source: RandomAccessSource, limits: ZipLimits = ZipLimits(), closeSource: Boolean = true): ZipArchive {
+    override suspend fun openArchive(source: RandomAccessSource, limits: ZipLimits, closeSource: Boolean): ZipArchive {
         var cleanupOwner: NativeZipOwned? = null
         var reference: StableRef<ZipSourceBridge>? = null
         var handle = 0uL
@@ -111,7 +111,7 @@ public class NativeZipRuntime private constructor(
     }
 
     /** close without finish leaves a partial prefix; the host controls deleting/rolling it back. */
-    public suspend fun createArchive(destination: Sink, limits: ZipLimits = ZipLimits(), closeSink: Boolean = true): ZipArchiveWriter {
+    override suspend fun createArchive(destination: Sink, limits: ZipLimits, closeSink: Boolean): ZipArchiveWriter {
         var cleanupOwner: NativeZipOwned? = null
         var reference: StableRef<ZipSinkBridge>? = null
         var handle = 0uL

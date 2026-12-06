@@ -34,7 +34,8 @@ async function compile(url) {
 export async function openZipRuntime(wasmUrl = null, workerUrl = null) {
     const module = await compile(wasmUrl ?? new URL("./nativekit-zip.wasm", import.meta.url));
     const worker = new Worker(workerUrl ?? new URL("./nativekit-zip-worker.mjs", import.meta.url), {type: "module", name: "NativeKit ZIP"});
-    const pending = new Map(); let next = 1, terminated = false, closing = null;
+    const pending = new Map(), sources = new Map(), sourceOwners = new Map();
+    let next = 1, nextSource = 1, terminated = false, closing = null;
     function settle(id, value) {
         const request = pending.get(id); if (!request) return;
         clearTimeout(request.timer); pending.delete(id); request.resolve(value);
@@ -42,6 +43,7 @@ export async function openZipRuntime(wasmUrl = null, workerUrl = null) {
     function terminate(message) {
         if (terminated) return;
         terminated = true; worker.terminate();
+        sources.clear(); sourceOwners.clear();
         for (const id of [...pending.keys()]) settle(id, reply(-127, message));
     }
     function call(op, args = {}, transfer = [], teardown = false) {
@@ -57,6 +59,20 @@ export async function openZipRuntime(wasmUrl = null, workerUrl = null) {
     }
     worker.onmessage = ({data}) => {
         if (terminated) return;
+        if (data?.readId) {
+            const provider = sources.get(data.sourceId);
+            Promise.resolve().then(() => {
+                if (!provider || !Number.isSafeInteger(data.position) || data.position < 0 || !Number.isInteger(data.length) || data.length <= 0 || data.length > 65536) throw new Error("Invalid ZIP source read request");
+                return provider.read(data.position, data.length);
+            }).then(bytes => {
+                if (bytes.byteLength !== data.length) throw new Error("ZIP source returned a truncated range");
+                const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+                if (!terminated) worker.postMessage({op: "sourceReply", readId: data.readId, ok: true, bytes: buffer}, [buffer]);
+            }).catch(error => {
+                if (!terminated) worker.postMessage({op: "sourceReply", readId: data.readId, ok: false, message: String(error.message ?? error)});
+            });
+            return;
+        }
         if (!data || !pending.has(data.id) || typeof data.ok !== "boolean") { terminate("Invalid ZIP worker response"); return; }
         try {
             settle(data.id, data.ok ? reply(0, "", data.result) : reply(data.error.status, data.error.message));
@@ -66,6 +82,13 @@ export async function openZipRuntime(wasmUrl = null, workerUrl = null) {
     worker.onmessageerror = () => terminate("ZIP worker message could not be decoded");
     const api = Object.freeze({
         openBlob(blob, limits) { return call("openBlob", {blob, limits}); },
+        async openSource(size, provider, limits) {
+            if (nextSource > 0x7fffffff) return reply(-5, "ZIP source identifier range exhausted");
+            const sourceId = nextSource++; sources.set(sourceId, provider);
+            const result = await call("openSource", {size, sourceId, limits});
+            if (result.status === 0) sourceOwners.set(result.handle, sourceId); else sources.delete(sourceId);
+            return result;
+        },
         openOutput(limits) { return call("openOutput", {limits}); },
         openEntry(handle, index) { return call("openEntry", {handle, index}); },
         read(handle, maximum) { return call("read", {handle, maximum}); },
@@ -75,7 +98,11 @@ export async function openZipRuntime(wasmUrl = null, workerUrl = null) {
             return call("write", {handle, bytes: copy}, [copy]);
         },
         finish(handle) { return call("finish", {handle}); },
-        closeReader(handle) { return call("closeReader", {handle}, [], true); },
+        async closeReader(handle) {
+            const result = await call("closeReader", {handle}, [], true);
+            const id = sourceOwners.get(handle); sourceOwners.delete(handle); if (id) sources.delete(id);
+            return result;
+        },
         closeEntry(handle) { return call("closeEntry", {handle}, [], true); },
         closeOutput(handle) { return call("closeOutput", {handle}, [], true); },
         close() {

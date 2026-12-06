@@ -16,9 +16,11 @@ kotlin {
     }
     if (providers.gradleProperty("zipTests").orNull == "true") {
         sourceSets.matching { it.name == "linuxX64Test" }.configureEach { kotlin.srcDir("src/nativeArchiveTest/kotlin") }
+        sourceSets.matching { it.name == "linuxX64Test" }.configureEach { kotlin.srcDir("src/runtimeConformanceTest/kotlin") }
     }
     if (providers.gradleProperty("zipBrowserTests").orNull == "true") {
         sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/wasmBrowserTest/kotlin")
+        sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/runtimeConformanceTest/kotlin")
         wasmJs { browser { testTask { useKarma { useChromeHeadless() } } } }
     }
 }

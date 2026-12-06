@@ -26,12 +26,21 @@ function utf8(text) {
  * writes consume owned blocks into a bounded window drained between engine operations. */
 export function createZipEngine(module, host, createBindings) {
     let instance;
+    let asynchronous = null;
     let hostFailure = null;
     const memory = () => instance.exports.memory.buffer;
     const binding = createBindings();
     const callbacks = {
         read_blob(id, position, pointer, length) {
-            try { return host.read(id, Number(position), new Uint8Array(memory(), pointer >>> 0, length >>> 0)); }
+            if (asynchronous?.rewinding()) return asynchronous.restore();
+            try {
+                const value = host.read(id, Number(position), new Uint8Array(memory(), pointer >>> 0, length >>> 0));
+                if (value && typeof value.then === "function") {
+                    if (!asynchronous) throw new Error("ZIP module does not support asynchronous sources");
+                    return asynchronous.suspend(Promise.resolve(value).catch(error => { hostFailure = error; return -1; }));
+                }
+                return value;
+            }
             catch (error) { hostFailure = error; return -1; }
         },
         write_output(id, pointer, length) {
@@ -50,7 +59,9 @@ export function createZipEngine(module, host, createBindings) {
     instance.exports.__wbindgen_start();
     const api = instance.exports;
     if (api.nk_zip_abi_version() !== 1) throw new Error("Unsupported ZIP ABI");
+    if (api.asyncify_get_state) asynchronous = asyncCalls(api);
     function workspace(bytes) {
+        if (asynchronous?.busy()) throw new Error("ZIP read operation is already active");
         const address = api.nk_zip_wasm_buffer(integer(bytes, 128 * 1024)) >>> 0;
         if (!address) throw new Error("Cannot allocate ZIP workspace");
         return address;
@@ -64,7 +75,14 @@ export function createZipEngine(module, host, createBindings) {
         const message = decoder.decode(bytes.subarray(first, last));
         throw new ZipEngineError(status, hostFailure ? String(hostFailure.message ?? hostFailure) : message, hostFailure);
     }
-    function call(operation) { hostFailure = null; check(operation()); }
+    function call(operation) {
+        if (asynchronous?.busy()) throw new Error("ZIP read operation is already active");
+        hostFailure = null; check(operation());
+    }
+    async function readCall(operation) {
+        hostFailure = null;
+        check(asynchronous ? await asynchronous.run(operation) : operation());
+    }
     function config(values) {
         values ??= defaults;
         if (!Array.isArray(values) || values.length !== 7) throw new TypeError("Seven ZIP limits required");
@@ -81,10 +99,10 @@ export function createZipEngine(module, host, createBindings) {
         return decoder.decode(new Uint8Array(memory(), pointer, length));
     }
     return Object.freeze({
-        openBlob(id, size, limits) {
+        async openBlob(id, size, limits) {
             integer(id, 0xffffffff); integer(size);
             const pointer = config(limits);
-            call(() => api.nk_zip_wasm_open_blob(id, BigInt(size), pointer, pointer + 56));
+            await readCall(() => api.nk_zip_wasm_open_blob(id, BigInt(size), pointer, pointer + 56));
             return new DataView(memory()).getBigUint64(pointer + 56, true);
         },
         openOutput(id, limits) {
@@ -117,11 +135,11 @@ export function createZipEngine(module, host, createBindings) {
             call(() => api.nk_zip_entry_open(handle, BigInt(index), pointer));
             return new DataView(memory()).getBigUint64(pointer, true);
         },
-        readEntry(handle, maximum = 65536) {
+        async readEntry(handle, maximum = 65536) {
             integer(maximum, 65536);
             if (!maximum) throw new RangeError("A ZIP read requires a nonempty buffer");
             const pointer = workspace(65544);
-            call(() => api.nk_zip_stream_read(handle, pointer, BigInt(maximum), pointer + 65536, pointer + 65540));
+            await readCall(() => api.nk_zip_stream_read(handle, pointer, BigInt(maximum), pointer + 65536, pointer + 65540));
             const view = new DataView(memory());
             const count = view.getUint32(pointer + 65536, true), verified = view.getUint32(pointer + 65540, true);
             if (count > maximum || verified > 1 || (count === 0 && verified !== 1)) throw new Error("Invalid ZIP read result");
@@ -145,4 +163,36 @@ export function createZipEngine(module, host, createBindings) {
         closeEntry(handle) { call(() => api.nk_zip_stream_destroy(handle)); },
         closeOutput(handle) { call(() => api.nk_zip_writer_destroy(handle)); },
     });
+}
+
+// Asyncify's stack is a separately reserved memory region. Rust's allocator grows
+// beyond it; no module export or workspace may be used while a read is suspended.
+function asyncCalls(api) {
+    const stack = api.memory.grow(17) * 65536;
+    let active = false, pending = null, value = 0;
+    return {
+        busy: () => active,
+        rewinding: () => api.asyncify_get_state() === 2,
+        restore() { api.asyncify_stop_rewind(); pending = null; return value; },
+        suspend(promise) {
+            if (!active || pending) throw new Error("Invalid ZIP async read state");
+            pending = promise;
+            const view = new DataView(api.memory.buffer);
+            view.setUint32(stack, stack + 8, true); view.setUint32(stack + 4, stack + 17 * 65536, true);
+            api.asyncify_start_unwind(stack); return 0;
+        },
+        async run(operation) {
+            if (active) throw new Error("ZIP read operation is already active");
+            active = true;
+            try {
+                let status = operation();
+                while (api.asyncify_get_state() === 1) {
+                    api.asyncify_stop_unwind(); value = await pending;
+                    api.asyncify_start_rewind(stack); status = operation();
+                }
+                if (api.asyncify_get_state() !== 0) throw new Error("ZIP async read did not finish");
+                return status;
+            } finally { active = false; }
+        },
+    };
 }

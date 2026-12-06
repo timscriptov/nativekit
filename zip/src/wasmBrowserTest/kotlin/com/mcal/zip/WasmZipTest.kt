@@ -17,7 +17,6 @@ private fun directory(): Promise<ZipTestDirectory> = js("navigator.storage.getDi
 private fun create(): JsAny = js("({create: true})")
 private fun fileName(): String = js("'nativekit-zip-' + crypto.randomUUID()")
 private fun asset(name: String): String = js("new URL('/nativekit-zip-test/' + name, globalThis.location.href).href")
-private fun blob(bytes: Int8Array): Blob = js("new Blob([bytes])")
 private external interface DelayedZip : JsAny {
     fun created(): Promise<JsAny?>
     fun release()
@@ -26,7 +25,7 @@ private external interface DelayedZip : JsAny {
 private fun delayed(url: String): Promise<DelayedZip> = js("import(/* webpackIgnore: true */ url)")
 
 class WasmZipTest {
-    private suspend fun runtime(): WasmZipRuntime = WasmZipRuntime.load(asset("nativekit-zip.mjs"))
+    private suspend fun runtime(): ZipRuntime = ZipRuntime.open()
     @Test fun typedZipWritesOpfsAndCopiesEntryStreamsWithinTheSameRuntime() = runTest {
         val directory = directory().await(); val name = fileName(); val handle = directory.getFileHandle(name, create()).await()
         try {
@@ -38,7 +37,7 @@ class WasmZipTest {
                     ByteArraySource("123456789".encodeToByteArray()).use { archive.addFile("crc.txt", it, ZipCompression.Stored) }
                     archive.finish()
                 }
-                runtime.openArchive(handle.getFile().await()).use { archive ->
+                runtime.openArchive(BrowserFiles.openRead(handle)).use { archive ->
                     assertEquals(2, archive.entries.size)
                     assertEquals("folder/данные.bin", archive.entries[0].safeName)
                     assertEquals(0xcbf43926u, archive.entries[1].crc32)
@@ -51,7 +50,7 @@ class WasmZipTest {
                         }
                         writer.finish()
                     }
-                    runtime.openArchive(blob(copied.snapshot().toInt8Array())).use { result ->
+                    runtime.openArchive(ByteArraySource(copied.snapshot())).use { result ->
                         result.openEntry(0).use { entry ->
                             assertContentEquals(payload, entry.readByteArray(payload.size))
                             assertTrue(entry.verified)
@@ -86,7 +85,7 @@ class WasmZipTest {
                 runtime.createArchive(next, closeSink = false).use { archive ->
                     ByteArraySource(byteArrayOf(9)).use { archive.addFile("valid", it) }; archive.finish()
                 }
-                runtime.openArchive(blob(next.snapshot().toInt8Array())).use { archive ->
+                runtime.openArchive(ByteArraySource(next.snapshot())).use { archive ->
                     archive.openEntry(0).use { assertContentEquals(byteArrayOf(9), it.readByteArray(1)) }
                 }
                 next.close()

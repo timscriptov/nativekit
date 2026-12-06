@@ -7,7 +7,7 @@ methods are reported explicitly rather than decoded incorrectly. ZIP64 headers
 and forward-only writer data descriptors are supported.
 
 ```kotlin
-NativeZipRuntime.open(libraryPath).use { runtime ->
+ZipRuntime.open().use { runtime ->
     runtime.createArchive(destination).use { archive ->
         archive.addFile("documents/report.txt", source)
         archive.finish()
@@ -48,12 +48,15 @@ Open archives/writers outside an active archive operation.
 
 ## Browser
 
-`WasmZipRuntime.load()` loads application assets from `nativekit/zip/`. Resolve
+The same `ZipRuntime.open()` selects the browser worker automatically. Resolve
 the `zip` publication's `resources` classifier JAR and package its contents as
-static assets. The host can override the module, Wasm and worker URLs explicitly.
-`runtime.openArchive(blob)` reads Blob/File ranges using FileReaderSync inside
-an owned module worker. Creating an archive accepts the same asynchronous
-`io.Sink` interface used by native code.
+static assets under `nativekit/zip/`.
+`runtime.openArchive(source)` accepts the same `RandomAccessSource` on every
+platform. The browser worker suspends Rust parsing while the IO source reads
+requested ranges asynchronously; a bounded read-ahead cache amortizes small
+metadata reads. It does not spool the whole archive or require shared-memory
+HTTP headers. Creating an archive accepts the same asynchronous `io.Sink`.
+Platform factories and implementation classes are internal.
 
 Each operation sends at most 64 KiB of input. The worker's output window is
 bounded to 8 MiB and drained to the sink before the next operation. Browser
@@ -61,7 +64,7 @@ limits can lower the defaults. The worker permits at most 1024 live archive,
 writer and entry handles. Its deadline terminates an unresponsive worker and
 settles pending requests. Disposal closes resources before terminating it;
 cancellation waits for a sent operation's reply before reusing its owner gate.
-The original Blob/File is not modified or materialized as a whole-file buffer.
+The original input is not modified or materialized as a whole-file buffer.
 
 The Rust core and C ABI are in `native/`. The C header specifies callback
 lifetime and layout. Build a standalone native library for ABI checks with
