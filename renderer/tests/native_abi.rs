@@ -276,6 +276,21 @@ mod x11 {
             for _ in 0..3 {
                 ok(nk_renderer_render(h, 0xff123456, ptr::null(), 0));
             }
+            let background = command([0., 0., 37., 19.], 0xffff0000);
+            let mut glass = command([8., 4., 20., 11.], 0x800000ff);
+            glass.quad.shape[2] = Quad::GLASS;
+            ok(nk_renderer_render(
+                h,
+                0xff000000,
+                [background, glass].as_ptr(),
+                2,
+            ));
+            let output = pixels(h);
+            let center = &output[(8 * 37 + 15) * 4..(8 * 37 + 15) * 4 + 4];
+            assert!(
+                center[0] > 20 && center[2] > 80 && center[3] == 255,
+                "Backend {backend} glass: {center:?}"
+            );
             XResizeWindow(display.0, first.1, 57, 31);
             XSync(display.0, 0);
             ok(nk_renderer_resize(h, 57, 31, 1.5));
