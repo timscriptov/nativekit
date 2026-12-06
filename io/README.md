@@ -17,7 +17,9 @@ NativeFiles.openRead(path).use { file ->
 ```
 
 The suspending `use` waits for closing even during cancellation and preserves an
-operation failure when closing also fails. Native stdio handles serialize seek,
+operation failure when closing also fails. `IoResource` implements the shared
+`runtime-core` asynchronous close protocol, so dependency scopes await file
+disposal through `closeAndJoin()` as they do for ViewModels. Native stdio handles serialize seek,
 read/write and close on I/O workers. POSIX descriptors are close-on-exec from
 creation; Windows opens UTF-16 paths with inheritance disabled. Flush sends stdio
 buffers to the OS; it does not promise a physical disk sync. File paths are host

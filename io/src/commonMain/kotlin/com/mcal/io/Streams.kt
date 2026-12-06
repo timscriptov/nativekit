@@ -4,6 +4,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import com.mcal.runtime.AsyncCloseable
 
 public open class IoException(message: String, cause: Throwable? = null) : Exception(message, cause)
 public class EndOfSourceException(message: String = "Unexpected end of source") : IoException(message)
@@ -11,7 +12,10 @@ public class IoLimitException(message: String) : IoException(message)
 public enum class FileWriteMode { CreateOrTruncate, OpenExisting }
 
 /** Close may commit buffered data. Callers must await it, including during cancellation. */
-public interface IoResource { public suspend fun close() }
+public interface IoResource : AsyncCloseable {
+    public suspend fun close()
+    override suspend fun closeAndJoin() { close() }
+}
 
 /** A nonempty read returns 1..length, or -1 at EOF. Zero is reserved for an empty request. */
 public interface Source : IoResource {

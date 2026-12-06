@@ -167,7 +167,7 @@ public class Scope internal constructor(
 
     internal fun requireSynchronousClose() {
         check(completion == null) { "Scope $id is closing asynchronously; use closeAndJoin" }
-        check(instances.values.none { it is SuspendCloseable }) { "Scope $id owns asynchronous resources; use closeAndJoin" }
+        check(instances.values.none { it is com.mcal.runtime.AsyncCloseable }) { "Scope $id owns asynchronous resources; use closeAndJoin" }
         children.forEach { it.requireSynchronousClose() }
     }
 
@@ -192,7 +192,7 @@ public class Scope internal constructor(
                 released += value
                 try {
                     when (value) {
-                        is SuspendCloseable -> value.closeAndJoin()
+                        is com.mcal.runtime.AsyncCloseable -> value.closeAndJoin()
                         is AutoCloseable -> value.close()
                     }
                 } catch (error: Throwable) { failed(error) }
