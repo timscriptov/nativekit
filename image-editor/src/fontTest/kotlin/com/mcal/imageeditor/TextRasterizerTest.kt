@@ -1,7 +1,8 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 package com.mcal.imageeditor
 
-import com.mcal.text.NativeTextEngine
+import com.mcal.text.TextEngine
+import kotlinx.coroutines.runBlocking
 import kotlinx.cinterop.*
 import platform.posix.*
 import kotlin.test.*
@@ -26,7 +27,7 @@ class TextRasterizerTest {
         var owners = 0
         val rasterizer = TextRasterizer {
             owners++
-            NativeTextEngine.open(fonts, libraryPath = checkNotNull(getenv("NATIVEKIT_TEXT_LIBRARY")).toKString())
+            runBlocking { TextEngine.open(fonts) }
         }
         val first = rasterizer.rasterize("Привет AV\nمرحبا שלום", 96, 0x8064c832.toInt())
         val snapshot = first.rgba.copyOf()

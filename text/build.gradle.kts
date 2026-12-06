@@ -1,6 +1,8 @@
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 plugins { alias(libs.plugins.kotlin.multiplatform) }
 kotlin {
+    sourceSets.commonMain.dependencies { implementation(libs.coroutines) }
+    sourceSets.matching{it.name=="wasmJsMain"}.configureEach{dependencies{implementation(libs.kotlinx.browser)}}
     if (targets.withType<KotlinNativeTarget>().isNotEmpty()) {
         val native=sourceSets.getByName("nativeMain")
         val posix=sourceSets.create("posixMain") { dependsOn(native) }

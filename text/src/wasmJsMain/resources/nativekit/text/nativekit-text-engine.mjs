@@ -1,5 +1,5 @@
 const encoder = new TextEncoder(), decoder = new TextDecoder("utf-8", {fatal: true});
-const MAX_WORKSPACE = 32 * 1024 * 1024 + 65536;
+const MAX_WORKSPACE = 64 * 1024 * 1024 + 65536;
 const align8 = value => Math.ceil(value / 8) * 8;
 
 export class TextKernelError extends Error {
@@ -135,7 +135,7 @@ export function createTextEngine(module, locale = "en") {
         raster(handle, color, padding) {
             integer(padding, 0xffffffff);
             let pointer = workspace(24); call(() => api.nk_text_raster(context, handle, color >>> 0, padding, pointer, 0, 0));
-            const count = integer(view().getUint32(pointer + 16, true), 32 * 1024 * 1024);
+            const count = integer(view().getUint32(pointer + 16, true), 64 * 1024 * 1024);
             pointer = workspace(24 + count);
             call(() => api.nk_text_raster(context, handle, color >>> 0, padding, pointer, pointer + 24, count));
             const data = view();

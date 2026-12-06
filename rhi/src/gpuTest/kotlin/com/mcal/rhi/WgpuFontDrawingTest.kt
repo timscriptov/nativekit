@@ -1,6 +1,7 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 package com.mcal.rhi
 import com.mcal.text.*
+import kotlinx.coroutines.runBlocking
 import kotlinx.cinterop.*
 import kotlin.test.*
 import platform.posix.*
@@ -8,7 +9,7 @@ private fun fontBytes(path:String):ByteArray {val file=checkNotNull(fopen(path,"
 class WgpuFontDrawingTest {
  @Test fun clippedGlyphsNeverAllocateAtlasPagesAndBudgetFailureAllowsANewFrame(){
   val directory=checkNotNull(getenv("NATIVEKIT_FONT_DIRECTORY")).toKString()
-  val text=NativeTextEngine.open(listOf(fontBytes("$directory/Inter.ttf")),libraryPath=checkNotNull(getenv("NATIVEKIT_TEXT_LIBRARY")).toKString())
+  val text=runBlocking{TextEngine.open(listOf(fontBytes("$directory/Inter.ttf")))}
   var uploads=0;var frames=0
   val kernel=object:WgpuKernel {
    override val capabilities=WgpuCapabilities(WgpuBackend.Vulkan,"test",false,1024)
@@ -31,7 +32,7 @@ class WgpuFontDrawingTest {
  }
  @Test fun measuring_cpu_raster_and_gpu_glyph_atlas_share_the_same_layout(){
   val directory=checkNotNull(getenv("NATIVEKIT_FONT_DIRECTORY")).toKString()
-  val text=NativeTextEngine.open(listOf(fontBytes("$directory/Inter.ttf")),libraryPath=checkNotNull(getenv("NATIVEKIT_TEXT_LIBRARY")).toKString())
+  val text=runBlocking{TextEngine.open(listOf(fontBytes("$directory/Inter.ttf")))}
   val raw=NativeWgpuContext.open(512,128,scale=2f,software=true,libraryPath=checkNotNull(getenv("NATIVEKIT_WGPU_LIBRARY")).toKString())
   val device=WgpuGraphicsDevice(raw,text)
   val value="AV Привет";val color=0x8064c832.toInt();val layout=text.layout(value,TextStyle(size=20f,scale=2f))

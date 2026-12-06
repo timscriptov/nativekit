@@ -1,5 +1,7 @@
 package com.mcal.text
 
+import kotlinx.coroutines.CancellationException
+
 public enum class TextWrap { None, WordOrGlyph, Glyph }
 public enum class CaretAffinity { Before, After }
 public enum class GlyphFormat { Coverage8, Rgba8 }
@@ -37,5 +39,17 @@ public interface TextEngine:AutoCloseable {
     public fun layout(text:String,style:TextStyle=TextStyle()):TextLayout
     public fun glyph(key:GlyphKey):GlyphBitmap
     public fun raster(layout:TextLayout,color:Int=0xff000000.toInt(),padding:Int=0):TextBitmap
+    public companion object {
+        /** Load an owned engine on its calling thread, with explicit font bytes on every host. */
+        public suspend fun open(fonts:List<ByteArray>,locale:String="en"):TextEngine {
+            require(locale.encodeToByteArray(throwOnInvalidSequence=true).size<=64) { "Locale is too long" }
+            require(fonts.all { it.isNotEmpty() && it.size<=32*1024*1024 }) { "Invalid font byte count" }
+            return try { platformTextEngine(fonts,locale) }
+            catch(error:CancellationException){throw error}
+            catch(error:TextEngineException){throw error}
+            catch(error:Throwable){throw TextEngineException(-1,error.message ?: "Cannot open text engine",error)}
+        }
+    }
 }
-public class TextEngineException(public val status:Int,message:String):IllegalStateException(message)
+internal expect suspend fun platformTextEngine(fonts:List<ByteArray>,locale:String):TextEngine
+public class TextEngineException(public val status:Int,message:String,cause:Throwable?=null):IllegalStateException(message,cause)

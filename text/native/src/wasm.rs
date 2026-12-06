@@ -5,7 +5,7 @@ thread_local! { static WORKSPACE: RefCell<Vec<u64>> = const { RefCell::new(Vec::
 /// Eight-byte aligned, instance-owned scratch storage. Never retain across calls.
 #[unsafe(no_mangle)]
 pub extern "C" fn nk_text_wasm_buffer(length: u32) -> *mut u8 {
-    if length > 32 * 1024 * 1024 + 65536 {
+    if length > 64 * 1024 * 1024 + 65536 {
         return std::ptr::null_mut();
     }
     WORKSPACE.with(|storage| {

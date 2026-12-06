@@ -35,7 +35,7 @@ private class Api(val library:TextLibrary) {
  fun check(status:Int){if(status!=0)throw failure(status)}
 }
 /** CPU-only font engine; no GPU context, JVM or platform font scanner is needed. Owner-thread API. */
-public class NativeTextEngine private constructor(private val api:Api,private val handle:ULong):TextEngine {
+internal class NativeTextEngine private constructor(private val api:Api,private val handle:ULong):TextEngine {
  private var closed=false
  private val layouts=mutableSetOf<NativeLayout>()
  private fun alive(){check(!closed){"Text engine is closed"}}
@@ -47,7 +47,7 @@ public class NativeTextEngine private constructor(private val api:Api,private va
   alive()
   val raw=allocArray<FloatVar>(8);raw[0]=style.size;raw[1]=style.lineHeight;raw[2]=style.scale;raw[3]=style.width ?: 0f
   val flags=raw.reinterpret<UIntVar>();flags[4]=style.weight.toUInt();flags[5]=if(style.italic)1u else 0u;flags[6]=style.wrap.ordinal.toUInt();flags[7]=0u
-  val data=text.encodeToByteArray();val family=style.family.encodeToByteArray();val out=alloc<ULongVar>();out.value=0u
+  val data=text.encodeToByteArray(throwOnInvalidSequence=true);val family=style.family.encodeToByteArray(throwOnInvalidSequence=true);val out=alloc<ULongVar>();out.value=0u
   data.usePinned{value->family.usePinned{name->api.check(api.layout(handle,if(data.isEmpty())null else value.addressOf(0),data.size.toULong(),if(family.isEmpty())null else name.addressOf(0),family.size.toULong(),raw,out.ptr))}}
   val id=out.value
   try {
