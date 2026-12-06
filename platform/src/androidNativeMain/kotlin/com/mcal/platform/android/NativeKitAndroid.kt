@@ -4,7 +4,6 @@ package com.mcal.platform.android
 import com.mcal.input.InputDispatcher
 import com.mcal.lifecycle.*
 import com.mcal.platform.*
-import com.mcal.platform.android.interop.*
 import com.mcal.rhi.*
 import com.mcal.text.*
 import com.mcal.ui.geometry.UiInsets
@@ -18,21 +17,21 @@ import platform.android.*
 import platform.posix.CLOCK_MONOTONIC
 import platform.posix.clock_gettime
 import platform.posix.timespec
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** Used by the generated NativeActivity entrypoint, never by commonMain application code. */
 public object NativeKitAndroid {
     public fun start(activity: COpaquePointer, application: NativeKitApplication) {
         try { AndroidWindowHost(activity, application).start() }
         catch (error: Throwable) {
-            nk_android_log(error.stackTraceToString())
+            androidLog(error.stackTraceToString())
             ANativeActivity_finish(activity.reinterpret())
         }
     }
 }
 
 private class AndroidWindowHost(activity: COpaquePointer, private val application: NativeKitApplication) {
-    private val reference = StableRef.create(this)
-    private val host: CPointer<NKAndroidHost>
+    private val host: AndroidActivity
     private val input = InputDispatcher()
     private val translator = AndroidInputTranslator(input)
     private val lifecycle = Lifecycle()
@@ -51,25 +50,18 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
     private var size = Triple(0, 0, 0f)
 
     init {
-        host = nk_android_install(activity, reference.asCPointer(), staticCFunction(::hostEvent),
-            staticCFunction(::hostInput), staticCFunction(::hostFrame)) ?: run {
-            reference.dispose()
-            error("NativeKit requires Android API 26+ and an unused NativeActivity on the main looper")
-        }
+        host = AndroidActivity(activity, { kind, value, code -> event(kind, value, code) },
+            ::nativeInput, { nanos -> frame(nanos) })
     }
     fun start() {
         try {
-            val ownerScope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.main() +
-                CoroutineExceptionHandler { _, error -> nk_android_log(error.stackTraceToString()) })
+            val dispatcher = AndroidUiDispatcher.main()
+            val ownerScope = CoroutineScope(SupervisorJob() + dispatcher +
+                CoroutineExceptionHandler { _, error -> androidLog(error.stackTraceToString()) })
             scope = ownerScope
             val fonts = listOf("Inter.ttf", "JetBrainsMono-Regular.ttf", "NotoSerif.ttf",
                 "NotoSansArabic.ttf", "NotoSansHebrew.ttf").map { name ->
-                val path = "fonts/$name"
-                val length = nk_android_asset_size(host, path)
-                check(length > 0) { "NativeKit font asset is missing: $path" }
-                ByteArray(length).also { bytes -> bytes.usePinned {
-                    check(nk_android_asset_read(host, path, it.addressOf(0), length) != 0) { "Cannot read $path" }
-                } }
+                host.readAsset("fonts/$name")
             }
             val fontEngine = NativeTextEngine.open(fonts, libraryPath = "libnativekit_runtime.so")
             text = fontEngine
@@ -80,7 +72,7 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
             })
             scene = ui
             val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle) {
-                ownerScope.launch { if (!destroyed) nk_android_finish(host) }
+                dispatcher.dispatch(EmptyCoroutineContext, Runnable { if (!destroyed) host.finish() })
             }
             window = appWindow
             controller = UiInputController(ui, input, onBack = {
@@ -90,11 +82,11 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
             created = true
             application.create(appWindow)
         } catch (error: Throwable) {
-            nk_android_log(error.stackTraceToString())
-            nk_android_finish(host)
+            androidLog(error.stackTraceToString())
+            host.finish()
         }
     }
-    private fun schedule() { if (resumed && !destroyed && surface != null) nk_android_schedule(host) }
+    private fun schedule() { if (resumed && !destroyed && surface != null) host.schedule() }
     private fun detach() {
         translator.focus(false)
         surface = null; size = Triple(0, 0, 0f); forceDraw = true
@@ -105,7 +97,7 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
         val width = ANativeWindow_getWidth(value.reinterpret())
         val height = ANativeWindow_getHeight(value.reinterpret())
         if (width <= 0 || height <= 0) { surface = value; schedule(); return }
-        val density = nk_android_density(host)
+        val density = host.density()
         translator.scale = density
         val fonts = checkNotNull(text)
         val gpu = NativeWgpuContext.open(width, height, density,
@@ -116,7 +108,6 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
         schedule()
     }
     fun event(kind: Int, value: COpaquePointer?, code: Int) {
-        if (kind == 0) { reference.dispose(); return }
         if (destroyed) return
         try {
             when (kind) {
@@ -137,7 +128,7 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
                     window?.onMemoryPressure?.invoke(); forceDraw = true; schedule() }
             }
         } catch (error: Throwable) {
-            nk_android_log(error.stackTraceToString()); nk_android_finish(host)
+            androidLog(error.stackTraceToString()); host.finish()
         }
     }
     fun nativeInput(raw: COpaquePointer): Int {
@@ -165,7 +156,7 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
             }
             forceDraw = true; schedule()
             if (handled) 1 else 0
-        } catch (error: Throwable) { nk_android_log(error.stackTraceToString()); 0 }
+        } catch (error: Throwable) { androidLog(error.stackTraceToString()); 0 }
     }
     fun frame(nanos: Long, redraw: Boolean = false) {
         if (destroyed || !resumed && !redraw) return
@@ -177,7 +168,7 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
                 if (device == null) attach(native)
                 val graphics = device ?: return
                 val ui = scene ?: return
-                val density = nk_android_density(host)
+                val density = host.density()
                 translator.scale = density
                 if (size != Triple(width, height, density)) {
                     graphics.resize(width, height, density); size = Triple(width, height, density); forceDraw = true
@@ -188,7 +179,7 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
                 val animated = ui.needsAnimationFrame || controller?.needsFrame == true || ui.isPointerActive
                 val changed = controller?.update(dt) == true
                 val insets = memScoped {
-                    val out = allocArray<IntVar>(4); nk_android_insets(host, width, height, out)
+                    val out = host.insets(width, height)
                     UiInsets(out[0].coerceIn(0, width) / density, out[1].coerceIn(0, height) / density,
                         out[2].coerceIn(0, width) / density, out[3].coerceIn(0, height) / density)
                 }
@@ -200,12 +191,12 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
                     forceDraw = graphics.lastFrame != WgpuFrame.Presented
                 }
             }
-        } catch (error: Throwable) { nk_android_log(error.stackTraceToString()); nk_android_finish(host) }
+        } catch (error: Throwable) { androidLog(error.stackTraceToString()); host.finish() }
         schedule()
     }
     private fun close() {
         destroyed = true; resumed = false
-        fun release(block: () -> Unit) { try { block() } catch (error: Throwable) { nk_android_log(error.stackTraceToString()) } }
+        fun release(block: () -> Unit) { try { block() } catch (error: Throwable) { androidLog(error.stackTraceToString()) } }
         release { lifecycle.moveTo(LifecycleState.Destroyed) }
         release { scope?.cancel() }
         release { scene?.focus(null) }
@@ -229,9 +220,3 @@ private fun monotonicNanos(): Long = memScoped {
     check(clock_gettime(CLOCK_MONOTONIC, now.ptr) == 0)
     now.tv_sec * 1_000_000_000L + now.tv_nsec
 }
-private fun hostEvent(owner: COpaquePointer?, kind: Int, value: COpaquePointer?, code: Int) {
-    owner?.asStableRef<AndroidWindowHost>()?.get()?.event(kind, value, code)
-}
-private fun hostInput(owner: COpaquePointer?, event: COpaquePointer?): Int =
-    if (owner == null || event == null) 0 else owner.asStableRef<AndroidWindowHost>().get().nativeInput(event)
-private fun hostFrame(owner: COpaquePointer?, nanos: Long) { owner?.asStableRef<AndroidWindowHost>()?.get()?.frame(nanos) }

@@ -49,7 +49,7 @@ public abstract class GenerateAndroidLauncher : DefaultTask() {
                     try {
                         com.mcal.platform.android.NativeKitAndroid.start(activity, $factory())
                     } catch (error: Throwable) {
-                        platform.android.__android_log_write(platform.android.ANDROID_LOG_ERROR, "NativeKit", error.stackTraceToString())
+                        platform.android.__android_log_write(platform.android.ANDROID_LOG_ERROR.toInt(), "NativeKit", error.stackTraceToString())
                         platform.android.ANativeActivity_finish(activity.reinterpret())
                     }
                 }
@@ -148,6 +148,7 @@ public class NativeKitApplicationPlugin : Plugin<Project> {
         }
         val android = extensions.getByType(ApplicationExtension::class.java)
         android.compileSdk = 36
+        android.ndkVersion = "28.2.13676358"
         android.namespace = "com.example.nativekit"
         android.buildFeatures.buildConfig = false
         android.sourceSets.getByName("main").manifest.srcFile(launcher.flatMap { it.directory.file("AndroidManifest.xml") })

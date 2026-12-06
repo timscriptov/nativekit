@@ -1,7 +1,6 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
 package com.mcal.platform.android
 
-import com.mcal.platform.android.interop.nk_android_log
 import kotlinx.cinterop.*
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Runnable
@@ -58,7 +57,7 @@ internal class AndroidUiDispatcher private constructor() : CoroutineDispatcher()
             }
         }
         queue.exchange(emptyList()).forEach {
-            try { it.run() } catch (error: Throwable) { nk_android_log(error.stackTraceToString()) }
+            try { it.run() } catch (error: Throwable) { androidLog(error.stackTraceToString()) }
         }
     }
     companion object {
