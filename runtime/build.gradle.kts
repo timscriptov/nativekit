@@ -93,10 +93,12 @@ if ("mingwX64" in targets) {
     }
 }
 
-targets.filter { it == "linuxX64" || it == "linuxArm64" }.forEach { target ->
+targets.filter { it == "linuxX64" || it == "linuxArm64" || it == "mingwX64" }.forEach { target ->
     tasks.register<FetchRuntimeArchive>("fetch${target.replaceFirstChar(Char::uppercaseChar)}SdlInterop") {
         val name = manifest.getProperty("sdlInterop.$target.archive")
-        downloadUrl.set("https://github.com/timscriptov/nativekit/releases/download/${manifest.getProperty("sdlInterop.release")}/$name")
+        val componentRelease = manifest.getProperty("sdlInterop.$target.release", manifest.getProperty("sdlInterop.release"))
+        require(componentRelease.matches(Regex("[A-Za-z0-9._-]+")))
+        downloadUrl.set("https://github.com/timscriptov/nativekit/releases/download/$componentRelease/$name")
         expectedSha256.set(manifest.getProperty("sdlInterop.$target.sha256"))
         archive.set(layout.buildDirectory.file("downloads/$name"))
     }

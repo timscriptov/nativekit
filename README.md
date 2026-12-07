@@ -243,8 +243,25 @@ retain the actual drawable size; readback has a separate 64 MiB limit.
 Local checks exercise an X11 window, native rendering, Unicode text, resize/state
 retention, explicit OpenGL and awaited cancellation finalizers. Both architectures
 compile; ARM64 execution, Wayland session execution and GPU-loss execution remain unverified.
-Desktop launchers for Windows and Apple platforms and Linux capture/system
-services remain unfinished.
+Apple launchers and Linux capture/system services remain unfinished.
+
+## Windows application
+
+The desktop plugin also generates a Windows x64 entrypoint from the same
+`commonMain` application factory. `installNativeKitMingwX64Debug` stages a GUI
+executable with the pinned engine and official SDL2 DLLs beside it, plus fonts
+and licenses under `resources/`. The SDK owns the event loop, Win32 surface,
+Unicode resource paths, DPI scaling, text/IME input, clipboard and controller
+input. Auto selects DirectX 12, with Vulkan and OpenGL recovery options.
+
+Windows host sources compile on the Linux cross compiler. Win64 SDL structure
+layouts match the official headers; Linux host regression and Windows launcher
+and packaging tests pass. A separate application with only `commonMain` source
+consumed the staging Maven artifacts and produced a Win64 GUI executable with
+both pinned DLLs, five fonts and their notices. The executable imports only
+Kernel32 and the system C runtime. Execution on Windows remains unverified.
+These Windows desktop plugin changes are newer than the verified
+`0.1.0-alpha.19` release above.
 
 ## Browser application
 

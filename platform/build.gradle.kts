@@ -16,20 +16,25 @@ plugins { alias(libs.plugins.kotlin.multiplatform) }
 val usePrebuiltSdlInterop = providers.gradleProperty("usePrebuiltSdlInterop").orNull == "true"
 val sdkKotlinCompilerVersion = libs.versions.kotlin.get()
 val sdlPins = Properties().apply { rootProject.file("runtime/native-artifacts.properties").inputStream().use(::load) }
-val verifyLinuxPublications = tasks.register("verifyLinuxPublications") {
+val verifyDesktopPublications = tasks.register("verifyDesktopPublications") {
     group = "verification"
-    description = "Checks that Linux host publications carry their transitive SDL ABI without classifier collisions"
+    description = "Checks that desktop host publications carry their transitive SDL ABI without classifier collisions"
 }
+tasks.register("verifyLinuxPublications") { dependsOn(verifyDesktopPublications) }
 kotlin {
     targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().matching {
         it.name == "linuxX64" || it.name == "linuxArm64" || it.name == "mingwX64"
     }.configureEach {
         val targetName = name
+        val definitionName = if (targetName == "mingwX64") "sdl2-windows" else "sdl2"
+        fun pin(key: String) = requireNotNull(sdlPins.getProperty("sdlInterop.$targetName.$key", sdlPins.getProperty("sdlInterop.$key"))) {
+            "Missing SDL CInterop pin for $targetName: $key"
+        }
         val binding = compilations.getByName("main").cinterops.create("sdl2") {
-            definitionFile.set(project.file("src/nativeInterop/cinterop/${if (targetName == "mingwX64") "sdl2-windows" else "sdl2"}.def"))
+            definitionFile.set(project.file("src/nativeInterop/cinterop/$definitionName.def"))
             includeDirs(project.file("src/nativeInterop/include"))
         }
-        if (usePrebuiltSdlInterop && targetName != "mingwX64") {
+        if (usePrebuiltSdlInterop) {
             evaluationDependsOn(":runtime")
             val fetch = rootProject.project(":runtime").tasks.named("fetch${targetName.replaceFirstChar(Char::uppercaseChar)}SdlInterop")
             val archive = providers.provider { fetch.get().outputs.files.singleFile }
@@ -40,27 +45,40 @@ kotlin {
                 dependsOn(fetch)
                 inputs.file(archive).withPropertyName("pinnedSdlInterop").withPathSensitivity(PathSensitivity.NONE)
                 inputs.property("sdlInteropCompiler", sdkKotlinCompilerVersion)
-                for (key in listOf("source", "compiler", "abi", "header.sha256", "definition.sha256", "$targetName.sha256"))
-                    inputs.property("sdlInterop.$key", sdlPins.getProperty("sdlInterop.$key"))
+                for (key in listOf("source", "compiler", "abi", "header.sha256", "definition.sha256", "sha256"))
+                    inputs.property("sdlInterop.$key", pin(key))
+                if (targetName == "mingwX64") inputs.property("sdlInterop.windowsHeader.sha256", pin("windowsHeader.sha256"))
                 actions.clear()
                 doLast {
                     fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
                     val header = project.file("src/nativeInterop/include/nativekit_sdl2.h").readBytes()
-                    val definition = project.file("src/nativeInterop/cinterop/sdl2.def").readBytes()
-                    check(sha(header) == sdlPins.getProperty("sdlInterop.header.sha256") &&
-                        sha(definition) == sdlPins.getProperty("sdlInterop.definition.sha256")) { "SDL ABI source changed; regenerate and pin its CInterop artifacts" }
-                    check(sdkKotlinCompilerVersion == sdlPins.getProperty("sdlInterop.compiler")) { "SDL CInterop compiler pin must match the SDK compiler" }
+                    val definition = project.file("src/nativeInterop/cinterop/$definitionName.def").readBytes()
+                    val windowsHeader = if (targetName == "mingwX64") project.file("src/nativeInterop/include/nativekit_sdl2_windows.h").readBytes() else null
+                    check(sha(header) == pin("header.sha256") && sha(definition) == pin("definition.sha256") &&
+                        (windowsHeader == null || sha(windowsHeader) == pin("windowsHeader.sha256"))) { "SDL ABI source changed; regenerate and pin its CInterop artifacts" }
+                    check(sdkKotlinCompilerVersion == pin("compiler")) { "SDL CInterop compiler pin must match the SDK compiler" }
                     val file = archive.get()
-                    check(sha(file.readBytes()) == sdlPins.getProperty("sdlInterop.$targetName.sha256")) { "SDL CInterop archive checksum mismatch" }
+                    check(file.length() <= 16 * 1024 * 1024 && sha(file.readBytes()) == pin("sha256")) { "SDL CInterop archive checksum mismatch" }
                     val bytes = ZipFile(file).use { zip ->
                         val properties = Properties().apply { zip.getInputStream(checkNotNull(zip.getEntry("interop.properties"))).use(::load) }
-                        check(properties.getProperty("source") == sdlPins.getProperty("sdlInterop.source"))
-                        check(properties.getProperty("compiler") == sdkKotlinCompilerVersion && properties.getProperty("abi") == sdlPins.getProperty("sdlInterop.abi"))
+                        check(properties.getProperty("source") == pin("source"))
+                        check(properties.getProperty("compiler") == sdkKotlinCompilerVersion && properties.getProperty("abi") == pin("abi"))
                         check(properties.getProperty("target") == targetName && properties.getProperty("package") == "com.mcal.platform.sdl")
-                        val nativeTarget = if (targetName == "linuxArm64") "linux_arm64" else "linux_x64"
+                        val nativeTarget = when (targetName) {
+                            "mingwX64" -> "mingw_x64"
+                            "linuxArm64" -> "linux_arm64"
+                            else -> "linux_x64"
+                        }
                         check(properties.getProperty("native_target") == nativeTarget)
                         val actualHeader = zip.getInputStream(checkNotNull(zip.getEntry("include/nativekit_sdl2.h"))).use { it.readNBytes(1024 * 1024) }
                         check(actualHeader.contentEquals(header)) { "SDL CInterop header differs from the SDK source" }
+                        if (windowsHeader != null) {
+                            val actualWindowsHeader = zip.getInputStream(checkNotNull(zip.getEntry("include/nativekit_sdl2_windows.h"))).use { it.readNBytes(1024 * 1024) }
+                            val actualDefinition = zip.getInputStream(checkNotNull(zip.getEntry("interop/$definitionName.def"))).use { it.readNBytes(64 * 1024) }
+                            check(actualWindowsHeader.contentEquals(windowsHeader) && actualDefinition.contentEquals(definition)) { "Windows SDL CInterop source differs from the SDK" }
+                            check(properties.getProperty("windows.header.sha256") == pin("windowsHeader.sha256") &&
+                                properties.getProperty("definition.sha256") == pin("definition.sha256"))
+                        }
                         val data = zip.getInputStream(checkNotNull(zip.getEntry("interop/platform-cinterop-sdl2.klib"))).use { it.readNBytes(8 * 1024 * 1024 + 1) }
                         check(data.size <= 8 * 1024 * 1024 && sha(data) == properties.getProperty("library.sha256"))
                         val manifest = ZipInputStream(ByteArrayInputStream(data)).use { stream ->
@@ -73,7 +91,7 @@ kotlin {
                             }
                             checkNotNull(found) { "SDL CInterop KLIB manifest is missing" }
                         }
-                        check(manifest.getProperty("compiler_version") == sdkKotlinCompilerVersion && manifest.getProperty("abi_version") == sdlPins.getProperty("sdlInterop.abi"))
+                        check(manifest.getProperty("compiler_version") == sdkKotlinCompilerVersion && manifest.getProperty("abi_version") == pin("abi"))
                         check(manifest.getProperty("native_targets") == nativeTarget && manifest.getProperty("interop") == "true")
                         check(manifest.getProperty("package") == "com.mcal.platform.sdl" && manifest.getProperty("unique_name") == "com.github.timscriptov.nativekit:platform-cinterop-sdl2")
                         data
@@ -153,12 +171,12 @@ kotlin {
                     @Suppress("UNCHECKED_CAST")
                     val files = api["files"] as List<Map<String, Any?>>
                     val selected = files.filterNot { (it["url"] as String).endsWith("-cinterop-sdl2.klib") }
-                    check(files.size == 2 && selected.size == 1) { "Unexpected Linux CInterop publication model" }
+                    check(files.size == 2 && selected.size == 1) { "Unexpected desktop CInterop publication model" }
                     api["files"] = selected
                     file.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(model)) + "\n")
                 }
             }
-            verifyLinuxPublications.configure {
+            verifyDesktopPublications.configure {
                 dependsOn(metadata, packaged, "generatePomFileForSdlInterop${capital}Publication")
                 inputs.file(metadata.flatMap { it.outputFile })
                 inputs.file(packaged.flatMap { it.archiveFile })
@@ -167,7 +185,7 @@ kotlin {
                     val variants = model["variants"] as List<*>
                     val api = variants.map { it as Map<*, *> }.single { it["name"] == "${targetName}ApiElements-published" }
                     val files = api["files"] as List<*>
-                    check(files.size == 1) { "Linux host variant must publish one KLIB, with a separate transitive ABI" }
+                    check(files.size == 1) { "Desktop host variant must publish one KLIB, with a separate transitive ABI" }
                     val dependency = (api["dependencies"] as List<*>).map { it as Map<*, *> }.single { it["module"] == abiModule }
                     val selector = (dependency["thirdPartyCompatibility"] as Map<*, *>)["artifactSelector"] as Map<*, *>
                     check(selector["extension"] == "klib") { "SDL ABI dependency must select its KLIB" }
@@ -180,7 +198,7 @@ kotlin {
                             else -> "linux_x64"
                         })
                     }
-                    logger.lifecycle("Verified Linux publication and transitive SDL ABI for $targetName")
+                    logger.lifecycle("Verified desktop publication and transitive SDL ABI for $targetName")
                 }
             }
         }
