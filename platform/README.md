@@ -79,6 +79,11 @@ replacing the derived output. Changing the header, definition or compiler requir
 regenerating the component and updating its pins. Application projects need no
 such flag or binding-generation task.
 
+Linux publications carry the SDL ABI as an automatic native KLIB dependency.
+Its separate Maven identity avoids classifier collisions in repository metadata;
+application builds need no additional dependency or metadata rule. SDK publishers
+run `:platform:verifyLinuxPublications` before publishing.
+
 The `0.1.0-alpha.11` host built a signed APK for ARM64 and x86_64 in an isolated
 public Maven application with only common source. Its signature, native
 entrypoints, runtime/font/license packaging and 16 KiB alignment passed

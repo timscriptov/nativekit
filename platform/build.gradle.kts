@@ -8,11 +8,18 @@ import java.util.Properties
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import org.jetbrains.kotlin.gradle.tasks.CInteropProcess
+import org.gradle.api.publish.tasks.GenerateModuleMetadata
+import groovy.json.JsonSlurper
+import groovy.json.JsonOutput
 
 plugins { alias(libs.plugins.kotlin.multiplatform) }
 val usePrebuiltSdlInterop = providers.gradleProperty("usePrebuiltSdlInterop").orNull == "true"
 val sdkKotlinCompilerVersion = libs.versions.kotlin.get()
 val sdlPins = Properties().apply { rootProject.file("runtime/native-artifacts.properties").inputStream().use(::load) }
+val verifyLinuxPublications = tasks.register("verifyLinuxPublications") {
+    group = "verification"
+    description = "Checks that Linux host publications carry their transitive SDL ABI without classifier collisions"
+}
 kotlin {
     targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().matching {
         it.name == "linuxX64" || it.name == "linuxArm64"
@@ -98,6 +105,78 @@ kotlin {
                         Files.move(temporary.toPath(), output.toPath(), StandardCopyOption.ATOMIC_MOVE)
                     } finally { temporary.deleteRecursively() }
                     logger.lifecycle("Using verified SDL CInterop for $targetName, Kotlin/Native $sdkKotlinCompilerVersion")
+                }
+            }
+        }
+        // JitPack rewrites files of a native variant to the same module filename,
+        // losing CInterop classifiers. Give the ABI its own Maven identity, so a
+        // normal transitive dependency carries it without consumer metadata rules.
+        val capital = targetName.replaceFirstChar(Char::uppercaseChar)
+        val abiModule = "platform-sdl2-${targetName.lowercase()}"
+        val abiDependencies = configurations.create("${targetName}SdlInteropApi") {
+            isCanBeConsumed = false
+            isCanBeResolved = false
+            dependencies.add(project.dependencies.create("${project.group}:$abiModule:${project.version}@klib"))
+        }
+        val interop = tasks.named<CInteropProcess>(binding.interopProcessingTaskName)
+        val packaged = tasks.register<Zip>("package${capital}SdlInterop") {
+            dependsOn(interop)
+            from(providers.provider { interop.get().outputFileProvider.get() })
+            archiveFileName.set("$abiModule-${project.version}.klib")
+            destinationDirectory.set(layout.buildDirectory.dir("libs/sdl-interop"))
+            isPreserveFileTimestamps = false
+            isReproducibleFileOrder = true
+        }
+        project.extensions.configure<PublishingExtension> {
+            publications.create<MavenPublication>("sdlInterop$capital") {
+                artifactId = abiModule
+                artifact(packaged) { extension = "klib" }
+                pom.packaging = "klib"
+            }
+        }
+        project.afterEvaluate {
+            configurations.named("${targetName}ApiElements") {
+                extendsFrom(abiDependencies)
+            }
+            val metadata = tasks.named<GenerateModuleMetadata>("generateMetadataFileFor${capital}Publication")
+            metadata.configure {
+                inputs.property("nativeKitTransitiveSdlAbi", abiModule)
+                doLast {
+                    // Keep KGP's source component/artifacts intact. Its Maven classifier
+                    // remains available, but GMM selects the separately named ABI module.
+                    val file = outputFile.get().asFile
+                    @Suppress("UNCHECKED_CAST")
+                    val model = JsonSlurper().parse(file) as MutableMap<String, Any?>
+                    @Suppress("UNCHECKED_CAST")
+                    val variants = model["variants"] as List<MutableMap<String, Any?>>
+                    val api = variants.single { it["name"] == "${targetName}ApiElements-published" }
+                    @Suppress("UNCHECKED_CAST")
+                    val files = api["files"] as List<Map<String, Any?>>
+                    val selected = files.filterNot { (it["url"] as String).endsWith("-cinterop-sdl2.klib") }
+                    check(files.size == 2 && selected.size == 1) { "Unexpected Linux CInterop publication model" }
+                    api["files"] = selected
+                    file.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(model)) + "\n")
+                }
+            }
+            verifyLinuxPublications.configure {
+                dependsOn(metadata, packaged, "generatePomFileForSdlInterop${capital}Publication")
+                inputs.file(metadata.flatMap { it.outputFile })
+                inputs.file(packaged.flatMap { it.archiveFile })
+                doLast {
+                    val model = JsonSlurper().parse(metadata.get().outputFile.get().asFile) as Map<*, *>
+                    val variants = model["variants"] as List<*>
+                    val api = variants.map { it as Map<*, *> }.single { it["name"] == "${targetName}ApiElements-published" }
+                    val files = api["files"] as List<*>
+                    check(files.size == 1) { "Linux host variant must publish one KLIB, with a separate transitive ABI" }
+                    val dependency = (api["dependencies"] as List<*>).map { it as Map<*, *> }.single { it["module"] == abiModule }
+                    val selector = (dependency["thirdPartyCompatibility"] as Map<*, *>)["artifactSelector"] as Map<*, *>
+                    check(selector["extension"] == "klib") { "SDL ABI dependency must select its KLIB" }
+                    ZipFile(packaged.get().archiveFile.get().asFile).use { zip ->
+                        val manifest = Properties().apply { zip.getInputStream(checkNotNull(zip.getEntry("default/manifest"))).use(::load) }
+                        check(manifest.getProperty("package") == "com.mcal.platform.sdl" && manifest.getProperty("interop") == "true")
+                        check(manifest.getProperty("native_targets") == if (targetName == "linuxArm64") "linux_arm64" else "linux_x64")
+                    }
+                    logger.lifecycle("Verified Linux publication and transitive SDL ABI for $targetName")
                 }
             }
         }
