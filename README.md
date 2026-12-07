@@ -329,9 +329,33 @@ grapheme boundaries, bidi carets and selection rectangles. `WgpuGraphicsDevice`
 uses those layouts for both measurements and GPU glyph placement. It owns its
 renderer kernel and borrows the text engine from the surrounding owner.
 
+`TextRuntime.open()` asynchronously loads the native or browser driver through
+the same common API. `runtime.create(fonts, locale)` synchronously creates an
+independent engine on its owner thread. A runtime can supply engines to editor
+workers; close each engine on its creating thread. Closing the runtime prevents
+new creation and leaves existing engines usable. `TextEngine.open(fonts)` is a
+convenience factory for one independently owned engine.
+
+```kotlin
+val runtime = TextRuntime.open()
+try {
+    val rasterizer = TextRasterizer { runtime.create(fonts, "ru") }
+    // Each rasterize operation owns its engine on the calling worker thread.
+    val pixels = rasterizer.rasterize("Hello", 48, 0xff000000.toInt())
+} finally {
+    runtime.close()
+}
+```
+
 Bundled fonts and their OFL licenses are in `text/src/resources/fonts`; the
 `text` publication includes a `resources` classifier JAR. Hosts register the
 fonts before creating layouts and ship the separately built native library.
+Browser applications also unpack `text:<version>:wasm-resources@jar`, containing
+the Rust/Wasm code, loaders and dependency licenses. Merge both resource JARs
+into the web assets directory, excluding `META-INF/**`; their paths are `fonts/`
+and `nativekit/text/`. The text loader uses the latter path by default. Font bytes
+are explicit inputs to the common API. Native applications need the matching
+runtime ZIP and the font resources; they do not need the Wasm resources JAR.
 
 ```sh
 cargo test --locked --manifest-path text/native/Cargo.toml
