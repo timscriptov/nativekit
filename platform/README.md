@@ -1,6 +1,6 @@
 # Application host
 
-The Android and browser hosts are included in `0.1.0-alpha.11`. Desktop/Apple
+The SDK supplies Android, browser and Linux window hosts. Windows/Apple
 launchers and several system services remain under development.
 
 Application code implements `NativeKitApplication` in `commonMain` and receives
@@ -30,8 +30,9 @@ invalidates the connection. Password fields disable personalized learning and
 copy/cut actions. The plugin packages this host and preserves its JNI methods
 when R8 is enabled. Applications provide no Java or Android source for this.
 
-System permission/result callbacks, capture, WebView and the remaining system
-services are still pending. Geometric IME cursor-anchor updates and autofill
+Android and browser camera/microphone access and recording use the window-owned
+[capture provider](../capture/README.md). WebView and other system services are
+still pending. Geometric IME cursor-anchor updates and autofill
 are not supplied by this text host.
 
 `FileSystem.applicationData(applicationId)` uses the Android app-private system
@@ -52,6 +53,22 @@ renderer/text engines, fonts and licenses. A fresh public Maven-only application
 passed WebGPU/WebGL2 presentation, pointer/text input, QR/ZIP, storage and
 failed-download recovery checks. See the [browser setup](../README.md#browser-application).
 A compiled target alone does not establish that every OS integration exists.
+
+The Linux host uses the same common application class. The desktop Gradle plugin
+generates the native entrypoint and installs the pinned Rust runtime, fonts and
+licenses. NativeKit supplies an SDL2 window and event loop, Xlib/Wayland surface
+descriptors, input/IME/clipboard handling and visibility/focus lifecycle. SDL2 is
+a dynamically loaded system runtime (2.26 or newer); applications need no SDL
+headers, native launcher or platform-specific application source.
+
+Coroutines resume on the window/GPU owner. Closing destroys the lifecycle,
+cancels application work and pumps its finalizers before releasing GPU/font
+resources, the window, dispatcher and system libraries. A failed initialization
+releases resources acquired before the failure. Native viewport sizes follow the
+actual drawable rather than browser canvas downsampling. Linux x64 has real
+window/render/input/resize/teardown checks; Linux arm64 has compilation checks.
+Wayland execution, physical input devices and default Linux capture are not yet
+validated. See the [Linux setup](../README.md#linux-application).
 
 The `0.1.0-alpha.11` host built a signed APK for ARM64 and x86_64 in an isolated
 public Maven application with only common source. Its signature, native

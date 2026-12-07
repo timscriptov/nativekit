@@ -28,6 +28,12 @@ gradlePlugin {
         displayName = "NativeKit browser application"
         description = "Kotlin/Wasm launcher, page and runtime resources for commonMain applications"
     }
+    plugins.create("nativeKitDesktop") {
+        id = "com.mcal.nativekit.desktop"
+        implementationClass = "com.mcal.nativekit.gradle.NativeKitDesktopPlugin"
+        displayName = "NativeKit desktop application"
+        description = "Linux native launcher, system window and runtime packaging for commonMain applications"
+    }
 }
 val pluginVersion = tasks.register<WriteProperties>("writeNativeKitVersion") {
     destinationFile.set(layout.buildDirectory.file("generated/plugin-version/nativekit-version.properties"))

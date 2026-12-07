@@ -6,8 +6,8 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | --- | --- |
 | `ui` | Declarative UI, layout, lazy lists, text input, focus, themes and widgets |
 | `ui-renderer` | Shared UI canvas backed by the graphics device |
-| `platform` | Application window API with Android native and browser hosts |
-| `gradle-plugin` | Android and browser launcher generation and runtime packaging |
+| `platform` | Application window API with Android, Linux and browser hosts |
+| `gradle-plugin` | Android, Linux and browser launcher generation and runtime packaging |
 | `rhi` | Graphics device, glyph atlas and a typed Kotlin/Native boundary to Rust/wgpu |
 | `text` | Font registration, shaping, rasterization, UTF-16 carets and selection |
 | `image-editor` | Immutable photo transforms, adjustments, drawing, layers and shaped text |
@@ -88,7 +88,7 @@ Use the same published version for every NativeKit module. For example, in a
 Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
-val nativeKit = "0.1.0-alpha.15"
+val nativeKit = "0.1.0-alpha.16"
 kotlin.sourceSets.getByName("commonMain").dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
@@ -103,7 +103,7 @@ kotlin.sourceSets.getByName("commonMain").dependencies {
 
 The published variant metadata selects the target KLIB. Applications using native
 rendering also package the matching `runtime-<target>@zip`, fonts and licenses as
-described below. The Android and browser application plugins handle that
+described below. The Android, Linux and browser application plugins handle that
 packaging for their hosts. Other hosts still need explicit packaging tasks;
 adding a Kotlin module dependency
 alone does not embed a shared library or an Apple static archive.
@@ -117,7 +117,7 @@ tests in Chrome. This verifies those components, not the unfinished system hosts
 ## Android application
 
 The standalone [hello sample](samples/hello) uses the published
-`0.1.0-alpha.15` SDK. Its only application source is in `commonMain`.
+`0.1.0-alpha.16` SDK. Its only application source is in `commonMain`.
 NativeKit supplies the NativeActivity entrypoint, manifest, native window,
 rendering, fonts, normalized input, system text editing, clipboard and lifecycle.
 No application-owned Android adapter is required for these features.
@@ -151,7 +151,7 @@ dependencyResolutionManagement {
 Apply the plugin in `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.15" }
+plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.16" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     applicationId.set("com.example.hello")
@@ -200,6 +200,45 @@ packaging passed 49 tests. Both Android targets and the browser host compiled
 with the common recording-container query. Camera/microphone/codec execution
 and A/V synchronization on a physical Android device remain unverified.
 
+## Linux application
+
+`com.mcal.nativekit.desktop` supplies Linux x64 and arm64 launchers. The application
+implements the same `NativeKitApplication` in `commonMain` as Android and browser
+applications; it does not supply SDL callbacks, a canvas, input translation or a
+font adapter. The SDK owns the event loop, window, wgpu surface, text/IME input,
+clipboard, mouse/touch/precise scroll and controller input, visibility lifecycle
+and application coroutine cleanup. Auto selects the recommended native backend;
+GPU-loss recovery can fall back from Vulkan to OpenGL while retaining the scene.
+
+Use the same plugin repository mapping as the browser setup below, matching
+`com.mcal.nativekit.desktop` to the `gradle-plugin` implementation module. Then:
+
+```kotlin
+plugins { id("com.mcal.nativekit.desktop") version "0.1.0-alpha.16" }
+nativekit {
+    applicationFactory.set("com.example.HelloApplication")
+    label.set("Hello")
+    windowWidth.set(1080)
+    windowHeight.set(720)
+}
+```
+
+`installNativeKitLinuxX64Debug` produces `build/install/linuxX64/debug/` with the
+executable, pinned Rust runtime, fonts and licenses. `runDebugExecutableLinuxX64`
+runs that installation. Replace `LinuxX64` with `LinuxArm64` for ARM64 and `Debug`
+with `Release` for optimized builds. The installed executable locates resources
+beside itself, independently of its working directory.
+
+Linux requires a system SDL2 runtime version 2.26 or newer, plus the selected
+GPU/display drivers. SDL2 development headers are not needed to build consumers.
+The host handles X11 and Wayland surface descriptors. Native swapchain dimensions
+retain the actual drawable size; readback has a separate 64 MiB limit.
+Local checks exercise an X11 window, native rendering, Unicode text, resize/state
+retention, explicit OpenGL and awaited cancellation finalizers. Both architectures
+compile; ARM64 execution, Wayland session execution and GPU-loss execution remain unverified.
+Desktop launchers for Windows and Apple platforms and Linux capture/system
+services remain unfinished.
+
 ## Browser application
 
 Use the same `NativeKitApplication` class shown above. The browser plugin supplies
@@ -229,7 +268,7 @@ these automatic downloads.
 In `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.browser") version "0.1.0-alpha.15" }
+plugins { id("com.mcal.nativekit.browser") version "0.1.0-alpha.16" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     label.set("Hello")

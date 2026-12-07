@@ -24,6 +24,10 @@ public abstract class NativeKitApplicationExtension {
     /** Declares access; the OS prompt occurs only when application code uses capture. */
     public abstract val camera: Property<Boolean>
     public abstract val microphone: Property<Boolean>
+    public abstract val windowWidth: Property<Int>
+    public abstract val windowHeight: Property<Int>
+    public abstract val desktopBackend: Property<String>
+    public abstract val desktopSoftware: Property<Boolean>
 }
 
 internal val androidHostSources = listOf("NativeKitActivity", "NativeKitEditSession",
@@ -45,6 +49,10 @@ public class NativeKitBasePlugin : Plugin<Project> {
         extension.androidAbis.convention(setOf("arm64-v8a", "x86_64"))
         extension.camera.convention(false)
         extension.microphone.convention(false)
+        extension.windowWidth.convention(1080)
+        extension.windowHeight.convention(720)
+        extension.desktopBackend.convention("Auto")
+        extension.desktopSoftware.convention(false)
         extensions.getByType(KotlinMultiplatformExtension::class.java)
             .sourceSets.getByName("commonMain").dependencies {
                 api("com.github.timscriptov.nativekit:platform:${nativeKitVersion()}")

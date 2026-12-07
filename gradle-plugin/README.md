@@ -39,6 +39,21 @@ Desktop launchers are separate remaining work. The Kotlin Gradle
 plugin currently warns about a missing `androidTarget()` because this plugin
 uses Android Native targets rather than an Android/JVM target.
 
+## Linux desktop launcher
+
+`com.mcal.nativekit.desktop` generates entrypoints for `linuxX64` and `linuxArm64`
+from the same `nativekit.applicationFactory` common application class. It does
+not apply AGP or require an Android SDK. The plugin installs the pinned Rust
+runtime, fonts and notices beside each executable and checks the runtime archive
+SHA-256 before extraction. It shares configuration with the Android/browser
+plugins.
+
+Use `installNativeKitLinuxX64Debug` or `installNativeKitLinuxArm64Release` to
+produce an installation; the corresponding Kotlin `run…Executable…` task runs
+that installation. SDL2 2.26+ is a system runtime prerequisite; no SDL2 development
+headers or application platform sources are needed. Windows and Apple desktop
+launchers remain unfinished. See [Linux setup](../README.md#linux-application).
+
 ## Browser launcher
 
 SDK `0.1.0-alpha.9` adds `com.mcal.nativekit.browser` to this plugin module.

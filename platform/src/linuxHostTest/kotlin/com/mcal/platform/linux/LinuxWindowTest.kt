@@ -1,0 +1,111 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+package com.mcal.platform.linux
+
+import com.mcal.input.*
+import com.mcal.platform.*
+import com.mcal.platform.sdl.*
+import com.mcal.rhi.WgpuBackend
+import com.mcal.rhi.WgpuResourceLimitException
+import com.mcal.ui.layout.UiModifier as Modifier
+import com.mcal.ui.platform.testTag
+import com.mcal.ui.runtime.mutableStateOf
+import kotlinx.cinterop.*
+import kotlinx.coroutines.*
+import platform.posix.*
+import kotlin.test.*
+
+private fun options(backend: WgpuBackend = WgpuBackend.Auto): LinuxWindowOptions {
+    val assets = checkNotNull(getenv("NATIVEKIT_LINUX_TEST_ASSETS")) { "Missing SDK Linux host test resources" }.toKString()
+    return LinuxWindowOptions("NativeKit isolated host test", 480, 360, backend, software = true,
+        resourcesDirectory = assets, runtimePath = "$assets/lib/libnativekit_runtime.so")
+}
+private fun send(host: LinuxWindowHost, fill: nk_sdl_event.() -> Unit) = memScoped {
+    val event = alloc<nk_sdl_event>(); event.fill(); check(host.sdl.push(event.ptr) == 1)
+}
+
+class LinuxWindowTest {
+    @Test fun nativeViewportRetainsDrawableDimensionsInsteadOfCanvasDownsampling() {
+        assertEquals(Triple(7680, 4320, 2f), linuxViewport(3840, 7680, 4320, 8192))
+        assertEquals(Triple(0, 0, 1f), linuxViewport(0, 0, 0, 8192))
+        assertFailsWith<WgpuResourceLimitException> { linuxViewport(8192, 16384, 8192, 8192) }
+    }
+    @Test fun windowRendersRoutesInputResizesAndAwaitsOwnerFinalizers() {
+        lateinit var host: LinuxWindowHost
+        var creates = 0; var closes = 0; var finalizer = false
+        val count = mutableStateOf(0); val text = mutableStateOf("")
+        val events = mutableListOf<InputEvent>()
+        val application = object : NativeKitApplication {
+            override fun create(window: ApplicationWindow) {
+                creates++
+                val owner = pthread_self()
+                window.input.listen { events += it; false }
+                window.setContent {
+                    Column(Modifier.fillMaxSize().padding(16f), gap = 12f) {
+                        Text("NativeKit · Привет")
+                        Text("Count: ${count.value}")
+                        Button({ count.value++ }, Modifier.width(220f).height(48f).testTag("increase")) { Text("Increase") }
+                        TextField(text.value, { text.value = it }, Modifier.width(300f).height(60f).testTag("field"))
+                    }
+                }
+                window.scope.launch {
+                    try { awaitCancellation() }
+                    finally { withContext(NonCancellable) { delay(25); assertEquals(owner, pthread_self()); finalizer = true } }
+                }
+                window.scope.launch {
+                    delay(100)
+                    assertTrue(host.readPixels().toSet().size > 20, "The window must contain rendered text/widgets")
+                    val worker = withContext(Dispatchers.Default) { pthread_self() }
+                    assertNotEquals(owner, worker); assertEquals(owner, pthread_self())
+                    host.sdl.focusWindow(checkNotNull(host.nativeWindow)); delay(100)
+                    val button = checkNotNull(window.scene.bounds("increase"))
+                    for (type in listOf(0x401u, 0x402u)) send(host) {
+                        this.type = type; this.button.windowID = host.sdl.windowId(checkNotNull(host.nativeWindow))
+                        this.button.which = 0u; this.button.button = 1u
+                        this.button.x = (button.x + 20).toInt(); this.button.y = (button.y + 20).toInt()
+                    }
+                    delay(100); assertEquals(1, count.value)
+                    window.scene.focus("field")
+                    send(host) {
+                        type = 0x303u; this.text.windowID = host.sdl.windowId(checkNotNull(host.nativeWindow))
+                        val bytes = "Привет🦀".encodeToByteArray()
+                        bytes.forEachIndexed { index, byte -> this.text.text[index] = byte }
+                        this.text.text[bytes.size] = 0
+                    }
+                    delay(100); assertEquals("Привет🦀", text.value)
+                    host.sdl.resize(checkNotNull(host.nativeWindow), 620, 420)
+                    delay(100)
+                    assertTrue(host.pixelSize.first >= 620); assertTrue(host.pixelSize.second >= 420)
+                    assertEquals(1, count.value); assertEquals("Привет🦀", text.value)
+                    // Closing occurs while a cancellable child still owns a suspending finalizer.
+                    window.close()
+                }
+            }
+            override fun closed() { assertTrue(finalizer); closes++ }
+        }
+        host = LinuxWindowHost(application, options()); host.run()
+        assertEquals(1, creates); assertEquals(1, closes); assertTrue(finalizer)
+        assertTrue(events.filterIsInstance<InputEvent.Text>().any { it.text == "Привет🦀" })
+    }
+
+    @Test fun explicitOpenGlAndStartupFailureReleaseTheirWindowAndDispatcher() {
+        val broken = options().copy(resourcesDirectory = "/missing-nativekit-test-resources")
+        assertFailsWith<IllegalStateException> { NativeKitLinux.run(object : NativeKitApplication {
+            override fun create(window: ApplicationWindow) { fail("Startup must fail before application.create") }
+        }, broken) }
+        var closed = false
+        NativeKitLinux.run(object : NativeKitApplication {
+            override fun create(window: ApplicationWindow) {
+                window.setContent { Text("OpenGL native host") }
+                window.scope.launch { delay(100); window.close() }
+            }
+            override fun closed() { closed = true }
+        }, options(WgpuBackend.OpenGL))
+        assertTrue(closed)
+    }
+
+    @Test fun preeditOffsetsPreserveUtf16Surrogates() {
+        assertEquals(3, utf16Offset("A🦀Б", 2))
+        assertEquals(4, utf16Offset("A🦀Б", 50))
+        assertEquals(0, utf16Offset("A🦀Б", -1))
+    }
+}
