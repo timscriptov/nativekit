@@ -6,7 +6,7 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | --- | --- |
 | `ui` | Declarative UI, layout, lazy lists, text input, focus, themes and widgets |
 | `ui-renderer` | Shared UI canvas backed by the graphics device |
-| `platform` | Application window API and built-in Android native host |
+| `platform` | Application window API, Android native host and browser host in development |
 | `gradle-plugin` | Android launcher generation and native application packaging |
 | `rhi` | Graphics device, glyph atlas and a typed Kotlin/Native boundary to Rust/wgpu |
 | `text` | Font registration, shaping, rasterization, UTF-16 carets and selection |
@@ -48,6 +48,10 @@ launcher and packages the native engines. Software keyboard/IME integration and
 the remaining system services are unfinished. In particular, capture currently
 provides the common lifecycle/use-case layer; its default camera/microphone
 drivers are unfinished.
+The `browser-wgpu` source branch also has a built-in browser window host using
+the same common application screen API. Browser launcher generation and renderer
+resource packaging are still pending; this host is not part of `0.1.0-alpha.8`.
+
 Published target KLIBs and native binaries do not by themselves prove that all
 OS integrations are ready. Those drivers belong in NativeKit rather than in
 application-specific adapter implementations.

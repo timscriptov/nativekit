@@ -64,6 +64,20 @@ public interface UiTextInput {
 
     public fun setClipboard(text: String) {}
 
+    public fun canPaste(): Boolean = clipboard()?.isNotEmpty() == true
+
+    /** Browser clipboard permissions complete asynchronously; apply only to the same editing session. */
+    public fun paste(onText: (String) -> Unit): Boolean {
+        val value = clipboard() ?: return false
+        onText(value)
+        return true
+    }
+
+    /** Cut must retain the selected text when the platform rejects a clipboard write. */
+    public fun copyText(text: String, onComplete: (Boolean) -> Unit) {
+        onComplete(runCatching { setClipboard(text) }.isSuccess)
+    }
+
     /** True when the host owns the popup; false uses the portable menu. */
     public fun showContextMenu(bounds: UiRect): Boolean = false
 

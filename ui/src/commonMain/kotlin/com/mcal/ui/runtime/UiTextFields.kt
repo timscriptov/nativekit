@@ -403,7 +403,7 @@ internal class UiTextFields(
             add(UiTextAction.Copy)
             if (!node.readOnly) add(UiTextAction.Cut)
         }
-        if (!node.readOnly && input?.clipboard()?.isNotEmpty() == true) add(UiTextAction.Paste)
+        if (!node.readOnly && input?.canPaste() == true) add(UiTextAction.Paste)
     }
 
     fun action(action: UiTextAction): Boolean {
@@ -420,14 +420,38 @@ internal class UiTextFields(
             }
             UiTextAction.Copy ->
                 if (!node.visualTransformation.sensitive && !e.selection.collapsed)
-                    input?.setClipboard(e.text.substring(e.selection.min, e.selection.max))
+                    input?.copyText(e.text.substring(e.selection.min, e.selection.max)) {}
             UiTextAction.Cut ->
                 if (!node.visualTransformation.sensitive && !e.selection.collapsed) {
-                    input?.setClipboard(e.text.substring(e.selection.min, e.selection.max))
-                    e.replace("")
-                    commit(node, e)
+                    val epoch = e.epoch
+                    val selected = e.selection
+                    var completed = false
+                    input?.copyText(e.text.substring(selected.min, selected.max)) { success ->
+                        if (!completed) {
+                            completed = true
+                            val current = active()
+                            val currentNode = current?.first?.node as? UiNode.TextField
+                            if (success && current != null && currentNode?.key == node.key && currentNode.enabled && !currentNode.readOnly &&
+                                current.second.epoch == epoch && current.second.selection == selected) {
+                                current.second.replace(""); commit(currentNode, current.second)
+                            }
+                        }
+                    }
                 }
-            UiTextAction.Paste -> input?.clipboard()?.let { type(it) }
+            UiTextAction.Paste -> {
+                val epoch = e.epoch
+                val selected = e.selection
+                var completed = false
+                input?.paste { value ->
+                    if (!completed) {
+                        completed = true
+                        val current = active()
+                        val currentNode = current?.first?.node as? UiNode.TextField
+                        if (current != null && currentNode?.key == node.key && currentNode.enabled && !currentNode.readOnly &&
+                            current.second.epoch == epoch && current.second.selection == selected) type(value)
+                    }
+                }
+            }
         }
         if (action != UiTextAction.SelectAll) closeMenu() else if (menuRequested) showMenu()
         return true

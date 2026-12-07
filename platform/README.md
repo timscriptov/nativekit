@@ -1,7 +1,8 @@
 # Application host
 
-The Android host is published in `0.1.0-alpha.8`. Other platform launchers and
-several system services remain under development.
+The Android host is published in `0.1.0-alpha.8`. The browser host is being developed on
+the `browser-wgpu` branch and is not included in that release. Desktop/Apple
+launchers and several system services remain under development.
 
 Application code implements `NativeKitApplication` in `commonMain` and receives
 an `ApplicationWindow`. The window supplies its UI scene, normalized input,
@@ -29,8 +30,17 @@ directory. The host initializes it before `NativeKitApplication.create`, copying
 the path without retaining Activity or JNI references. Screens use the common
 I/O API and do not install a storage adapter.
 
-Other platform launchers are also pending. Compiling a target does not establish
-that these drivers exist.
+The browser source host owns its DOM canvas, Rust/wgpu context, bundled font
+engine, input bindings and native text editor. It uses the same
+`NativeKitApplication.create(ApplicationWindow)` screen API as Android. It handles
+resizing, visual viewport changes, IME composition, asynchronous clipboard
+operations, visibility, pointer/keyboard/controller input and window teardown.
+Closing waits for application coroutine cleanup before releasing fonts. WebGL
+surface recovery preserves the scene and application state.
+
+Browser launcher generation and versioned renderer resource distribution are
+still pending before a browser SDK release. A compiled target alone does not
+establish that every OS integration exists.
 
 The `0.1.0-alpha.6` host built a signed APK for ARM64 and x86_64 in a fresh
 Maven-only application. Its signature, native entrypoints, runtime/font/license

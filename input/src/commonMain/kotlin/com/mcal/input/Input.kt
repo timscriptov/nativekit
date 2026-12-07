@@ -16,7 +16,7 @@ public enum class GamepadButton { A,B,X,Y,Back,Guide,Start,LeftStick,RightStick,
 public enum class GamepadAxis { LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger }
 public sealed interface InputEvent {
  public val device:DeviceId
- public data class Keyboard(override val device:DeviceId,public val key:Key,public val action:KeyAction,public val modifiers:Modifiers=Modifiers(),public val nativeScanCode:Int=0):InputEvent
+ public data class Keyboard(override val device:DeviceId,public val key:Key,public val action:KeyAction,public val modifiers:Modifiers=Modifiers(),public val nativeScanCode:Int=0,public val textInputOwnsEditing:Boolean=false):InputEvent
  public data class Pointer(override val device:DeviceId,public val id:Long,public val kind:PointerKind,public val action:PointerAction,public val x:Float,public val y:Float,public val button:PointerButton=PointerButton.Primary,public val pressure:Float=0f,public val modifiers:Modifiers=Modifiers()):InputEvent
  public data class Scroll(override val device:DeviceId,public val x:Float,public val y:Float,public val dx:Float,public val dy:Float,public val unit:ScrollUnit=ScrollUnit.Pixel,public val phase:ScrollPhase=ScrollPhase.Update,public val trackpad:Boolean=false,public val modifiers:Modifiers=Modifiers()):InputEvent
  public data class Text(override val device:DeviceId,public val text:String):InputEvent

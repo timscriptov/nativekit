@@ -43,6 +43,7 @@ public class UiInputController(private val scene:UiScene,input:InputDispatcher,p
  }
  private fun keyboard(event:InputEvent.Keyboard):Boolean {
   if(event.action==KeyAction.Up){if(activationKey==(event.device to event.key)){activationKey=null;scene.releaseKey()};return false}
+  if(event.textInputOwnsEditing && event.key !in setOf(HardwareKey.Tab,HardwareKey.Escape))return false
   if(event.action==KeyAction.Repeat && event.key in setOf(HardwareKey.Enter,HardwareKey.Space,HardwareKey.Escape))return true
   val command=if(primary==PrimaryModifier.Meta)event.modifiers.meta else event.modifiers.control
   if(command){
@@ -52,7 +53,7 @@ public class UiInputController(private val scene:UiScene,input:InputDispatcher,p
   }
   val key=when(event.key){HardwareKey.Tab->UiKey.Tab;HardwareKey.Enter->UiKey.Enter;HardwareKey.Space->UiKey.Space;HardwareKey.Left->UiKey.Left;HardwareKey.Right->UiKey.Right;HardwareKey.Up->UiKey.Up;HardwareKey.Down->UiKey.Down;HardwareKey.Home->UiKey.Home;HardwareKey.End->UiKey.End;HardwareKey.Backspace->UiKey.Backspace;HardwareKey.Delete->UiKey.Delete;HardwareKey.Escape->UiKey.Escape;else->null} ?: return false
   if(key==UiKey.Enter || key==UiKey.Space)activationKey=event.device to event.key
-  if(scene.key(key,event.modifiers.shift,command,UiInputMode.Keyboard))return true
+  if(scene.key(key,event.modifiers.shift,command,UiInputMode.Keyboard)){if(key==UiKey.Tab)scene.requestKeyboard();return true}
   if(key==UiKey.Escape){onBack();return true}
   return false
  }
