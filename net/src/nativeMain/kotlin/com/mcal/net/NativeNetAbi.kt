@@ -8,6 +8,7 @@ internal typealias NetWake = CPointer<CFunction<(COpaquePointer?) -> Unit>>
 internal class NativeNetAbi(val library: NetLibrary) {
     internal inline fun <reified T : CPointed> symbol(name: String): CPointer<T> = library.symbol(name).reinterpret()
     val sockets: NativeWebSocketAbi by lazy { NativeWebSocketAbi(this) }
+    val raw: NativeSocketAbi by lazy { NativeSocketAbi(this) }
     private val versionFn = symbol<CFunction<() -> UInt>>("nk_net_abi_version")
     private val errorCopyFn = symbol<CFunction<(CPointer<ByteVar>?, ULong) -> Long>>("nk_net_error_copy_json")
     private val createFn = symbol<CFunction<(CPointer<ByteVar>, ULong) -> Long>>("nk_net_client_create")

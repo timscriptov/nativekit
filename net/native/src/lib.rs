@@ -4,6 +4,8 @@
 mod http;
 pub use http::*;
 pub mod ffi;
+mod raw;
+pub use raw::{DatagramInfo, SocketAddress, SocketCall, SocketHead, SocketKind, SocketRequest};
 mod websocket;
 pub use websocket::{
     WebSocketCall, WebSocketClose, WebSocketHead, WebSocketMessage, WebSocketRead, WebSocketRequest,

@@ -24,11 +24,16 @@ struct Socket {
     client: u64,
     transport: Arc<WebSocketCall>,
 }
+struct RawSocket {
+    client: u64,
+    transport: Arc<crate::SocketCall>,
+}
 struct Tables {
     next: u64,
     clients: HashMap<u64, Arc<Client>>,
     calls: HashMap<u64, Call>,
     sockets: HashMap<u64, Socket>,
+    raw: HashMap<u64, RawSocket>,
 }
 impl Default for Tables {
     fn default() -> Self {
@@ -37,6 +42,7 @@ impl Default for Tables {
             clients: HashMap::new(),
             calls: HashMap::new(),
             sockets: HashMap::new(),
+            raw: HashMap::new(),
         }
     }
 }
@@ -106,6 +112,13 @@ fn socket(id: u64) -> Result<Arc<WebSocketCall>> {
         .get(&id)
         .map(|s| s.transport.clone())
         .ok_or_else(|| NetError::new(ErrorKind::Closed, "WebSocket handle is closed"))
+}
+fn raw_socket(id: u64) -> Result<Arc<crate::SocketCall>> {
+    tables()
+        .raw
+        .get(&id)
+        .map(|s| s.transport.clone())
+        .ok_or_else(|| NetError::new(ErrorKind::Closed, "Socket handle is closed"))
 }
 unsafe fn input<'a>(pointer: *const u8, length: u64, maximum: usize) -> Result<&'a [u8]> {
     if length > maximum as u64 {
@@ -228,6 +241,7 @@ pub extern "C" fn nk_net_client_release(id: u64) -> i64 {
         if !client.finish_close()
             || tables.calls.values().any(|call| call.client == id)
             || tables.sockets.values().any(|socket| socket.client == id)
+            || tables.raw.values().any(|socket| socket.client == id)
         {
             return Ok(PENDING);
         }
@@ -242,7 +256,7 @@ pub unsafe extern "C" fn nk_net_http_start(id: u64, data: *const u8, length: u64
         let request: Request = serde_json::from_slice(bytes)
             .map_err(|_| NetError::invalid("Invalid HTTP request JSON"))?;
         let mut tables = tables();
-        if tables.calls.len() + tables.sockets.len() >= MAX_CALLS {
+        if tables.calls.len() + tables.sockets.len() + tables.raw.len() >= MAX_CALLS {
             return Err(NetError::new(ErrorKind::Limit, "Too many HTTP handles"));
         }
         // Keep lookup/start/registration atomic against client release.
@@ -354,7 +368,7 @@ pub unsafe extern "C" fn nk_net_ws_start(id: u64, data: *const u8, length: u64) 
         let request: WebSocketRequest = serde_json::from_slice(bytes)
             .map_err(|_| NetError::invalid("Invalid WebSocket request JSON"))?;
         let mut tables = tables();
-        if tables.calls.len() + tables.sockets.len() >= MAX_CALLS {
+        if tables.calls.len() + tables.sockets.len() + tables.raw.len() >= MAX_CALLS {
             return Err(NetError::new(ErrorKind::Limit, "Too many network handles"));
         }
         let parent =
@@ -512,5 +526,208 @@ pub extern "C" fn nk_net_ws_release(id: u64) -> i64 {
         socket.transport.release_slot();
         tables.sockets.remove(&id);
         Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_socket_open(id: u64, data: *const u8, length: u64) -> i64 {
+    boundary(|| {
+        let bytes = unsafe { input(data, length, 64 * 1024)? };
+        let request: crate::SocketRequest = serde_json::from_slice(bytes)
+            .map_err(|_| NetError::invalid("Invalid socket configuration JSON"))?;
+        let mut tables = tables();
+        if tables.calls.len() + tables.sockets.len() + tables.raw.len() >= MAX_CALLS {
+            return Err(NetError::new(ErrorKind::Limit, "Too many network handles"));
+        }
+        let client =
+            tables.clients.get(&id).cloned().ok_or_else(|| {
+                NetError::new(ErrorKind::Closed, "Network client handle is closed")
+            })?;
+        let handle = tables.id()?;
+        let transport = client.start_socket(request)?;
+        tables.raw.insert(
+            handle,
+            RawSocket {
+                client: id,
+                transport,
+            },
+        );
+        Ok(handle as i64)
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_socket_head_copy_json(
+    id: u64,
+    destination: *mut u8,
+    capacity: u64,
+) -> i64 {
+    boundary(|| {
+        let call = raw_socket(id)?;
+        if let Some(head) = call.head() {
+            return unsafe { json(Some(head), destination, capacity) };
+        }
+        if let Some(error) = call.error() {
+            return Err(error);
+        }
+        Ok(0)
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn nk_net_socket_cancel(id: u64) -> i64 {
+    boundary(|| {
+        raw_socket(id)?.cancel();
+        Ok(0)
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn nk_net_socket_finished(id: u64) -> i64 {
+    boundary(|| Ok(if raw_socket(id)?.is_finished() { 1 } else { 0 }))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn nk_net_socket_release(id: u64) -> i64 {
+    boundary(|| {
+        let mut tables = tables();
+        let Some(socket) = tables.raw.get(&id) else {
+            return Ok(0);
+        };
+        if !socket.transport.is_finished() {
+            return Ok(PENDING);
+        }
+        socket.transport.cancel();
+        socket.transport.release_slot();
+        tables.raw.remove(&id);
+        Ok(0)
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn nk_net_tcp_accept(id: u64) -> i64 {
+    boundary(|| {
+        let mut tables = tables();
+        if tables.calls.len() + tables.sockets.len() + tables.raw.len() >= MAX_CALLS {
+            return Err(NetError::new(ErrorKind::Limit, "Too many network handles"));
+        }
+        let listener = tables
+            .raw
+            .get(&id)
+            .ok_or_else(|| NetError::new(ErrorKind::Closed, "TCP listener handle is closed"))?;
+        let parent = listener.client;
+        let client =
+            tables.clients.get(&parent).cloned().ok_or_else(|| {
+                NetError::new(ErrorKind::Closed, "Network client handle is closed")
+            })?;
+        // Allocate the monotonic ID before consuming a peer so exhaustion cannot lose it.
+        let handle = tables.id()?;
+        let transport = match client
+            .accept_socket(&tables.raw.get(&id).expect("looked up listener").transport)?
+        {
+            Some(call) => call,
+            None => return Ok(PENDING),
+        };
+        tables.raw.insert(
+            handle,
+            RawSocket {
+                client: parent,
+                transport,
+            },
+        );
+        Ok(handle as i64)
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_tcp_read(id: u64, destination: *mut u8, capacity: u64) -> i64 {
+    boundary(|| {
+        let call = raw_socket(id)?;
+        if capacity > CHUNK_BYTES as u64 || capacity != 0 && destination.is_null() {
+            return Err(NetError::invalid("Invalid TCP read buffer"));
+        }
+        let bytes = if capacity == 0 {
+            &mut []
+        } else {
+            unsafe { std::slice::from_raw_parts_mut(destination, capacity as usize) }
+        };
+        Ok(match call.read_tcp(bytes)? {
+            Read::Bytes(n) => n as i64,
+            Read::Pending => PENDING,
+            Read::End => 0,
+        })
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_tcp_write(id: u64, source: *const u8, length: u64) -> i64 {
+    boundary(|| {
+        let bytes = unsafe { input(source, length, CHUNK_BYTES)? };
+        Ok(if raw_socket(id)?.write_tcp(bytes)? {
+            bytes.len() as i64
+        } else {
+            PENDING
+        })
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn nk_net_socket_write_finished(id: u64) -> i64 {
+    boundary(|| {
+        Ok(if raw_socket(id)?.send_finished()? {
+            1
+        } else {
+            PENDING
+        })
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn nk_net_tcp_shutdown_output(id: u64) -> i64 {
+    boundary(|| {
+        Ok(if raw_socket(id)?.shutdown_output()? {
+            0
+        } else {
+            PENDING
+        })
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_udp_send(
+    id: u64,
+    address: *const u8,
+    address_length: u64,
+    source: *const u8,
+    length: u64,
+) -> i64 {
+    boundary(|| {
+        let address: crate::SocketAddress =
+            serde_json::from_slice(unsafe { input(address, address_length, 8 * 1024)? })
+                .map_err(|_| NetError::invalid("Invalid UDP destination JSON"))?;
+        let bytes = unsafe { input(source, length, 65_507)? };
+        Ok(if raw_socket(id)?.send_datagram(address, bytes)? {
+            0
+        } else {
+            PENDING
+        })
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_udp_message_info_copy_json(
+    id: u64,
+    destination: *mut u8,
+    capacity: u64,
+) -> i64 {
+    boundary(|| unsafe { json(raw_socket(id)?.datagram_info()?, destination, capacity) })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_udp_message_read(
+    id: u64,
+    destination: *mut u8,
+    capacity: u64,
+) -> i64 {
+    boundary(|| {
+        if capacity > 65_507 || capacity != 0 && destination.is_null() {
+            return Err(NetError::invalid("Invalid UDP read buffer"));
+        }
+        let bytes = if capacity == 0 {
+            &mut []
+        } else {
+            unsafe { std::slice::from_raw_parts_mut(destination, capacity as usize) }
+        };
+        Ok(raw_socket(id)?
+            .read_datagram(bytes)?
+            .map_or(PENDING, |n| n as i64))
     })
 }

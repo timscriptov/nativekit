@@ -70,8 +70,67 @@ This module is under development and is not included in the published SDK yet.
 The shared Rust runtime contains its network ABI; the common client has been
 tested against that binary on Linux and against Fetch in Chrome. The Android
 launcher declares internet access. All nine Native KLIB variants compile;
-execution on other OSes, updated host archives, TCP/UDP and resumable
+execution on other OSes, updated host archives and resumable
 uploads remain unfinished.
+
+## TCP and UDP
+
+`SocketRuntime.open()` selects the SDK's driver. TCP connections implement the
+same `com.mcal.io.Source` and `Sink` interfaces as files and HTTP bodies. Listeners
+and UDP sockets use the same common API on every target; application platform
+adapters are unnecessary.
+
+```kotlin
+val sockets = SocketRuntime.open()
+try {
+    sockets.connect(SocketAddress("example.com", 1234)).use { connection ->
+        connection.write("request".encodeToByteArray())
+        connection.shutdownOutput()
+        val reply = connection.readByteArray(maximumBytes = 1024 * 1024)
+    }
+    sockets.bindUdp(SocketAddress("0.0.0.0", 0)).use { socket ->
+        socket.send(byteArrayOf(1, 2, 3), SocketAddress("127.0.0.1", 9000))
+        val datagram = socket.receive()
+        if (datagram.truncated) handleOversizedPacket(datagram.originalSize)
+        else consumeBytes(datagram.bytes)
+    }
+} finally {
+    sockets.closeAndJoin()
+}
+```
+
+TCP reads and writes progress independently, with bounded receive queues and
+serialized operations in each direction. `write` awaits the OS write, not receipt
+by the peer. `shutdownOutput` sends FIN while preserving incoming data; closing
+the connection closes both directions. Host names and unbracketed IPv4/IPv6
+literals are supported; IPv6 interfaces use `SocketAddress.scopeId`.
+
+`listen(SocketAddress("127.0.0.1", 0))` asks the OS for a free port, exposed by
+`listener.localAddress`. `accept(timeoutMillis)` preserves the listener on timeout
+or cancellation. Accepted connections belong to the runtime and survive listener
+closing. Capacity failures preserve queued peers. Listener options control the OS
+backlog, pending accepted queue, address reuse, IPv6-only mode and TCP no-delay.
+
+UDP preserves packet boundaries, including empty packets. Portable sends are
+limited to 65,507 bytes. The SDK receives an entire ordinary IP datagram before
+applying `maximumDatagramBytes`, so a retained prefix reports its original length
+and `truncated` flag consistently. `UdpDatagram.bytes` returns a copy. Broadcast,
+address reuse and IPv6-only mode are explicit options; IPv6 dual-stack sends map
+IPv4 destinations when enabled. Sending does not acknowledge delivery or retry.
+
+`SocketRuntimeOptions` sets the shared resource budget, queue capacity, opening,
+read and write deadlines. Opening includes DNS and queue waiting. Read defaults
+to unlimited; operation timeouts accept 1 ms through 24 h. A write failure may
+have sent a prefix. Cancelling TCP/UDP I/O closes that socket to prevent abandoned
+operations; closing the runtime cancels all I/O and joins its worker. Native DNS
+uses the OS resolver, whose blocking cleanup can delay the final worker join.
+Raw sockets do not implicitly add TLS or proxies; HTTPS and WSS provide the
+corresponding higher-level transports.
+
+Ordinary browser clients expose `SocketCapabilities(false, false, false)`.
+The factory still works; unsupported TCP/listener/UDP operations report
+`NetworkFailure.Unsupported`. Use HTTP/WebSocket when their browser capabilities
+fit the protocol. No WebSocket tunnel is silently substituted for raw TCP/UDP.
 
 ## WebSocket
 

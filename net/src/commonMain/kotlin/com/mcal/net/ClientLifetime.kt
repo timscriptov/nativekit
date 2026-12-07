@@ -18,6 +18,10 @@ internal class ClientLifetime(private val maximum: Int) {
         if (completion != null) throw closed()
         block().also { children += it }
     }
+    fun <T : AsyncCloseable> createOrNull(block: () -> T?): T? = synchronized(lock) {
+        if (completion != null) throw closed()
+        block()?.also { children += it }
+    }
     fun reserve(): ResponseLease {
         if (!slots.tryAcquire()) throw NetworkException(NetworkFailure.Limit, "Too many open network resources")
         return ResponseLease(slots)

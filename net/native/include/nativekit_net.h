@@ -75,6 +75,36 @@ int64_t nk_net_ws_finished(uint64_t socket);
 /* Release only after finished. Parent release waits for socket handles too. */
 int64_t nk_net_ws_release(uint64_t socket);
 
+/* Raw OS sockets share client ownership/capacity with HTTP/WS. kind is tcp/listener/udp.
+ * SocketRequest JSON contains address={host,port,scopeId}, openTimeoutMs/writeTimeoutMs,
+ * maximumQueuedChunks, maximumPendingAccepts, maximumDatagramBytes, backlog, noDelay,
+ * reuseAddress, ipv6Only and broadcast. Timeouts: 1 ms..24 h; queue: 1..64.
+ * Host is unbracketed; port=0 is allowed for binds. No implicit proxy/TLS/retry.
+ * Head JSON contains kind/local/peer; query=0 pending, -2 error, positive required size.
+ * Cancel then await finished before release. Accepted TCP children survive listener close.
+ * Parent release waits for every raw handle. Waker userdata survives client join. */
+int64_t nk_net_socket_open(uint64_t client, const uint8_t *json, uint64_t length);
+int64_t nk_net_socket_head_copy_json(uint64_t socket, uint8_t *destination, uint64_t capacity);
+int64_t nk_net_socket_cancel(uint64_t socket);
+int64_t nk_net_socket_finished(uint64_t socket);
+int64_t nk_net_socket_release(uint64_t socket);
+/* Accept: new owned TCP handle, -1 pending, -2 error. Capacity failure preserves peer. */
+int64_t nk_net_tcp_accept(uint64_t listener);
+/* TCP read: bytes copied, 0 EOF (or empty buffer), -1 pending, -2 error.
+ * Write: bytes accepted, -1 busy, -2 error; await write_finished before next write.
+ * Shutdown sends FIN only; await write_finished. Peer reply remains readable. */
+int64_t nk_net_tcp_read(uint64_t socket, uint8_t *destination, uint64_t capacity);
+int64_t nk_net_tcp_write(uint64_t socket, const uint8_t *source, uint64_t length);
+int64_t nk_net_socket_write_finished(uint64_t socket);
+int64_t nk_net_tcp_shutdown_output(uint64_t socket);
+/* UDP send: 0 accepted, -1 busy, -2 error. Maximum portable datagram is 65507 bytes.
+ * Info query/copy: {peer,length,originalLength,truncated}; 0 no packet, -2 error.
+ * Read consumes a whole packet, including length=0. -1 pending; short buffer -2
+ * preserves packet. Single logical reader must pair metadata and read. */
+int64_t nk_net_udp_send(uint64_t socket, const uint8_t *address_json, uint64_t address_length, const uint8_t *source, uint64_t length);
+int64_t nk_net_udp_message_info_copy_json(uint64_t socket, uint8_t *destination, uint64_t capacity);
+int64_t nk_net_udp_message_read(uint64_t socket, uint8_t *destination, uint64_t capacity);
+
 #ifdef __cplusplus
 }
 #endif

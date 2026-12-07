@@ -113,6 +113,19 @@ pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *c
         nk_net_ws_close_info_copy_json,
         nk_net_ws_finished,
         nk_net_ws_release,
+        nk_net_socket_open,
+        nk_net_socket_head_copy_json,
+        nk_net_socket_cancel,
+        nk_net_socket_finished,
+        nk_net_socket_release,
+        nk_net_tcp_accept,
+        nk_net_tcp_read,
+        nk_net_tcp_write,
+        nk_net_socket_write_finished,
+        nk_net_tcp_shutdown_output,
+        nk_net_udp_send,
+        nk_net_udp_message_info_copy_json,
+        nk_net_udp_message_read,
     )
 }
 
@@ -172,6 +185,19 @@ mod tests {
             "nk_net_ws_close_info_copy_json",
             "nk_net_ws_finished",
             "nk_net_ws_release",
+            "nk_net_socket_open",
+            "nk_net_socket_head_copy_json",
+            "nk_net_socket_cancel",
+            "nk_net_socket_finished",
+            "nk_net_socket_release",
+            "nk_net_tcp_accept",
+            "nk_net_tcp_read",
+            "nk_net_tcp_write",
+            "nk_net_socket_write_finished",
+            "nk_net_tcp_shutdown_output",
+            "nk_net_udp_send",
+            "nk_net_udp_message_info_copy_json",
+            "nk_net_udp_message_read",
         ] {
             assert!(!unsafe { nk_runtime_lookup(name.as_ptr(), name.len()) }.is_null());
         }

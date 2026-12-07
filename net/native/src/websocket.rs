@@ -330,12 +330,13 @@ impl WebSocketCall {
         if output.pending.is_some() {
             return Ok(true);
         }
+        let finished = self.is_finished();
         match output.receive.try_recv() {
             Ok(message) => {
                 output.pending = Some(message);
                 Ok(true)
             }
-            Err(_) if self.is_finished() => self.error().map_or(Ok(false), Err),
+            Err(_) if finished => self.error().map_or(Ok(false), Err),
             Err(_) => Ok(false),
         }
     }
@@ -369,12 +370,13 @@ impl WebSocketCall {
     }
     pub fn try_receive(&self) -> Result<WebSocketRead> {
         let mut output = lock(&self.output);
+        let finished = self.is_finished();
         if self.next_locked(&mut output)? {
             return Ok(WebSocketRead::Message(
                 output.pending.take().expect("peeked message").message,
             ));
         }
-        Ok(if self.is_finished() {
+        Ok(if finished {
             WebSocketRead::End
         } else {
             WebSocketRead::Pending

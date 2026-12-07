@@ -372,6 +372,11 @@ enum Command {
         mpsc::Receiver<crate::WebSocketMessage>,
         mpsc::Sender<crate::websocket::QueuedMessage>,
     ),
+    Socket(
+        crate::raw::SocketCompletion,
+        crate::raw::Channels,
+        Option<tokio::net::TcpStream>,
+    ),
 }
 
 pub struct Client {
@@ -521,6 +526,73 @@ impl Client {
             })?;
         Ok(call)
     }
+    fn reserve_socket(&self) -> Result<()> {
+        if self.state() != 1 {
+            return Err(self.error().unwrap_or_else(|| {
+                NetError::new(ErrorKind::Closed, "Network client is not ready")
+            }));
+        }
+        self.shared
+            .calls
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < self.shared.maximum_calls).then_some(n + 1)
+            })
+            .map_err(|_| NetError::new(ErrorKind::Limit, "Too many open network calls"))?;
+        Ok(())
+    }
+    pub fn start_socket(&self, options: crate::SocketRequest) -> Result<Arc<crate::SocketCall>> {
+        options.validate()?;
+        self.reserve_socket()?;
+        let (call, channels) = crate::SocketCall::create(self.shared.clone(), options);
+        self.commands
+            .try_send(Command::Socket(
+                crate::raw::SocketCompletion(call.clone()),
+                channels,
+                None,
+            ))
+            .map_err(|_| {
+                NetError::new(
+                    ErrorKind::Closed,
+                    "Network worker stopped accepting sockets",
+                )
+            })?;
+        Ok(call)
+    }
+    /// Reserve capacity before consuming an accepted peer. Full callers leave it queued.
+    pub fn accept_socket(
+        &self,
+        listener: &crate::SocketCall,
+    ) -> Result<Option<Arc<crate::SocketCall>>> {
+        if !listener.belongs_to(&self.shared) {
+            return Err(NetError::invalid(
+                "Listener belongs to another network client",
+            ));
+        }
+        self.reserve_socket()?;
+        let stream = match listener.take_accepted() {
+            Ok(Some(stream)) => stream,
+            other => {
+                self.shared.calls.fetch_sub(1, Ordering::AcqRel);
+                return other.map(|_| None);
+            }
+        };
+        let mut options = listener.options.clone();
+        options.kind = crate::SocketKind::Tcp;
+        let (call, channels) = crate::SocketCall::create(self.shared.clone(), options);
+        self.commands
+            .try_send(Command::Socket(
+                crate::raw::SocketCompletion(call.clone()),
+                channels,
+                Some(stream),
+            ))
+            .map_err(|_| {
+                NetError::new(
+                    ErrorKind::Closed,
+                    "Network worker stopped accepting sockets",
+                )
+            })?;
+        Ok(Some(call))
+    }
     /// Nonblocking close polling: true guarantees that the runtime and its thread stopped.
     pub fn finish_close(&self) -> bool {
         self.cancel();
@@ -605,6 +677,17 @@ fn run_worker(
                             drop(completion);
                         });
                     }
+                    Some(Command::Socket(completion, channels, accepted)) => {
+                        let call = completion.0.clone();
+                        tasks.spawn(async move {
+                            let result = tokio::select! {
+                                biased;
+                                _ = call.cancelled() => Err(NetError::cancelled()),
+                                result = crate::raw::exchange(&call, channels, accepted) => result,
+                            };
+                            call.finish(result); call.notify(); drop(completion);
+                        });
+                    }
                 }
             }
         }
@@ -614,6 +697,7 @@ fn run_worker(
             match command {
                 Command::Start(completion, _, _, _) => completion.0.finish(Err(NetError::cancelled())),
                 Command::WebSocket(completion, _, _, _) => completion.0.finish(Err(NetError::cancelled())),
+                Command::Socket(completion, _, _) => completion.0.finish(Err(NetError::cancelled())),
             }
         }
         while tasks.join_next().await.is_some() {}
