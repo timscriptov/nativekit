@@ -244,13 +244,18 @@ automatically. Adding matching `qr` or `zip` dependencies also includes their
 browser engines. Browser-only builds require JDK 17 and no Android SDK; both
 NativeKit application plugins may also coexist in an Android-enabled project.
 
-A fresh Maven-only application at `0.1.0-alpha.9`, with one common source file,
-passed four Chrome scenarios: WebGPU, automatic WebGL2 fallback, failed-font
-retry and failed application Wasm retry. Checks cover visible pixels, button
-and text input, QR/ZIP round trips and application storage under a nested URL.
-WebGPU presentation used a visible Chrome window; the GPU drivers were software
-implementations. Physical GPUs, Android devices and Apple browsers remain
-unverified.
+A fresh Maven-only application at `0.1.0-alpha.15`, with one common source file
+and no application platform adapters, passed camera preview, JPEG capture,
+voice/video recording, pause/resume, file decoding and device shutdown in two
+Chrome scenarios: WebGPU and automatic WebGL2 fallback. The generated launcher,
+runtime assets and fonts came from the published SDK dependencies.
+WebGPU presentation used a visible Chrome window with Vulkan SwiftShader;
+WebGL2 passed headless with the default software driver. Default ANGLE software
+WebGPU presentation returned blank output with SharedImage allocation errors
+in both visible and headless Chrome. Physical GPUs, Android capture devices and
+Apple browsers remain unverified. Earlier launcher checks at `0.1.0-alpha.9`
+also cover text input, QR/ZIP, storage and failed-font/application-Wasm retry
+under a nested URL.
 
 The current capture/window checks pass 83 tests across Linux and Chrome, including
 real JPEG and media encoding/decoding with synthetic camera/microphone devices,

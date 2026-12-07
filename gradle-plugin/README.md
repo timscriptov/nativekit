@@ -73,3 +73,11 @@ failed font or application Wasm downloads under a nested URL path. WebGPU
 presentation was checked in a visible Chrome window and automatic WebGL2
 fallback in headless Chrome, using software GPUs. Physical device checks
 are still required.
+
+At `0.1.0-alpha.15`, a separate public-dependency application also verifies the
+default browser camera/microphone driver using only common application source:
+preview, JPEG, voice/video encoding and decoding, pause/resume and ended device
+tracks after shutdown. WebGPU presentation uses visible Chrome with Vulkan
+SwiftShader; WebGL2 passes headless with its default software driver. Default
+ANGLE software WebGPU presentation returned blank output in this environment.
+These are synthetic-device checks, not physical camera or GPU validation.
