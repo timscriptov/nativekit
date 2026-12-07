@@ -126,3 +126,20 @@ tasks.register<FetchRuntimeArchive>("fetchZipWasmRuntime") {
     expectedSha256.set(zipAsset("sha256", Regex("[a-f0-9]{64}")))
     archive.set(layout.buildDirectory.file(zipWasmName.map { "downloads/$it" }))
 }
+
+fun textAsset(key: String, pattern: Regex): Provider<String> = providers.provider {
+    val value = requireNotNull(manifest.getProperty("textWasm.$key")) {
+        "Text Wasm assets are not published for this source revision"
+    }
+    require(value.matches(pattern)) { "Invalid text Wasm $key" }
+    value
+}
+val textWasmName = textAsset("archive", Regex("[A-Za-z0-9._-]+\\.zip"))
+val textWasmRelease = textAsset("release", Regex("[A-Za-z0-9._-]+"))
+tasks.register<FetchRuntimeArchive>("fetchTextWasmRuntime") {
+    downloadUrl.set(textWasmName.zip(textWasmRelease) { name, version ->
+        "https://github.com/timscriptov/nativekit/releases/download/$version/$name"
+    })
+    expectedSha256.set(textAsset("sha256", Regex("[a-f0-9]{64}")))
+    archive.set(layout.buildDirectory.file(textWasmName.map { "downloads/$it" }))
+}

@@ -22,3 +22,17 @@ kotlin {
 }
 val fonts=tasks.register<Jar>("fontResourcesJar") { archiveClassifier.set("resources");from("src/resources") }
 publishing.publications.withType<MavenPublication>().matching{it.name=="kotlinMultiplatform"}.configureEach{artifact(fonts)}
+
+evaluationDependsOn(":runtime")
+val wasmArchive=project(":runtime").tasks.named("fetchTextWasmRuntime")
+val unpackWasm=tasks.register<Sync>("unpackTextWasmResources") {
+    dependsOn(wasmArchive)
+    from(wasmArchive.map { zipTree(it.outputs.files.singleFile) })
+    into(layout.buildDirectory.dir("wasm-resources"))
+}
+val wasmResources=tasks.register<Jar>("wasmResourcesJar") {
+    dependsOn(unpackWasm)
+    archiveClassifier.set("wasm-resources")
+    from(unpackWasm)
+}
+publishing.publications.withType<MavenPublication>().matching{it.name=="kotlinMultiplatform"}.configureEach{artifact(wasmResources)}
