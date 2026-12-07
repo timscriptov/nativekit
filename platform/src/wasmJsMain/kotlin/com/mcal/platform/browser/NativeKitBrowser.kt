@@ -131,7 +131,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
                 weight = if (style.emphasized) 700 else 400, italic = style.italic)).use { it.metrics.width }
         }, editing)
         scene = ui
-        val appWindow = ApplicationWindow(ui, input, scope, lifecycle, ::requestClose)
+        val appWindow = ApplicationWindow(ui, input, scope, lifecycle, requestClose = ::requestClose)
         window = appWindow
         controller = UiInputController(ui, input, onBack = {
             if (!ui.dismissModal()) appWindow.onBack()

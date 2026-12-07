@@ -82,7 +82,7 @@ Use the same published version for every NativeKit module. For example, in a
 Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
-val nativeKit = "0.1.0-alpha.12"
+val nativeKit = "0.1.0-alpha.13"
 kotlin.sourceSets.getByName("commonMain").dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
@@ -111,7 +111,7 @@ tests in Chrome. This verifies those components, not the unfinished system hosts
 ## Android application
 
 The standalone [hello sample](samples/hello) uses the published
-`0.1.0-alpha.12` SDK. Its only application source is in `commonMain`.
+`0.1.0-alpha.13` SDK. Its only application source is in `commonMain`.
 NativeKit supplies the NativeActivity entrypoint, manifest, native window,
 rendering, fonts, normalized input, system text editing, clipboard and lifecycle.
 No application-owned Android adapter is required for these features.
@@ -145,7 +145,7 @@ dependencyResolutionManagement {
 Apply the plugin in `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.12" }
+plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.13" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     applicationId.set("com.example.hello")
@@ -214,7 +214,7 @@ these automatic downloads.
 In `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.browser") version "0.1.0-alpha.12" }
+plugins { id("com.mcal.nativekit.browser") version "0.1.0-alpha.13" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     label.set("Hello")

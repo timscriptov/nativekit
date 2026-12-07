@@ -1,4 +1,4 @@
-plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.12" }
+plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.13" }
 nativekit {
     applicationFactory.set("com.mcal.sample.HelloApplication")
     applicationId.set("com.mcal.nativekit.hello")
