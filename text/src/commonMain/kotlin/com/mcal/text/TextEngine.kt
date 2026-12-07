@@ -21,7 +21,7 @@ public class GlyphKey internal constructor(internal val owner:Any,internal val t
 }
 /** Positions are logical pixels relative to the layout's top-left. y is the glyph baseline. */
 public data class TextGlyph(public val key:GlyphKey,public val x:Float,public val y:Float,public val start:Int,public val end:Int)
-/** Pixel buffers are straight-alpha, immutable to callers. Bearings and dimensions are physical pixels. */
+/** Pixel buffers are owned straight-alpha copies. Bearings and dimensions are physical pixels. */
 public class GlyphBitmap(public val width:Int,public val height:Int,public val left:Int,public val top:Int,public val format:GlyphFormat,public val pixels:ByteArray)
 public class TextBitmap(public val width:Int,public val height:Int,public val left:Int,public val top:Int,public val rgba:ByteArray)
 public interface TextLayout:AutoCloseable {

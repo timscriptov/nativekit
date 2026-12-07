@@ -71,7 +71,7 @@ Use the same published version for every NativeKit module. For example, in a
 Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
-val nativeKit = "0.1.0-alpha.7"
+val nativeKit = "0.1.0-alpha.8"
 kotlin.sourceSets.commonMain.dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
@@ -99,7 +99,7 @@ tests in Chrome. This verifies those components, not the unfinished system hosts
 ## Android application
 
 The standalone [hello sample](samples/hello) uses the published
-`0.1.0-alpha.7` SDK. Its only application source is in `commonMain`.
+`0.1.0-alpha.8` SDK. Its only application source is in `commonMain`.
 NativeKit supplies the NativeActivity entrypoint, manifest, native window,
 rendering, fonts, normalized input and lifecycle. No application-owned Android
 adapter is required for this screen.
@@ -133,7 +133,7 @@ dependencyResolutionManagement {
 Apply the plugin in `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.7" }
+plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.8" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     applicationId.set("com.example.hello")
@@ -329,7 +329,8 @@ grapheme boundaries, bidi carets and selection rectangles. `WgpuGraphicsDevice`
 uses those layouts for both measurements and GPU glyph placement. It owns its
 renderer kernel and borrows the text engine from the surrounding owner.
 
-`TextRuntime.open()` asynchronously loads the native or browser driver through
+Available since `0.1.0-alpha.8`, `TextRuntime.open()` asynchronously loads the
+native or browser driver through
 the same common API. `runtime.create(fonts, locale)` synchronously creates an
 independent engine on its owner thread. A runtime can supply engines to editor
 workers; close each engine on its creating thread. Closing the runtime prevents
@@ -356,6 +357,12 @@ into the web assets directory, excluding `META-INF/**`; their paths are `fonts/`
 and `nativekit/text/`. The text loader uses the latter path by default. Font bytes
 are explicit inputs to the common API. Native applications need the matching
 runtime ZIP and the font resources; they do not need the Wasm resources JAR.
+
+A fresh Maven-only consumer at `0.1.0-alpha.8` passed four common text conformance
+tests on Linux and the same four in Chrome. It uses the published native runtime,
+Wasm resources and font bytes, with no platform-specific test source or source
+substitution. Rendering integration passed CPU/GPU pixel comparisons through
+Vulkan, and the image editor uses the same owned runtime factory.
 
 ```sh
 cargo test --locked --manifest-path text/native/Cargo.toml
