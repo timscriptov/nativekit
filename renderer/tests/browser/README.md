@@ -19,13 +19,13 @@ renderer/build-wasm.sh
 mkdir -p renderer/build/browser-tests
 node renderer/tests/browser/run.mjs "$PWD/renderer/build/wasm" 5 \
   "$PWD/renderer/build/browser-tests/webgpu.json" --headed
-node renderer/tests/browser/run.mjs "$PWD/renderer/build/wasm" 4 \
+node renderer/tests/browser/run.mjs "$PWD/renderer/build/wasm" 6 \
   "$PWD/renderer/build/browser-tests/webgl.json"
 node renderer/tests/browser/run.mjs "$PWD/renderer/build/wasm" 0 \
   "$PWD/renderer/build/browser-tests/fallback.json" --without-webgpu
 ```
 
-Backend IDs are `0` (automatic), `4` (WebGL2) and `5` (WebGPU). The final run
+Backend IDs are `0` (automatic), `6` (WebGL2) and `5` (WebGPU). The final run
 hides `navigator.gpu` before loading the renderer and verifies automatic
 fallback to a real WebGL2 device. It also checks that an explicit WebGPU request
 fails without taking ownership of the canvas. JSON results and presentation

@@ -6,8 +6,8 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | --- | --- |
 | `ui` | Declarative UI, layout, lazy lists, text input, focus, themes and widgets |
 | `ui-renderer` | Shared UI canvas backed by the graphics device |
-| `platform` | Application window API, Android native host and browser host in development |
-| `gradle-plugin` | Android packaging; browser launcher generation in development |
+| `platform` | Application window API with Android native and browser hosts |
+| `gradle-plugin` | Android and browser launcher generation and runtime packaging |
 | `rhi` | Graphics device, glyph atlas and a typed Kotlin/Native boundary to Rust/wgpu |
 | `text` | Font registration, shaping, rasterization, UTF-16 carets and selection |
 | `image-editor` | Immutable photo transforms, adjustments, drawing, layers and shaped text |
@@ -48,12 +48,11 @@ launcher and packages the native engines. Software keyboard/IME integration and
 the remaining system services are unfinished. In particular, capture currently
 provides the common lifecycle/use-case layer; its default camera/microphone
 drivers are unfinished.
-The `browser-wgpu` source branch also has a built-in browser window host using
-the same common application screen API. The browser plugin generates the Wasm
-entrypoint, page and runtime resource packaging from `applicationFactory`.
-The versioned renderer archive is published; the next SDK release and its
-Maven-only application verification are still pending. This host is
-not part of `0.1.0-alpha.8`.
+The published `0.1.0-alpha.9` SDK also has a browser window host using the same
+common application screen API. Its plugin generates the Wasm entrypoint, page
+and runtime resource packaging from `applicationFactory`. It selects WebGPU,
+with automatic WebGL2 fallback, and supplies native browser text editing,
+clipboard, input and window lifecycle handling.
 
 Published target KLIBs and native binaries do not by themselves prove that all
 OS integrations are ready. Those drivers belong in NativeKit rather than in
@@ -78,7 +77,7 @@ Use the same published version for every NativeKit module. For example, in a
 Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
-val nativeKit = "0.1.0-alpha.8"
+val nativeKit = "0.1.0-alpha.9"
 kotlin.sourceSets.getByName("commonMain").dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
@@ -93,8 +92,9 @@ kotlin.sourceSets.getByName("commonMain").dependencies {
 
 The published variant metadata selects the target KLIB. Applications using native
 rendering also package the matching `runtime-<target>@zip`, fonts and licenses as
-described below. The Android application plugin handles that packaging. Other
-hosts still need explicit packaging tasks; adding a Kotlin module dependency
+described below. The Android and browser application plugins handle that
+packaging for their hosts. Other hosts still need explicit packaging tasks;
+adding a Kotlin module dependency
 alone does not embed a shared library or an Apple static archive.
 
 Use semantic release tags for browser applications. A full Git hash can be
@@ -106,7 +106,7 @@ tests in Chrome. This verifies those components, not the unfinished system hosts
 ## Android application
 
 The standalone [hello sample](samples/hello) uses the published
-`0.1.0-alpha.8` SDK. Its only application source is in `commonMain`.
+`0.1.0-alpha.9` SDK. Its only application source is in `commonMain`.
 NativeKit supplies the NativeActivity entrypoint, manifest, native window,
 rendering, fonts, normalized input and lifecycle. No application-owned Android
 adapter is required for this screen.
@@ -140,7 +140,7 @@ dependencyResolutionManagement {
 Apply the plugin in `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.8" }
+plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.9" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     applicationId.set("com.example.hello")
@@ -171,12 +171,64 @@ Use JDK 17, Gradle 8.14.4 and Android SDK 36. The plugin pins NDK
 ./gradlew -p samples/hello assembleDebug
 ```
 
-A fresh Maven-only consumer at `0.1.0-alpha.6` built a signed debug APK for
+A fresh Maven-only consumer at `0.1.0-alpha.9` built a signed debug APK for
 ARM64 and x86_64 from one common application source. Both native entrypoints,
 runtime/font/license packaging, APK signature and 16 KiB alignment passed
 inspection. No physical device execution has been verified. This plugin uses
 Kotlin/Native Android targets; the Kotlin Gradle plugin currently emits its
 missing `androidTarget()` warning for this Native-only arrangement.
+
+## Browser application
+
+Use the same `NativeKitApplication` class shown above. The browser plugin supplies
+the canvas, renderer, fonts, input and generated entrypoint; application source
+stays in `commonMain`.
+
+Configure `settings.gradle.kts`:
+
+```kotlin
+pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal(); maven("https://jitpack.io") }
+    resolutionStrategy.eachPlugin {
+        if (requested.id.id.startsWith("com.mcal.nativekit.")) {
+            useModule("com.github.timscriptov.nativekit:gradle-plugin:${requested.version}")
+        }
+    }
+}
+dependencyResolutionManagement {
+    repositories { mavenCentral(); maven("https://jitpack.io") }
+}
+```
+
+Use the default Gradle repository policy here. Kotlin/Wasm adds its Node.js and
+Yarn distribution repositories during tool setup; `FAIL_ON_PROJECT_REPOS` blocks
+these automatic downloads.
+
+In `build.gradle.kts`:
+
+```kotlin
+plugins { id("com.mcal.nativekit.browser") version "0.1.0-alpha.9" }
+nativekit {
+    applicationFactory.set("com.example.HelloApplication")
+    label.set("Hello")
+}
+```
+
+Run `./gradlew wasmJsBrowserDevelopmentRun` for development or
+`./gradlew wasmJsBrowserDistribution` for deployable files. Serve the entire
+`build/dist/wasmJs/productionExecutable/` directory over HTTPS, or localhost
+during development. Renderer/text engines, fonts and their licenses are included
+automatically. Adding matching `qr` or `zip` dependencies also includes their
+browser engines. Browser-only builds require JDK 17 and no Android SDK; both
+NativeKit application plugins may also coexist in an Android-enabled project.
+
+A fresh Maven-only application at `0.1.0-alpha.9`, with one common source file,
+passed four Chrome scenarios: WebGPU, automatic WebGL2 fallback, failed-font
+retry and failed application Wasm retry. Checks cover visible pixels, button
+and text input, QR/ZIP round trips and application storage under a nested URL.
+WebGPU presentation used a visible Chrome window; the GPU drivers were software
+implementations. Physical GPUs, Android devices and Apple browsers remain
+unverified.
 
 ## Build
 
@@ -300,9 +352,9 @@ Browser runtime resources must be served from
 `nativekit/renderer/0.1.0-alpha.1/` relative to the document base URL. The bridge
 and Wasm engine verify browser ABI 1 before opening a GPU context.
 The [renderer runtime archive](https://github.com/timscriptov/nativekit/releases/tag/renderer-wasm-0.1.0-alpha.1)
-contains the engine, bridge, checksums and dependency notices. The source adds a
-`wasm-resources` classifier to the `rhi` publication for the next SDK release;
-this classifier is not available in `0.1.0-alpha.8`.
+contains the engine, bridge, checksums and dependency notices. The `rhi`
+publication includes these files in its `wasm-resources` classifier starting
+with SDK `0.1.0-alpha.9`. The browser plugin packages them automatically.
 
 Automatic native selection tries hardware adapters in platform order before
 trying unclassified devices and then known software adapters. An explicit backend

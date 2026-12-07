@@ -1,6 +1,6 @@
 # NativeKit application plugin
 
-Published as `com.github.timscriptov.nativekit:gradle-plugin:0.1.0-alpha.8`.
+Published as `com.github.timscriptov.nativekit:gradle-plugin:0.1.0-alpha.9`.
 See the [application setup](../README.md#android-application) and standalone
 [hello sample](../samples/hello).
 
@@ -15,7 +15,7 @@ The plugin uses Kotlin 2.4.21, AGP 8.13.2, JDK 17, Android SDK 36 and NDK
 `arm64-v8a` and `x86_64`, with Android API 26 as the minimum. Runtime archives are
 checked against the SHA-256 values embedded in the plugin before extraction.
 
-Repository configuration belongs in the application's settings, including when
+Android repository configuration belongs in the application's settings, including when
 `RepositoriesMode.FAIL_ON_PROJECT_REPOS` is enabled. Both plugin and dependency
 resolution need Maven Central and JitPack; AGP also needs Google's Maven
 repository. Configure the plugin ID through `pluginManagement` using the
@@ -38,10 +38,10 @@ Desktop launchers are separate remaining work. The Kotlin Gradle
 plugin currently warns about a missing `androidTarget()` because this plugin
 uses Android Native targets rather than an Android/JVM target.
 
-## Browser launcher in development
+## Browser launcher
 
-The `browser-wgpu` branch adds `com.mcal.nativekit.browser` to this plugin module.
-It is not included in the published `0.1.0-alpha.8` SDK. Configure the plugin ID
+SDK `0.1.0-alpha.9` adds `com.mcal.nativekit.browser` to this plugin module.
+Configure the plugin ID
 through the same implementation module as the Android plugin. It can be applied
 alone or alongside `com.mcal.nativekit.application`; both share the `nativekit`
 extension and `applicationFactory`.
@@ -55,15 +55,20 @@ canvas setup, resource extraction tasks or JavaScript bootstrap. Browser-only
 projects do not apply AGP or require an Android SDK. The SDK owns the startup
 loading state, error message and retry action.
 
+Use the default Gradle repository policy for browser applications. Kotlin/Wasm
+adds Node.js/Yarn distribution repositories while preparing its tools, so
+`FAIL_ON_PROJECT_REPOS` prevents those automatic downloads. The complete
+[browser setup](../README.md#browser-application) uses the tested repository policy.
+
 Use `wasmJsBrowserDevelopmentRun` to open a development server and
 `wasmJsBrowserDistribution` for deployable files. All files in the distribution
 directory must be served together, including `nativekit/` and `fonts/`.
 
 Verification includes eight packaging/plugin tests, nineteen browser host tests
-and a separate application built from an isolated local Maven repository with
-only common application source. The application exercised rendering, pointer
+and a fresh application built from public JitPack dependencies at
+`0.1.0-alpha.9`, with only common application source. The application exercised rendering, pointer
 and Unicode text input, QR/ZIP engines, application storage and retry after
 failed font or application Wasm downloads under a nested URL path. WebGPU
 presentation was checked in a visible Chrome window and automatic WebGL2
-fallback in headless Chrome, using software GPUs. This is producer verification;
-a fresh JitPack consumer and physical device checks are still required.
+fallback in headless Chrome, using software GPUs. Physical device checks
+are still required.
