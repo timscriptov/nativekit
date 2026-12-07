@@ -97,49 +97,33 @@ targets.forEach { target ->
     }
 }
 
-// QR's browser binary is packaged separately from platform-specific native ZIPs.
-// Providers stay lazy so Kotlin compilation does not need released runtime assets.
-fun qrAsset(key: String, pattern: Regex): Provider<String> = providers.provider {
-    val value = requireNotNull(manifest.getProperty("qrWasm.$key")) {
-        "QR Wasm assets are not published for this source revision"
+// Browser engines have separate archives and may use independent release tags.
+// Keep providers lazy: Kotlin compilation does not need downloaded runtime assets.
+fun wasmAsset(component: String, key: String, pattern: Regex): Provider<String> = providers.provider {
+    val value = requireNotNull(manifest.getProperty("$component.$key")) {
+        "$component $key is not published for this source revision"
     }
-    require(value.matches(pattern)) { "Invalid QR Wasm $key" }
+    require(value.matches(pattern)) { "Invalid $component $key" }
     value
-}
-val qrWasmName = qrAsset("archive", Regex("[A-Za-z0-9._-]+\\.zip"))
-tasks.register<FetchRuntimeArchive>("fetchQrWasmRuntime") {
-    downloadUrl.set(qrWasmName.map { "https://github.com/timscriptov/nativekit/releases/download/$release/$it" })
-    expectedSha256.set(qrAsset("sha256", Regex("[a-f0-9]{64}")))
-    archive.set(layout.buildDirectory.file(qrWasmName.map { "downloads/$it" }))
 }
 
-fun zipAsset(key: String, pattern: Regex): Provider<String> = providers.provider {
-    val value = requireNotNull(manifest.getProperty("zipWasm.$key")) {
-        "ZIP Wasm assets are not published for this source revision"
+fun registerWasmRuntime(prefix: String, component: String) {
+    val name = wasmAsset(component, "archive", Regex("[A-Za-z0-9._-]+\\.zip"))
+    val componentRelease = providers.provider {
+        manifest.getProperty("$component.release", release).also {
+            require(it.matches(Regex("[A-Za-z0-9._-]+"))) { "Invalid $component release" }
+        }
     }
-    require(value.matches(pattern)) { "Invalid ZIP Wasm $key" }
-    value
-}
-val zipWasmName = zipAsset("archive", Regex("[A-Za-z0-9._-]+\\.zip"))
-tasks.register<FetchRuntimeArchive>("fetchZipWasmRuntime") {
-    downloadUrl.set(zipWasmName.map { "https://github.com/timscriptov/nativekit/releases/download/$release/$it" })
-    expectedSha256.set(zipAsset("sha256", Regex("[a-f0-9]{64}")))
-    archive.set(layout.buildDirectory.file(zipWasmName.map { "downloads/$it" }))
+    tasks.register<FetchRuntimeArchive>("fetch${prefix}WasmRuntime") {
+        downloadUrl.set(name.zip(componentRelease) { archive, tag ->
+            "https://github.com/timscriptov/nativekit/releases/download/$tag/$archive"
+        })
+        expectedSha256.set(wasmAsset(component, "sha256", Regex("[a-f0-9]{64}")))
+        archive.set(layout.buildDirectory.file(name.map { "downloads/$it" }))
+    }
 }
 
-fun textAsset(key: String, pattern: Regex): Provider<String> = providers.provider {
-    val value = requireNotNull(manifest.getProperty("textWasm.$key")) {
-        "Text Wasm assets are not published for this source revision"
-    }
-    require(value.matches(pattern)) { "Invalid text Wasm $key" }
-    value
-}
-val textWasmName = textAsset("archive", Regex("[A-Za-z0-9._-]+\\.zip"))
-val textWasmRelease = textAsset("release", Regex("[A-Za-z0-9._-]+"))
-tasks.register<FetchRuntimeArchive>("fetchTextWasmRuntime") {
-    downloadUrl.set(textWasmName.zip(textWasmRelease) { name, version ->
-        "https://github.com/timscriptov/nativekit/releases/download/$version/$name"
-    })
-    expectedSha256.set(textAsset("sha256", Regex("[a-f0-9]{64}")))
-    archive.set(layout.buildDirectory.file(textWasmName.map { "downloads/$it" }))
-}
+registerWasmRuntime("Qr", "qrWasm")
+registerWasmRuntime("Zip", "zipWasm")
+registerWasmRuntime("Text", "textWasm")
+registerWasmRuntime("Renderer", "rendererWasm")

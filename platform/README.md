@@ -38,8 +38,9 @@ operations, visibility, pointer/keyboard/controller input and window teardown.
 Closing waits for application coroutine cleanup before releasing fonts. WebGL
 surface recovery preserves the scene and application state.
 
-Browser launcher generation and versioned renderer resource distribution are
-still pending before a browser SDK release. A compiled target alone does not
+The versioned renderer archive is published, and its Maven resource classifier
+is prepared for the next SDK release. Browser launcher generation and publication
+of the SDK containing this host are still pending. A compiled target alone does not
 establish that every OS integration exists.
 
 The `0.1.0-alpha.6` host built a signed APK for ARM64 and x86_64 in a fresh

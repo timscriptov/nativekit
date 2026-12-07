@@ -49,8 +49,9 @@ the remaining system services are unfinished. In particular, capture currently
 provides the common lifecycle/use-case layer; its default camera/microphone
 drivers are unfinished.
 The `browser-wgpu` source branch also has a built-in browser window host using
-the same common application screen API. Browser launcher generation and renderer
-resource packaging are still pending; this host is not part of `0.1.0-alpha.8`.
+the same common application screen API. The versioned renderer archive and Maven resource publication are prepared;
+browser launcher generation and the SDK release are still pending. This host is
+not part of `0.1.0-alpha.8`.
 
 Published target KLIBs and native binaries do not by themselves prove that all
 OS integrations are ready. Those drivers belong in NativeKit rather than in
@@ -296,6 +297,10 @@ OpenGL have distinct backend identifiers.
 Browser runtime resources must be served from
 `nativekit/renderer/0.1.0-alpha.1/` relative to the document base URL. The bridge
 and Wasm engine verify browser ABI 1 before opening a GPU context.
+The [renderer runtime archive](https://github.com/timscriptov/nativekit/releases/tag/renderer-wasm-0.1.0-alpha.1)
+contains the engine, bridge, checksums and dependency notices. The source adds a
+`wasm-resources` classifier to the `rhi` publication for the next SDK release;
+this classifier is not available in `0.1.0-alpha.8`.
 
 Automatic native selection tries hardware adapters in platform order before
 trying unclassified devices and then known software adapters. An explicit backend
