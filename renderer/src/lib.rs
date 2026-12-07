@@ -8,6 +8,9 @@ pub use pipelines::{Quad, UiPipelines};
 pub use presenter::Presenter;
 pub use renderer::{Draw, Renderer};
 
+#[cfg(target_arch = "wasm32")]
+pub mod web;
+
 #[cfg(not(target_arch = "wasm32"))]
 mod adapter_preference;
 #[cfg(not(target_arch = "wasm32"))]

@@ -594,8 +594,12 @@ name = "nativekit-renderer"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "js-sys",
  "pollster",
  "raw-window-handle",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "wgpu",
 ]
 

@@ -256,6 +256,14 @@ It renders into an offscreen texture and presents through the same pipeline
 on native surfaces. Presentation preserves encoded RGB on unorm and sRGB
 swap chains.
 
+The Rust renderer also runs in browsers, selecting WebGPU first and WebGL2 as
+the fallback. It owns canvas reservations, suspension, context loss and bounded
+asynchronous pixel snapshots, using the same frame graph and shaders. See
+[`renderer/tests/browser`](renderer/tests/browser/README.md) for executable
+pixel and presentation checks. The typed Kotlin/Wasm factory, default browser
+application host and Maven resource packaging are still in progress; the Rust
+binding alone is not yet a complete browser application API.
+
 Automatic native selection tries hardware adapters in platform order before
 trying unclassified devices and then known software adapters. An explicit backend
 or software request preserves
