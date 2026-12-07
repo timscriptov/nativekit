@@ -15,4 +15,10 @@ class NativeAudioTest {
     @Test fun producerCancellationAndConcurrentClose()=runBlocking{checks.producerCancellationAndConcurrentClose()}
     @Test fun openingAndParentCloseRace()=runBlocking{checks.openingAndParentCloseRace()}
     @Test fun runtimeQueriesRaceClose()=runBlocking{checks.runtimeQueriesRaceClose()}
+    @Test fun ownerClosesInputsAcrossARapidStopResume()=runBlocking{checks.ownerClosesInputsAcrossARapidStopResume()}
+    @Test fun backgroundCancelsPendingPermissionWithoutRestartingInput()=runBlocking{checks.backgroundCancelsPendingPermissionWithoutRestartingInput()}
+    @Test fun parentCancellationClosesInheritedAudioOwner()=runBlocking{checks.parentCancellationClosesInheritedAudioOwner()}
+    @Test fun windowDestructionJoinsPendingRuntimeCreation()=runBlocking{checks.windowDestructionJoinsPendingRuntimeCreation()}
+    @Test fun runtimeCloseCancelsItsPendingPermission()=runBlocking{checks.runtimeCloseCancelsItsPendingPermission()}
+    @Test fun runtimePreparationIsLazyAndFailureDoesNotCloseWindow()=runBlocking{checks.runtimePreparationIsLazyAndFailureDoesNotCloseWindow()}
 }

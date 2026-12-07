@@ -3,7 +3,7 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 plugins { alias(libs.plugins.kotlin.multiplatform) }
 kotlin {
     sourceSets.commonMain.dependencies {
-        api(project(":runtime-core")); api(libs.coroutines)
+        api(project(":runtime-core")); api(project(":lifecycle")); api(libs.coroutines)
         implementation(libs.atomicfu); implementation(libs.serialization.json)
     }
     sourceSets.commonTest.dependencies { implementation(libs.coroutines.test) }

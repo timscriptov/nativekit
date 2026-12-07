@@ -1,6 +1,7 @@
 package com.mcal.audio
 
 import com.mcal.runtime.AsyncCloseable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.StateFlow
 
 public enum class AudioFailure { InvalidInput, Unsupported, PermissionDenied, NoDevice, DeviceBusy, DeviceLost, Interrupted, Closed, Limit, Backend, Internal }
@@ -73,7 +74,9 @@ public interface AudioRuntime : AsyncCloseable {
     public suspend fun activate(): Boolean
     public fun nowNanos(): Long
     public companion object {
-        public suspend fun open(options: AudioRuntimeOptions = AudioRuntimeOptions()): AudioRuntime = openPlatformAudio(options)
+        /** A window.scope inherits its SDK audio owner. An explicit owner also works from a ViewModel scope. */
+        public suspend fun open(options: AudioRuntimeOptions = AudioRuntimeOptions(), owner: AudioOwner? = null): AudioRuntime =
+            (owner ?: currentCoroutineContext()[AudioOwner])?.open(options) ?: openPlatformAudio(options)
     }
 }
 public interface AudioStream : AsyncCloseable {

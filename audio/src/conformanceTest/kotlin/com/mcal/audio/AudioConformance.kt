@@ -3,7 +3,10 @@ package com.mcal.audio
 import kotlinx.coroutines.*
 import kotlin.math.*
 import kotlin.test.*
+import com.mcal.lifecycle.*
+import kotlinx.atomicfu.atomic
 
+@OptIn(AudioHostApi::class)
 internal class AudioConformance(private val outputId: String?, private val inputId: String?) {
     private fun output(queue: Int = 1024, channels: Int = 2) = AudioStreamOptions(outputId,48000,channels,2048,queue)
     private fun input(queue: Int = 128) = AudioStreamOptions(inputId,48000,1,2048,queue)
@@ -115,5 +118,103 @@ internal class AudioConformance(private val outputId: String?, private val input
                 }
             } finally { runtime.closeAndJoin() }
         }
+    }
+    suspend fun ownerClosesInputsAcrossARapidStopResume() = withTimeout(20000) {
+        val parent=CoroutineScope(currentCoroutineContext()+SupervisorJob(currentCoroutineContext()[Job]))
+        val lifecycle=Lifecycle(LifecycleState.Resumed);val permissions=atomic(0)
+        val owner=AudioOwner(parent,lifecycle){permissions.incrementAndGet()}
+        try {
+            val runtime=owner.open(AudioRuntimeOptions(maximumStreams=2))
+            val microphone=runtime.openInput(input())
+            val speaker=runtime.openOutput(output(128));runtime.activate()
+            lifecycle.moveTo(LifecycleState.Created);lifecycle.moveTo(LifecycleState.Resumed)
+            // Opening immediately must wait for the previous microphone to close and
+            // release its quota, even if a StateFlow collector missed the stop event.
+            val reopened=runtime.openInput(input())
+            assertEquals(AudioStreamState.Closed,microphone.state.value)
+            assertEquals(2,permissions.value)
+            speaker.write(floatArrayOf(.1f,.1f));speaker.drain()
+            assertEquals(AudioStreamState.Running,speaker.state.value)
+            lifecycle.moveTo(LifecycleState.Destroyed);owner.closeAndJoin()
+            assertEquals(AudioStreamState.Closed,reopened.state.value)
+            assertEquals(AudioStreamState.Closed,speaker.state.value)
+        } finally { owner.closeAndJoin();parent.cancel();parent.coroutineContext[Job]?.join() }
+    }
+    suspend fun backgroundCancelsPendingPermissionWithoutRestartingInput() = withTimeout(20000) {
+        val parent=CoroutineScope(currentCoroutineContext()+SupervisorJob(currentCoroutineContext()[Job]))
+        val lifecycle=Lifecycle(LifecycleState.Resumed);val requested=CompletableDeferred<Unit>();val grant=CompletableDeferred<Unit>();val requests=atomic(0)
+        val owner=AudioOwner(parent,lifecycle){requests.incrementAndGet();requested.complete(Unit);grant.await()}
+        try {
+            val runtime=owner.open()
+            coroutineScope {
+                val opening=async { runCatching { runtime.openInput(input()) } }
+                requested.await()
+                // A permission dialog can pause a still-visible activity. Do not
+                // abort it until the host actually stops or is destroyed.
+                lifecycle.moveTo(LifecycleState.Started);delay(10);assertFalse(opening.isCompleted)
+                lifecycle.moveTo(LifecycleState.Created)
+                assertTrue(opening.await().isFailure)
+                lifecycle.moveTo(LifecycleState.Resumed);grant.complete(Unit);delay(20)
+                assertEquals(1,requests.value,"Input restarted without an explicit request")
+                runtime.openInput(input()).closeAndJoin();assertEquals(2,requests.value)
+            }
+        } finally { owner.closeAndJoin();parent.cancel();parent.coroutineContext[Job]?.join() }
+    }
+    suspend fun parentCancellationClosesInheritedAudioOwner() = withTimeout(20000) {
+        val parent=CoroutineScope(currentCoroutineContext()+SupervisorJob(currentCoroutineContext()[Job]))
+        val lifecycle=Lifecycle(LifecycleState.Resumed);val owner=AudioOwner(parent,lifecycle)
+        try {
+            val runtime=parent.async(owner){AudioRuntime.open()}.await()
+            val stream=runtime.openOutput(output(128));runtime.activate()
+            parent.cancel();owner.closeAndJoin();parent.coroutineContext[Job]?.join()
+            assertEquals(AudioStreamState.Closed,stream.state.value)
+            assertEquals(AudioFailure.Closed,assertFailsWith<AudioException>{owner.open()}.kind)
+        } finally { owner.closeAndJoin();parent.cancel();parent.coroutineContext[Job]?.join() }
+    }
+    suspend fun windowDestructionJoinsPendingRuntimeCreation() = withTimeout(30000) {
+        repeat(8) {
+            val parent=CoroutineScope(currentCoroutineContext()+SupervisorJob(currentCoroutineContext()[Job]))
+            val lifecycle=Lifecycle(LifecycleState.Resumed);val owner=AudioOwner(parent,lifecycle)
+            try {
+                coroutineScope {
+                    val opening=async {runCatching {owner.open()}}
+                    yield();lifecycle.moveTo(LifecycleState.Destroyed);owner.closeAndJoin()
+                    val result=opening.await()
+                    result.getOrNull()?.let { assertEquals(AudioFailure.Closed,assertFailsWith<AudioException>{it.openOutput(output())}.kind);it.closeAndJoin() }
+                    result.exceptionOrNull()?.let { assertTrue(it is CancellationException || it is AudioException && it.kind==AudioFailure.Closed,"$it") }
+                }
+            } finally { owner.closeAndJoin();parent.cancel();parent.coroutineContext[Job]?.join() }
+        }
+    }
+    suspend fun runtimeCloseCancelsItsPendingPermission() = withTimeout(20000) {
+        val parent=CoroutineScope(currentCoroutineContext()+SupervisorJob(currentCoroutineContext()[Job]))
+        val lifecycle=Lifecycle(LifecycleState.Resumed);val requested=CompletableDeferred<Unit>();val grant=CompletableDeferred<Unit>()
+        val owner=AudioOwner(parent,lifecycle){requested.complete(Unit);grant.await()}
+        try {
+            val runtime=owner.open()
+            coroutineScope {
+                val opening=async {runCatching {runtime.openInput(input())}}
+                requested.await();runtime.closeAndJoin();assertTrue(opening.await().isFailure)
+                grant.complete(Unit)
+                val other=owner.open();other.openInput(input()).closeAndJoin();other.closeAndJoin()
+            }
+        } finally { owner.closeAndJoin();parent.cancel();parent.coroutineContext[Job]?.join() }
+    }
+    suspend fun runtimePreparationIsLazyAndFailureDoesNotCloseWindow() = withTimeout(20000) {
+        val parent=CoroutineScope(currentCoroutineContext()+SupervisorJob(currentCoroutineContext()[Job]))
+        val lifecycle=Lifecycle(LifecycleState.Resumed);val preparations=atomic(0)
+        val owner=AudioOwner(parent,lifecycle,prepareRuntime={
+            if(preparations.incrementAndGet()==1)throw AudioException(AudioFailure.Unsupported,"Driver unavailable")
+        })
+        try {
+            assertEquals(0,preparations.value,"Creating a window must not initialize its audio driver")
+            assertEquals(AudioFailure.Unsupported,assertFailsWith<AudioException>{owner.open()}.kind)
+            assertEquals(1,preparations.value);assertEquals(LifecycleState.Resumed,lifecycle.state.value)
+            val runtime=owner.open();val stream=runtime.openOutput(output(128));runtime.activate()
+            assertEquals(2,preparations.value)
+            lifecycle.moveTo(LifecycleState.Destroyed);owner.closeAndJoin()
+            assertEquals(AudioStreamState.Closed,stream.state.value)
+            assertEquals(2,preparations.value)
+        } finally { owner.closeAndJoin();parent.cancel();parent.coroutineContext[Job]?.join() }
     }
 }

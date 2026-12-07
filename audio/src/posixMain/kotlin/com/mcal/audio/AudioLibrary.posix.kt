@@ -19,8 +19,8 @@ private class PosixAudioLibrary(private val handle: COpaquePointer) : AudioLibra
 }
 internal actual fun openAudioLibrary(): AudioLibrary {
     val apple = Platform.osFamily == OsFamily.IOS || Platform.osFamily == OsFamily.MACOSX
-    val names = if (apple) listOf(null, "libnativekit_audio.dylib", "libnativekit_runtime.dylib")
-        else listOf("libnativekit_audio.so", "libnativekit_runtime.so")
+    val names = if (apple) listOf(null, "libnativekit_runtime.dylib", "libnativekit_audio.dylib")
+        else listOf("libnativekit_runtime.so", "libnativekit_audio.so")
     for (name in names) {
         val handle = dlopen(name, RTLD_NOW or RTLD_LOCAL) ?: continue
         val library = PosixAudioLibrary(handle)

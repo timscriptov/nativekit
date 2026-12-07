@@ -16,7 +16,7 @@ private class WindowsAudioLibrary(private val handle: HMODULE) : AudioLibrary {
     override fun close() { check(FreeLibrary(handle) != 0) { "Cannot unload audio runtime" } }
 }
 internal actual fun openAudioLibrary(): AudioLibrary {
-    for (name in listOf("nativekit_audio.dll", "nativekit_runtime.dll")) {
+    for (name in listOf("nativekit_runtime.dll", "nativekit_audio.dll")) {
         val handle = LoadLibraryW(name) ?: continue
         val library = WindowsAudioLibrary(handle)
         try { if (library.symbol("nk_audio_abi_version").reinterpret<CFunction<() -> UInt>>()() == 1u) return library }

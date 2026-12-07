@@ -27,7 +27,9 @@ internal class NativeAudioAbi(val library: AudioLibrary) {
     private val dropFn = symbol<CFunction<(ULong) -> Long>>("nk_audio_stream_release")
     private val writeFn = symbol<CFunction<(ULong, CPointer<FloatVar>?, ULong) -> Long>>("nk_audio_output_write")
     private val readFn = symbol<CFunction<(ULong, CPointer<FloatVar>?, ULong, CPointer<ULongVar>, CPointer<ULongVar>, CPointer<ULongVar>) -> Long>>("nk_audio_input_read")
+    private val androidFn = symbol<CFunction<(COpaquePointer, COpaquePointer) -> Long>>("nk_audio_android_initialize")
     init { check(versionFn() == 1u) { "Incompatible NativeKit audio runtime" } }
+    fun initializeAndroid(vm: COpaquePointer, context: COpaquePointer) { check(checked(androidFn(vm, context)) == 0L) }
     private fun checked(value: Long): Long {
         if (value == -2L) {
             val length = errorFn(null, 0u)
