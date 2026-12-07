@@ -185,13 +185,14 @@ protocol tests passed. No physical device execution has been verified. This plug
 Kotlin/Native Android targets; the Kotlin Gradle plugin currently emits its
 missing `androidTarget()` warning for this Native-only arrangement.
 
-At `0.1.0-alpha.13`, a separate public-Maven capture application built from one
-common source file with no application-owned system adapters. Both native ABIs,
-automatic capture/runtime packaging, permission declarations, signature, licenses
-and 16 KiB alignment passed inspection. R8 retained all 24 JNI methods. The
-capture, storage, lifecycle and packaging checks passed 61 tests; the browser
-host also compiled after the shared window change. Camera/microphone/codec
-execution on a physical Android device remains unverified.
+At `0.1.0-alpha.14`, a separate public-Maven capture application built from one
+common source file with photo, voice and video controls and no application-owned
+system adapters. Both native ABIs, automatic capture/runtime packaging, permission
+declarations, signature, licenses and 16 KiB alignment passed inspection. R8
+retained all 24 JNI methods. Capture lifecycle, native recording logic and
+packaging passed 49 tests. Both Android targets and the browser host compiled
+with the common recording-container query. Camera/microphone/codec execution
+and A/V synchronization on a physical Android device remain unverified.
 
 ## Browser application
 
