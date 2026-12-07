@@ -44,8 +44,10 @@ before the first stable release.
 
 Android arm64/x64 have a built-in window host, wgpu rendering, bundled fonts,
 normalized input and lifecycle ownership. The application plugin generates the
-launcher and packages the native engines. Software keyboard/IME integration and
-the remaining system services are unfinished. In particular, capture currently
+launcher and packages the native engines. The Android host also supplies software keyboard/IME composition, selection and
+plain-text clipboard operations. The plugin packages its SDK-owned system editor
+and JNI keep rules; applications still use the common text-field API.
+The remaining system services are unfinished. In particular, capture currently
 provides the common lifecycle/use-case layer; its default camera/microphone
 drivers are unfinished.
 The published `0.1.0-alpha.9` SDK also has a browser window host using the same
@@ -77,7 +79,7 @@ Use the same published version for every NativeKit module. For example, in a
 Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
-val nativeKit = "0.1.0-alpha.9"
+val nativeKit = "0.1.0-alpha.10"
 kotlin.sourceSets.getByName("commonMain").dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
@@ -106,10 +108,10 @@ tests in Chrome. This verifies those components, not the unfinished system hosts
 ## Android application
 
 The standalone [hello sample](samples/hello) uses the published
-`0.1.0-alpha.9` SDK. Its only application source is in `commonMain`.
+`0.1.0-alpha.10` SDK. Its only application source is in `commonMain`.
 NativeKit supplies the NativeActivity entrypoint, manifest, native window,
-rendering, fonts, normalized input and lifecycle. No application-owned Android
-adapter is required for this screen.
+rendering, fonts, normalized input, system text editing, clipboard and lifecycle.
+No application-owned Android adapter is required for these features.
 
 Configure the plugin and dependency repositories in `settings.gradle.kts`:
 
@@ -140,7 +142,7 @@ dependencyResolutionManagement {
 Apply the plugin in `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.9" }
+plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.10" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     applicationId.set("com.example.hello")
@@ -171,10 +173,12 @@ Use JDK 17, Gradle 8.14.4 and Android SDK 36. The plugin pins NDK
 ./gradlew -p samples/hello assembleDebug
 ```
 
-A fresh Maven-only consumer at `0.1.0-alpha.9` built a signed debug APK for
-ARM64 and x86_64 from one common application source. Both native entrypoints,
-runtime/font/license packaging, APK signature and 16 KiB alignment passed
-inspection. No physical device execution has been verified. This plugin uses
+A staged Maven consumer at `0.1.0-alpha.10` built a signed APK with ordinary,
+multiline and password fields from one common application source. Both ARM64
+and x86_64 entrypoints, runtime/font/license packaging, APK signature and
+16 KiB alignment passed inspection. R8 was enabled; all fourteen JNI methods
+retained their names and descriptors in the APK. Shared UI/input and editor
+protocol tests passed. No physical device execution has been verified. This plugin uses
 Kotlin/Native Android targets; the Kotlin Gradle plugin currently emits its
 missing `androidTarget()` warning for this Native-only arrangement.
 
@@ -207,7 +211,7 @@ these automatic downloads.
 In `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.browser") version "0.1.0-alpha.9" }
+plugins { id("com.mcal.nativekit.browser") version "0.1.0-alpha.10" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     label.set("Hello")

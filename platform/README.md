@@ -1,6 +1,6 @@
 # Application host
 
-The Android and browser hosts are published in `0.1.0-alpha.9`. Desktop/Apple
+The Android and browser hosts are included in `0.1.0-alpha.10`. Desktop/Apple
 launchers and several system services remain under development.
 
 Application code implements `NativeKitApplication` in `commonMain` and receives
@@ -21,8 +21,18 @@ matching runtime, fonts and licenses. The standalone
 [hello sample](../samples/hello) consumes the published SDK and contains only
 common application source. See the [application setup](../README.md#android-application).
 
-IME composition and software keyboard integration, system permission/result
-callbacks, capture, WebView and the remaining system services are still pending.
+Android text fields use the SDK-owned system editor for software keyboard input,
+IME composition, physical text keys and plain-text clipboard operations.
+The visible field and touch selection remain in the shared UI. Snapshots carry
+UTF-16 selection/composition ranges and integer session/edit identifiers; stale
+IME connections cannot access another field. Pause finishes composition and
+invalidates the connection. Password fields disable personalized learning and
+copy/cut actions. The plugin packages this host and preserves its JNI methods
+when R8 is enabled. Applications provide no Java or Android source for this.
+
+System permission/result callbacks, capture, WebView and the remaining system
+services are still pending. Geometric IME cursor-anchor updates and autofill
+are not supplied by this text host.
 
 `FileSystem.applicationData(applicationId)` uses the Android app-private system
 directory. The host initializes it before `NativeKitApplication.create`, copying
@@ -43,7 +53,9 @@ passed WebGPU/WebGL2 presentation, pointer/text input, QR/ZIP, storage and
 failed-download recovery checks. See the [browser setup](../README.md#browser-application).
 A compiled target alone does not establish that every OS integration exists.
 
-The `0.1.0-alpha.9` host built a signed APK for ARM64 and x86_64 in a fresh
-Maven-only application. Its signature, native entrypoints, runtime/font/license
-packaging and 16 KiB alignment passed inspection. Shared input/canvas/cache
-tests passed on Linux. Physical Android device execution has not been verified.
+The `0.1.0-alpha.10` host built a signed APK for ARM64 and x86_64 in an isolated
+staged-Maven application with only common source. Its signature, native
+entrypoints, runtime/font/license packaging and 16 KiB alignment passed
+inspection. All fourteen system-text JNI methods survived R8 with their
+original descriptors. Shared UI/input, editing protocol, JNI ABI and plugin
+tests passed; both Android Native targets compiled. Physical Android device execution has not been verified.

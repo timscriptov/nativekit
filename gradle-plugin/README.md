@@ -1,12 +1,13 @@
 # NativeKit application plugin
 
-Published as `com.github.timscriptov.nativekit:gradle-plugin:0.1.0-alpha.9`.
+Published as `com.github.timscriptov.nativekit:gradle-plugin:0.1.0-alpha.10`.
 See the [application setup](../README.md#android-application) and standalone
 [hello sample](../samples/hello).
 
 The Android plugin generates the NativeActivity entrypoint and manifest, builds
 the Kotlin/Native shared libraries and packages the matching Rust runtime,
-font assets and dependency licenses. Application screens implement
+font assets and dependency licenses. It also supplies the system Activity/editor
+for IME and clipboard access, with generated JNI keep rules for R8. Application screens implement
 `NativeKitApplication` in `commonMain`; they do not supply a graphics canvas,
 input adapter or Android window host.
 
@@ -32,7 +33,7 @@ Plugin generation and packaging tests passed; the APK passed signature,
 entrypoint, runtime/font/license and 16 KiB alignment checks. Physical device
 execution has not been verified.
 
-Integration with an existing custom Android manifest, IME,
+Integration with an existing custom Android manifest,
 camera/microphone permissions and the remaining system drivers is unfinished.
 Desktop launchers are separate remaining work. The Kotlin Gradle
 plugin currently warns about a missing `androidTarget()` because this plugin
