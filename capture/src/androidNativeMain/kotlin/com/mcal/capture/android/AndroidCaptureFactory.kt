@@ -33,7 +33,9 @@ public class AndroidCaptureFactory(
     override val captureCapabilities: CaptureCapabilities = CaptureCapabilities(
         photo = enabled and features and 1 != 0,
         audio = enabled and features and 2 != 0,
+        video = enabled and features and 3 == 3,
         pause = enabled and features and 2 != 0,
+        videoPause = enabled and features and 3 == 3,
         flip = enabled and features and 1 != 0 && features and 12 == 12,
     )
     private fun alive() {
@@ -56,9 +58,10 @@ public class AndroidCaptureFactory(
     }
     override fun record(output: CaptureOutput, request: CaptureRequest): CaptureRecording {
         alive()
-        if (request.kind != CaptureKind.VOICE) throw CaptureException(CaptureErrorCode.Unsupported, "Video recording driver is not installed yet")
         check(captureCapabilities.audio)
-        return create(1u, output.fileSystem.nativeFilePath(output.path), output.path, request.rearCamera)
+        if (request.kind != CaptureKind.VOICE) check(captureCapabilities.video)
+        return create(if (request.kind == CaptureKind.VOICE) 1u else 2u,
+            output.fileSystem.nativeFilePath(output.path), output.path, request.rearCamera)
     }
     override suspend fun jpeg(frame: VideoFrame): ByteArray = withContext(Dispatchers.Default) { NativeCaptureEngine.instance.jpeg(frame) }
     private fun create(kind: UInt, path: String?, resultPath: String?, rear: Boolean): NativeCapture {
@@ -110,7 +113,7 @@ private class NativeCapture(
                 mutableProgress.value = progress
                 if (progress.error != null) { mutableError.value = progress.error; changed(true) }
                 else if (progress != previous) changed(true)
-                if (kind == 0u && progress.error == null && !progress.finished) {
+                if (kind != 1u && progress.error == null && !progress.finished) {
                     val nextRotation = displayRotation()
                     if (nextRotation != currentRotation) { engine.rotation(handle, nextRotation); currentRotation = nextRotation }
                     val old = mutableFrame.value
@@ -141,8 +144,10 @@ private class NativeCapture(
     override suspend fun closeAndJoin() { withContext(NonCancellable + ownerContext) { cancel(); job.join() } }
     override fun pause(paused: Boolean) { check(!cancelled && ALooper_forThread() == looper); engine.pause(handle, paused) }
     override suspend fun finish(): RecordedClip {
-        check(!cancelled && kind == 1u)
-        try { return withContext(Dispatchers.Default) { engine.finish(handle, checkNotNull(resultPath)) } }
+        check(!cancelled && kind != 0u)
+        try { return withContext(Dispatchers.Default) {
+            engine.finish(handle, checkNotNull(resultPath), if (kind == 1u) "audio/mp4" else "video/mp4")
+        } }
         finally { closeAndJoin() }
     }
 }

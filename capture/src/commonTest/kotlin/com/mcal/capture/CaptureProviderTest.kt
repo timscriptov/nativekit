@@ -15,6 +15,43 @@ class CaptureProviderTest {
     private fun output(path: String) = CaptureOutput(files, path)
     private val cameraCases = setOf(CaptureUseCase.Preview, CaptureUseCase.ImageCapture, CaptureUseCase.VideoCapture, CaptureUseCase.ImageAnalysis)
 
+    @Test fun defaultVisibilityBindingSurvivesPermissionDialogPauseButStopsInBackground() = runTest {
+        val factory = Devices()
+        val lifecycle = Lifecycle(LifecycleState.Resumed)
+        val session = CaptureProvider(factory).bindToLifecycle(this, lifecycle,
+            CaptureConfiguration(setOf(CaptureUseCase.AudioCapture)))
+        runCurrent()
+        factory.permission = CompletableDeferred()
+        val operation = async { session.startRecording(output("permission.m4a"), CaptureKind.VOICE) }
+        runCurrent()
+        lifecycle.moveTo(LifecycleState.Started); runCurrent()
+        assertTrue(operation.isActive); assertTrue(factory.recordings.isEmpty())
+        factory.permission!!.complete(Unit); operation.await(); runCurrent()
+        assertEquals(CapturePhase.Recording, session.state.value.phase)
+        assertEquals(1, factory.openDevices)
+        lifecycle.moveTo(LifecycleState.Created); runCurrent()
+        assertEquals(0, factory.openDevices)
+        assertEquals(CaptureErrorCode.Interrupted, session.state.value.error?.code)
+        lifecycle.moveTo(LifecycleState.Resumed); runCurrent()
+        assertEquals(CapturePhase.Ready, session.state.value.phase)
+        assertEquals(1, factory.recordings.size)
+        session.shutdown()
+    }
+
+    @Test fun explicitInteractiveBindingCancelsPermissionsWhenResumedStateIsLost() = runTest {
+        val factory = Devices()
+        val lifecycle = Lifecycle(LifecycleState.Resumed)
+        val session = CaptureProvider(factory).bindToLifecycle(this, lifecycle,
+            CaptureConfiguration(setOf(CaptureUseCase.AudioCapture), minimumActiveState = LifecycleState.Resumed))
+        runCurrent(); factory.permission = CompletableDeferred()
+        val operation = launch { session.startRecording(output("permission.m4a"), CaptureKind.VOICE) }
+        runCurrent(); lifecycle.moveTo(LifecycleState.Started); runCurrent()
+        assertTrue(operation.isCancelled); assertTrue(factory.recordings.isEmpty())
+        factory.permission!!.complete(Unit); runCurrent()
+        assertTrue(factory.recordings.isEmpty())
+        session.shutdown()
+    }
+
     @Test fun replacementAndCallerCancellationWaitForAsynchronousHardwareRelease() = runTest {
         val factory = Devices(); factory.releaseGate = CompletableDeferred()
         val provider = CaptureProvider(factory); val lifecycle = Lifecycle(LifecycleState.Resumed)
@@ -39,7 +76,7 @@ class CaptureProviderTest {
         session.startRecording(output("clip.webm"), CaptureKind.VIDEO)
         runCurrent()
         assertEquals(1, factory.openDevices)
-        lifecycle.moveTo(LifecycleState.Started); runCurrent()
+        lifecycle.moveTo(LifecycleState.Created); runCurrent()
         assertEquals(0, factory.openDevices)
         assertEquals(CapturePhase.Suspended, session.state.value.phase)
         assertEquals(CaptureErrorCode.Interrupted, session.state.value.error?.code)
@@ -125,7 +162,7 @@ class CaptureProviderTest {
         factory.permission = CompletableDeferred()
         val operation = async { session.startRecording(output("voice.ogg"), CaptureKind.VOICE) }
         runCurrent()
-        lifecycle.moveTo(LifecycleState.Started); runCurrent()
+        lifecycle.moveTo(LifecycleState.Created); runCurrent()
         assertTrue(operation.isCancelled)
         assertTrue(factory.recordings.isEmpty())
         factory.permission!!.complete(Unit); runCurrent()
@@ -218,7 +255,7 @@ class CaptureProviderTest {
         camera.frame.value = VideoFrame(1, 1, ByteArray(4), 1); runCurrent()
         camera.frame.value = VideoFrame(1, 1, ByteArray(4), 2)
         camera.frame.value = VideoFrame(1, 1, ByteArray(4), 3); runCurrent()
-        lifecycle.moveTo(LifecycleState.Started); runCurrent()
+        lifecycle.moveTo(LifecycleState.Created); runCurrent()
         assertEquals(listOf("start:1", "stop:1", "start:3", "stop:3"), events)
         session.shutdown(); analysis.join()
     }

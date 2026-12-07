@@ -87,6 +87,8 @@ pub struct Camera {
     request: *mut ACaptureRequest,
     target: *mut ACameraOutputTarget,
     output: *mut ACaptureSessionOutput,
+    record_target: *mut ACameraOutputTarget,
+    record_output: *mut ACaptureSessionOutput,
     container: *mut ACaptureSessionOutputContainer,
     callbacks: Box<Callbacks>,
     width: i32,
@@ -95,7 +97,7 @@ pub struct Camera {
     front: bool,
 }
 impl Camera {
-    pub fn open(rear: bool) -> Result<Self> {
+    pub fn open(rear: bool, recording: bool) -> Result<Self> {
         unsafe {
             let mut camera = Self {
                 manager: ACameraManager_create(),
@@ -104,6 +106,8 @@ impl Camera {
                 request: ptr::null_mut(),
                 target: ptr::null_mut(),
                 output: ptr::null_mut(),
+                record_target: ptr::null_mut(),
+                record_output: ptr::null_mut(),
                 container: ptr::null_mut(),
                 callbacks: Box::new(Callbacks {
                     error: AtomicI32::new(0),
@@ -127,7 +131,7 @@ impl Camera {
             }
             let ids = CameraIds(ids);
             let count = (*ids.0).numCameras;
-            if !(1..=128).contains(&count) {
+            if !(1..=128).contains(&count) || (*ids.0).cameraIds.is_null() {
                 return Err("No camera is available".into());
             }
             let mut chosen: Option<(CString, Metadata, bool)> = None;
@@ -167,6 +171,12 @@ impl Camera {
             if entry.data.i32_.is_null() || entry.count > 65536 {
                 return Err("Camera stream configuration is invalid".into());
             }
+            let configs = std::slice::from_raw_parts(entry.data.i32_, entry.count as usize);
+            let private_sizes: Vec<(i32, i32)> = configs
+                .chunks_exact(4)
+                .filter(|c| c[0] == 34 && c[3] == 0)
+                .map(|c| (c[1], c[2]))
+                .collect();
             let mut sizes = Vec::new();
             for config in
                 std::slice::from_raw_parts(entry.data.i32_, entry.count as usize).chunks_exact(4)
@@ -180,6 +190,7 @@ impl Camera {
                     && h <= 960
                     && w % 2 == 0
                     && h % 2 == 0
+                    && (!recording || private_sizes.contains(&(w, h)))
                 {
                     sizes.push((w, h));
                 }
@@ -209,52 +220,91 @@ impl Camera {
                 AImageReader_new(camera.width, camera.height, 35, 3, &mut camera.reader).0,
                 "Create camera image reader",
             )?;
+            Ok(camera)
+        }
+    }
+
+    pub fn dimensions(&self) -> (i32, i32) {
+        (self.width, self.height)
+    }
+    pub fn orientation(&self, display: u32) -> u32 {
+        if self.front {
+            (self.sensor + display) % 360
+        } else {
+            (self.sensor + 360 - display) % 360
+        }
+    }
+    pub fn start(&mut self, encoder: Option<*mut ANativeWindow>) -> Result<()> {
+        unsafe {
+            let context = (&mut *self.callbacks as *mut Callbacks).cast();
             let mut window = ptr::null_mut();
             check(
-                AImageReader_getWindow(camera.reader, &mut window).0,
+                AImageReader_getWindow(self.reader, &mut window).0,
                 "Get camera image surface",
             )?;
             check(
-                ACaptureSessionOutputContainer_create(&mut camera.container).0,
+                ACaptureSessionOutputContainer_create(&mut self.container).0,
                 "Create camera outputs",
             )?;
             check(
-                ACaptureSessionOutput_create(window, &mut camera.output).0,
+                ACaptureSessionOutput_create(window, &mut self.output).0,
                 "Create camera output",
             )?;
             check(
-                ACaptureSessionOutputContainer_add(camera.container, camera.output).0,
+                ACaptureSessionOutputContainer_add(self.container, self.output).0,
                 "Add camera output",
             )?;
             check(
                 ACameraDevice_createCaptureRequest(
-                    camera.device,
-                    ACameraDevice_request_template::TEMPLATE_PREVIEW,
-                    &mut camera.request,
+                    self.device,
+                    if encoder.is_some() {
+                        ACameraDevice_request_template::TEMPLATE_RECORD
+                    } else {
+                        ACameraDevice_request_template::TEMPLATE_PREVIEW
+                    },
+                    &mut self.request,
                 )
                 .0,
                 "Create camera request",
             )?;
             check(
-                ACameraOutputTarget_create(window, &mut camera.target).0,
+                ACameraOutputTarget_create(window, &mut self.target).0,
                 "Create camera target",
             )?;
             check(
-                ACaptureRequest_addTarget(camera.request, camera.target).0,
+                ACaptureRequest_addTarget(self.request, self.target).0,
                 "Add camera target",
             )?;
+            if let Some(window) = encoder {
+                check(
+                    ACaptureSessionOutput_create(window, &mut self.record_output).0,
+                    "Create recording camera output",
+                )?;
+                check(
+                    ACaptureSessionOutputContainer_add(self.container, self.record_output).0,
+                    "Add recording camera output",
+                )?;
+                check(
+                    ACameraOutputTarget_create(window, &mut self.record_target).0,
+                    "Create recording camera target",
+                )?;
+                check(
+                    ACaptureRequest_addTarget(self.request, self.record_target).0,
+                    "Add recording camera target",
+                )?;
+            }
             let callbacks = ACameraCaptureSession_stateCallbacks {
                 context,
                 onClosed: Some(closed),
                 onReady: Some(state),
                 onActive: Some(state),
             };
-            let mut session = lock(&camera.callbacks.session);
+            let mut session = lock(&self.callbacks.session);
             let mut pointer = ptr::null_mut();
             check(
                 ACameraDevice_createCaptureSession(
-                    camera.device,
-                    camera.container,
+                    self.device,
+                    self.container,
                     &callbacks,
                     &mut pointer,
                 )
@@ -267,14 +317,14 @@ impl Camera {
                     pointer,
                     ptr::null_mut(),
                     1,
-                    &mut camera.request,
+                    &mut self.request,
                     ptr::null_mut(),
                 )
                 .0,
                 "Start camera preview",
             )?;
             drop(session);
-            Ok(camera)
+            Ok(())
         }
     }
 
@@ -335,11 +385,7 @@ impl Camera {
                 });
             }
             let display = shared.rotation.load(Ordering::Acquire) as u32;
-            let rotation = if self.front {
-                (self.sensor + display) % 360
-            } else {
-                (self.sensor + 360 - display) % 360
-            };
+            let rotation = self.orientation(display);
             let (w, h, rgba) = pixels::yuv_rgba(
                 width as usize,
                 height as usize,
@@ -374,6 +420,12 @@ impl Drop for Camera {
             }
             if !self.output.is_null() {
                 ACaptureSessionOutput_free(self.output);
+            }
+            if !self.record_target.is_null() {
+                ACameraOutputTarget_free(self.record_target);
+            }
+            if !self.record_output.is_null() {
+                ACaptureSessionOutput_free(self.record_output);
             }
             if !self.container.is_null() {
                 ACaptureSessionOutputContainer_free(self.container);

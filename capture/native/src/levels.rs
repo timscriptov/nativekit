@@ -7,6 +7,9 @@ pub struct Levels {
     peak: i32,
 }
 impl Levels {
+    pub fn peak(&self) -> i32 {
+        self.peak
+    }
     pub fn push(&mut self, pcm: &[i16], rate: usize) -> i32 {
         if self.bucket == 0 {
             self.bucket = (rate / 10).max(1);

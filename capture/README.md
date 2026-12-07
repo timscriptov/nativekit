@@ -5,11 +5,11 @@ Application code uses the same lifecycle and capture types in `commonMain`.
 `CaptureFactory` is the SDK driver boundary; applications using a supplied window
 host do not implement it.
 
-Android currently supplies Camera2 preview, JPEG capture and AAC-LC microphone
-recording in an M4A container. Device access and encoding run in the native
-engine. The SDK's Android host supplies the OS permission dialogs. Video
-recording and the default capture drivers for the other hosts remain unfinished;
-check `capabilities` before exposing a use case.
+Android supplies Camera2 preview, JPEG capture, AAC-LC microphone recording in
+M4A, and H.264/AAC video in MP4. Device access and encoding run in the native
+engine. The SDK's Android host supplies the OS permission dialogs. Default
+capture drivers for the other hosts remain unfinished; check `capabilities`
+before exposing a use case.
 
 Declare the Android application's intended access in its existing Gradle plugin
 configuration:
@@ -54,11 +54,10 @@ Parents must exist. A recording never overwrites an existing file. Cancellation,
 device loss or encoding failure removes an unfinished file; a successfully
 finalized recording remains available.
 
-`Started` binds capture to window visibility, including a temporary system
-permission dialog. The default, `Resumed`, is stricter: loss of interactive
-foreground state suspends the binding and cancels pending operations. Choose the
-lifecycle policy explicitly for the screen; neither policy keeps recording after
-the window stops.
+The default `Started` policy binds capture to window visibility, including a
+temporary system permission dialog. `Resumed` is an explicit stricter option:
+loss of interactive foreground state suspends the binding and cancels pending
+operations. Neither policy keeps recording after the window stops.
 
 For a camera, bind `Preview` and `ImageCapture`, collect `session.frames`, and
 display a frame's `resource` through the usual UI `Image` widget. The window
@@ -66,7 +65,30 @@ resolves these resources itself. `session.takePhoto()` returns a new JPEG byte
 array from the latest owned preview frame; it does not modify a source file.
 The current Android photo resolution is the selected preview resolution,
 normally 640 × 480, with rotation and front-camera mirroring applied. Full sensor
-resolution, zoom, flash and video are not yet supplied.
+resolution, zoom and flash controls are not yet supplied.
+
+For video, declare both camera and microphone access and bind `VideoCapture`
+(with `Preview` if the screen also needs it). Pass `CaptureKind.VIDEO` or
+`VIDEO_NOTE` to the same `startRecording` method, using a new `.mp4` path.
+Both kinds produce a rectangular MP4; round presentation of a video note belongs
+to the common UI. The recording uses a camera-supported YUV/encoder stream size,
+normally 640 × 480, H.264 Baseline at a requested 30 fps and 2 Mbps, plus mono AAC.
+Actual cadence follows the camera. The MP4 orientation is fixed at recording
+start; the front preview is mirrored and the stored video is unmirrored.
+Select the camera before recording; switching during a recording is unavailable.
+
+Video pause keeps the preview live and closes the microphone. The encoder keeps
+running, but paused samples are omitted. Each resumed video segment waits for a
+keyframe, and both tracks remove the same paused intervals from their timestamps.
+The tracks share a monotonic clock. Microphone hardware timestamps are preferred;
+when unavailable, the input uses a timestamp estimated at its first read.
+Hardware clock accuracy, codec behavior and A/V synchronization still require
+physical device validation.
+
+Encoder output waits in a bounded queue until both MP4 track formats are known.
+Finishing disconnects the camera, drains both encoders and finalizes the container
+before returning `RecordedClip`. A missing track, an encoder stall or a replaced
+destination fails the operation; an unfinished output is removed.
 
 Only the latest frame is retained. `session.analyze` cancels obsolete analysis
 when a newer frame arrives or the lifecycle stops. Hardware release is awaited

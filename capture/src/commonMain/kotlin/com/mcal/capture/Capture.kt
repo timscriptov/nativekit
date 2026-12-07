@@ -91,7 +91,7 @@ public class CaptureException(public val code: CaptureErrorCode, message: String
 public data class CaptureConfiguration(
     public val useCases: Set<CaptureUseCase>,
     public val rearCamera: Boolean = true,
-    public val minimumActiveState: LifecycleState = LifecycleState.Resumed,
+    public val minimumActiveState: LifecycleState = LifecycleState.Started,
 ) {
     init {
         require(useCases.isNotEmpty()) { "At least one capture use case is required" }

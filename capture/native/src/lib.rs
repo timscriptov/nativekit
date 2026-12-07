@@ -14,7 +14,9 @@ use std::{
 mod android;
 mod levels;
 mod output;
+mod packets;
 mod pixels;
+mod timeline;
 
 type Result<T> = std::result::Result<T, String>;
 const RUN: u8 = 0;
@@ -99,6 +101,12 @@ impl Shared {
         p.peak = peak;
         p.waveform = waveform;
     }
+    fn movie(&self, duration: u64, peak: i32, waveform: Vec<i32>) {
+        let mut p = lock(&self.progress);
+        p.duration = p.duration.max(duration);
+        p.peak = peak;
+        p.waveform = waveform;
+    }
     fn image(&self, width: u32, height: u32, rgba: Vec<u8>) -> Result<()> {
         let serial = FRAME_SERIAL
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
@@ -155,7 +163,7 @@ pub unsafe extern "C" fn nk_capture_open(
 ) -> u64 {
     let mut result = 0;
     let status = guarded(|| {
-        if kind > 1
+        if kind > 2
             || !matches!(rotation, 0 | 90 | 180 | 270)
             || length > 32768
             || (length != 0 && path.is_null())
@@ -191,8 +199,10 @@ pub unsafe extern "C" fn nk_capture_open(
                     {
                         if kind == 0 {
                             android::preview(work.clone(), rear != 0)
-                        } else {
+                        } else if kind == 1 {
                             android::record_audio(work.clone(), &path)
+                        } else {
+                            android::record_video(work.clone(), &path, rear != 0)
                         }
                     }
                     #[cfg(not(target_os = "android"))]
@@ -317,7 +327,7 @@ pub unsafe extern "C" fn nk_capture_frame_copy(
 pub extern "C" fn nk_capture_pause(id: u64, paused: u32) -> i32 {
     guarded(|| {
         let session = session(id)?;
-        if session.kind != 1 || lock(&session.shared.progress).done || session.shared.finishing() {
+        if session.kind == 0 || lock(&session.shared.progress).done || session.shared.finishing() {
             return Err("This recording cannot be paused".into());
         }
         session.shared.paused.store(paused != 0, Ordering::Release);

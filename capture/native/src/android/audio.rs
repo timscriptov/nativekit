@@ -1,21 +1,15 @@
+use super::codec::{Codec, Muxer, media};
+use crate::packets::Track;
 use crate::{Result, Shared, levels::Levels, output::Output};
 use ndk_sys::*;
 use std::{
     collections::VecDeque,
-    os::fd::AsRawFd,
     path::Path,
     ptr,
     sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
 
-fn media(code: media_status_t, stage: &str) -> Result<()> {
-    if code.0 == 0 {
-        Ok(())
-    } else {
-        Err(format!("{stage} ({})", code.0))
-    }
-}
 fn audio(code: i32, stage: &str) -> Result<()> {
     if code >= 0 {
         Ok(())
@@ -31,10 +25,11 @@ impl Drop for Builder {
         }
     }
 }
-struct Input {
+pub(super) struct Input {
     stream: *mut AAudioStream,
-    rate: u32,
+    pub(super) rate: u32,
     started: bool,
+    origin_us: Option<i64>,
 }
 impl Drop for Input {
     fn drop(&mut self) {
@@ -47,7 +42,7 @@ impl Drop for Input {
     }
 }
 impl Input {
-    fn open(owner: &Shared) -> Result<Self> {
+    pub(super) fn open(owner: &Shared) -> Result<Self> {
         let mut last = "Microphone is unavailable".to_owned();
         for performance in [
             AAUDIO_PERFORMANCE_MODE_LOW_LATENCY,
@@ -96,6 +91,7 @@ impl Input {
                 stream,
                 rate: AAudioStream_getSampleRate(stream) as u32,
                 started: false,
+                origin_us: None,
             };
             if AAudioStream_getChannelCount(stream) != 1
                 || AAudioStream_getFormat(stream) != AAUDIO_FORMAT_PCM_I16
@@ -130,7 +126,53 @@ impl Input {
             Err("Microphone did not start".into())
         }
     }
-    fn read(&mut self, buffer: &mut [i16]) -> Result<usize> {
+    pub(super) fn read_timed(
+        &mut self,
+        buffer: &mut [i16],
+        owner: &Shared,
+    ) -> Result<(usize, i64)> {
+        let count = self.read(buffer)?;
+        let completed = super::codec::monotonic_us()?;
+        if count == 0 {
+            return Ok((0, completed));
+        }
+        let after = unsafe { AAudioStream_getFramesRead(self.stream) };
+        if after < count as i64 {
+            return Err("Invalid microphone frame position".into());
+        }
+        if self.origin_us.is_none() {
+            // Prefer the hardware capture clock. Some input backends have no timestamp support.
+            for _ in 0..6 {
+                let (mut position, mut ns) = (0, 0);
+                let code =
+                    unsafe { AAudioStream_getTimestamp(self.stream, 1, &mut position, &mut ns) };
+                if code == 0 && position >= 0 && ns > 0 {
+                    let origin = i128::from(ns) / 1000
+                        - i128::from(position) * 1_000_000 / i128::from(self.rate);
+                    self.origin_us =
+                        Some(i64::try_from(origin).map_err(|_| "Microphone clock overflow")?);
+                    break;
+                }
+                if code == AAUDIO_ERROR_UNIMPLEMENTED || owner.finishing() {
+                    break;
+                }
+                std::thread::park_timeout(Duration::from_millis(5));
+            }
+            if self.origin_us.is_none() {
+                let origin =
+                    i128::from(completed) - i128::from(after) * 1_000_000 / i128::from(self.rate);
+                self.origin_us =
+                    Some(i64::try_from(origin).map_err(|_| "Microphone clock overflow")?);
+            }
+        }
+        let first = crate::timeline::sample_time(
+            self.origin_us.unwrap(),
+            (after - count as i64) as u64,
+            self.rate,
+        )?;
+        Ok((count, first))
+    }
+    pub(super) fn read(&mut self, buffer: &mut [i16]) -> Result<usize> {
         unsafe {
             let count = AAudioStream_read(
                 self.stream,
@@ -143,177 +185,6 @@ impl Input {
         }
     }
 }
-struct Format(*mut AMediaFormat);
-impl Drop for Format {
-    fn drop(&mut self) {
-        unsafe {
-            AMediaFormat_delete(self.0);
-        }
-    }
-}
-struct Codec {
-    ptr: *mut AMediaCodec,
-    started: bool,
-}
-impl Drop for Codec {
-    fn drop(&mut self) {
-        unsafe {
-            if self.started {
-                AMediaCodec_stop(self.ptr);
-            }
-            AMediaCodec_delete(self.ptr);
-        }
-    }
-}
-impl Codec {
-    fn aac(rate: u32) -> Result<Self> {
-        unsafe {
-            let ptr = AMediaCodec_createEncoderByType(c"audio/mp4a-latm".as_ptr());
-            if ptr.is_null() {
-                return Err("AAC encoder is unavailable".into());
-            }
-            let mut codec = Self {
-                ptr,
-                started: false,
-            };
-            let format = AMediaFormat_new();
-            if format.is_null() {
-                return Err("Create AAC format".into());
-            }
-            let format = Format(format);
-            AMediaFormat_setString(format.0, c"mime".as_ptr(), c"audio/mp4a-latm".as_ptr());
-            AMediaFormat_setInt32(format.0, c"sample-rate".as_ptr(), rate as i32);
-            AMediaFormat_setInt32(format.0, c"channel-count".as_ptr(), 1);
-            AMediaFormat_setInt32(format.0, c"bitrate".as_ptr(), 64000);
-            AMediaFormat_setInt32(format.0, c"aac-profile".as_ptr(), 2);
-            AMediaFormat_setInt32(format.0, c"max-input-size".as_ptr(), 8192);
-            media(
-                AMediaCodec_configure(
-                    ptr,
-                    format.0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    AMEDIACODEC_CONFIGURE_FLAG_ENCODE as u32,
-                ),
-                "Configure AAC encoder",
-            )?;
-            media(AMediaCodec_start(ptr), "Start AAC encoder")?;
-            codec.started = true;
-            Ok(codec)
-        }
-    }
-}
-struct Muxer {
-    ptr: *mut AMediaMuxer,
-    started: bool,
-    track: Option<usize>,
-    packets: usize,
-}
-impl Drop for Muxer {
-    fn drop(&mut self) {
-        unsafe {
-            if self.started {
-                AMediaMuxer_stop(self.ptr);
-            }
-            AMediaMuxer_delete(self.ptr);
-        }
-    }
-}
-impl Muxer {
-    fn new(output: &Output) -> Result<Self> {
-        unsafe {
-            let ptr = AMediaMuxer_new(
-                output.file.as_raw_fd(),
-                OutputFormat::AMEDIAMUXER_OUTPUT_FORMAT_MPEG_4,
-            );
-            if ptr.is_null() {
-                return Err("Create M4A container".into());
-            }
-            Ok(Self {
-                ptr,
-                started: false,
-                track: None,
-                packets: 0,
-            })
-        }
-    }
-    fn drain(&mut self, codec: &Codec) -> Result<bool> {
-        unsafe {
-            loop {
-                let mut info: AMediaCodecBufferInfo = std::mem::zeroed();
-                let index = AMediaCodec_dequeueOutputBuffer(codec.ptr, &mut info, 0);
-                if index == AMEDIACODEC_INFO_TRY_AGAIN_LATER as isize {
-                    return Ok(false);
-                }
-                if index == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED as isize {
-                    continue;
-                }
-                if index == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED as isize {
-                    if self.started {
-                        return Err("AAC output format changed during recording".into());
-                    }
-                    let format = AMediaCodec_getOutputFormat(codec.ptr);
-                    if format.is_null() {
-                        return Err("AAC output format is unavailable".into());
-                    }
-                    let format = Format(format);
-                    let track = AMediaMuxer_addTrack(self.ptr, format.0);
-                    if track < 0 {
-                        return Err(format!("Add M4A audio track ({track})"));
-                    }
-                    self.track = Some(track as usize);
-                    media(AMediaMuxer_start(self.ptr), "Start M4A container")?;
-                    self.started = true;
-                    continue;
-                }
-                if index < 0 {
-                    return Err(format!("Read AAC encoder ({index})"));
-                }
-                let result: Result<bool> = (|| {
-                    let eos = info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM as u32 != 0;
-                    if info.size > 0
-                        && info.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG as u32 == 0
-                    {
-                        if info.offset < 0 {
-                            return Err("AAC buffer offset is invalid".into());
-                        }
-                        let mut capacity = 0;
-                        let buffer =
-                            AMediaCodec_getOutputBuffer(codec.ptr, index as usize, &mut capacity);
-                        let end = (info.offset as usize)
-                            .checked_add(info.size as usize)
-                            .ok_or("AAC buffer size overflow")?;
-                        if buffer.is_null() || end > capacity {
-                            return Err("AAC buffer is truncated".into());
-                        }
-                        let track = self.track.ok_or("AAC track was not configured")?;
-                        media(
-                            AMediaMuxer_writeSampleData(self.ptr, track, buffer, &info),
-                            "Write M4A audio",
-                        )?;
-                        self.packets += 1;
-                    }
-                    Ok(eos)
-                })();
-                let released = AMediaCodec_releaseOutputBuffer(codec.ptr, index as usize, false);
-                let eos = result?;
-                media(released, "Release AAC output")?;
-                if eos {
-                    return Ok(true);
-                }
-            }
-        }
-    }
-    fn finish(&mut self) -> Result<()> {
-        if !self.started || self.packets == 0 {
-            return Err("No audio was recorded".into());
-        }
-        let code = unsafe { AMediaMuxer_stop(self.ptr) };
-        self.started = false;
-        media(code, "Finalize M4A container")
-    }
-}
-
 pub fn record(shared: Arc<Shared>, path: &Path) -> Result<()> {
     if shared.finishing() {
         return Err("No audio was recorded".into());
@@ -322,7 +193,7 @@ pub fn record(shared: Arc<Shared>, path: &Path) -> Result<()> {
     let input = Input::open(&shared)?;
     let rate = input.rate;
     let codec = Codec::aac(rate)?;
-    let mut muxer = Muxer::new(&output)?;
+    let mut muxer = Muxer::new(&output, false, None)?;
     let mut input = Some(input);
     let mut pcm = VecDeque::<i16>::new();
     let mut samples = [0i16; 960];
@@ -406,7 +277,7 @@ pub fn record(shared: Arc<Shared>, path: &Path) -> Result<()> {
         if paused {
             shared.audio(written, rate, 0, levels.snapshot());
         }
-        if muxer.drain(&codec)? {
+        if muxer.drain(&codec, Track::Audio, |pts, _| Ok((pts >= 0).then_some(pts)))? {
             break;
         }
         if stopping {

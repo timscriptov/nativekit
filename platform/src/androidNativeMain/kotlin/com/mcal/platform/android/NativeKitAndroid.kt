@@ -232,6 +232,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
             release { fonts?.close() }
             release { if (created) application.closed() }
         }
+        release { window?.clearImageCache() }
         window = null; scene = null; scope = null
     }
 }

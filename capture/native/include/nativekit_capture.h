@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 uint32_t nk_capture_abi_version(void);
-/* kind=0 camera preview, kind=1 microphone/AAC. Output paths must not exist. */
+/* kind=0 camera preview, kind=1 microphone/AAC, kind=2 H.264/AAC video. Output paths must not exist. */
 uint64_t nk_capture_open(uint32_t kind,const uint8_t *path,size_t length,uint32_t rear,uint32_t rotation);
 /* out: duration_ms, peak 0..255, phase (0 opening,1 active,2 paused,3 finished,4 failed,5 cancelled). */
 int32_t nk_capture_poll(uint64_t handle,int64_t out[3]);

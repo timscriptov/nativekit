@@ -28,6 +28,19 @@ impl Output {
         self.file
             .sync_all()
             .map_err(|e| format!("Finalize recording output: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let own = self
+                .file
+                .metadata()
+                .map_err(|e| format!("Read recording file identity: {e}"))?;
+            let current = std::fs::symlink_metadata(&self.path)
+                .map_err(|e| format!("Recording destination changed: {e}"))?;
+            if own.dev() != current.dev() || own.ino() != current.ino() {
+                return Err("Recording destination was replaced".into());
+            }
+        }
         self.committed = true;
         Ok(())
     }
@@ -91,6 +104,19 @@ mod tests {
             output.commit().unwrap();
         }
         assert_eq!(std::fs::read(&p).unwrap(), b"final");
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn a_replaced_destination_cannot_be_reported_as_a_successful_recording() {
+        let p = path();
+        let mut output = Output::create(&p).unwrap();
+        output.file.write_all(b"recording").unwrap();
+        std::fs::remove_file(&p).unwrap();
+        std::fs::write(&p, b"replacement").unwrap();
+        assert!(output.commit().is_err());
+        drop(output);
+        assert_eq!(std::fs::read(&p).unwrap(), b"replacement");
         std::fs::remove_file(&p).unwrap();
     }
 }

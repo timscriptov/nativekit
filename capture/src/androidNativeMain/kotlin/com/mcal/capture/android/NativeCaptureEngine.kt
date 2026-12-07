@@ -66,13 +66,13 @@ internal class NativeCaptureEngine private constructor(private val library: COpa
     fun rotation(handle: ULong, value: Int) { check(rotateFn(handle, value.toUInt())) }
     fun cancel(handle: ULong) { cancelFn(handle) }
     fun close(handle: ULong) { closeFn(handle) }
-    fun finish(handle: ULong, path: String): RecordedClip {
+    fun finish(handle: ULong, path: String, mime: String): RecordedClip {
         val result = ClipBox()
         val ref = StableRef.create(result)
         try { check(finishFn(handle, staticCFunction(::clipResult), ref.asCPointer())) }
         finally { ref.dispose() }
         result.error?.let { throw it }
-        return RecordedClip(path, "audio/mp4", checkNotNull(result.duration), checkNotNull(result.waveform))
+        return RecordedClip(path, mime, checkNotNull(result.duration), checkNotNull(result.waveform))
     }
     fun jpeg(frame: VideoFrame): ByteArray {
         require(frame.width > 0 && frame.height > 0 && frame.width.toLong() * frame.height * 4 == frame.rgba.size.toLong())
