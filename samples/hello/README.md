@@ -1,6 +1,6 @@
 # Hello NativeKit
 
-A standalone application using the published `0.1.0-alpha.11` SDK. Application
+A standalone application using the published `0.1.0-alpha.14` SDK. Application
 code lives in `src/commonMain`; the NativeKit Gradle plugin supplies the Android
 launcher, window, wgpu renderer, fonts, input, system text editor, clipboard and
 lifecycle. The common screen includes ordinary, multiline and password fields.
@@ -19,7 +19,7 @@ The debug APK is written to `build/outputs/apk/debug/` in this directory and
 contains ARM64 and x86_64 native libraries. Capture and other unfinished system
 services are outside this sample's scope.
 
-A fresh public Maven build at this SDK version passed APK signature, native
+A fresh public Maven build at SDK `0.1.0-alpha.11` passed APK signature, native
 entrypoint, runtime/font/license and 16 KiB alignment checks for both ABIs.
 Its R8 build retained all fourteen JNI methods with matching descriptors.
 Physical Android device execution remains unverified.

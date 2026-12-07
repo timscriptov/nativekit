@@ -14,6 +14,9 @@ public class CaptureProvider(private val factory: CaptureFactory) {
     private var current: CaptureSession? = null
     public val capabilities: CaptureCapabilities get() = factory.captureCapabilities
 
+    /** File suffix for this host's recording container, without the leading dot. */
+    public fun recordingExtension(kind: CaptureKind): String = factory.recordingExtension(kind)
+
     /**
      * The scope must have a Job and the dispatcher required by the system backend.
      * Destruction/cancellation releases devices. Backgrounding cancels an unfinished recording;

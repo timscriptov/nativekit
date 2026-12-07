@@ -48,11 +48,11 @@ launcher and packages the native engines. The Android host also supplies softwar
 plain-text clipboard operations. The plugin packages its SDK-owned system editor
 and JNI keep rules; applications still use the common text-field API.
 Android also supplies the first default camera and microphone drivers: Camera2
-preview, JPEG capture and AAC-LC/M4A voice recording. The plugin declares the
+preview, JPEG capture, AAC-LC/M4A voice and H.264/AAC/MP4 video recording. The plugin declares the
 requested access and packages the native driver; the application uses
 `window.capture` and application storage from common code. See
 [capture usage and current limitations](capture/README.md).
-Video recording, capture on other hosts and other system services remain unfinished.
+Capture on other hosts and other system services remain unfinished.
 The SDK also has a browser window host using the same
 common application screen API. Its plugin generates the Wasm entrypoint, page
 and runtime resource packaging from `applicationFactory`. It selects WebGPU,
@@ -82,7 +82,7 @@ Use the same published version for every NativeKit module. For example, in a
 Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
-val nativeKit = "0.1.0-alpha.13"
+val nativeKit = "0.1.0-alpha.14"
 kotlin.sourceSets.getByName("commonMain").dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
@@ -111,7 +111,7 @@ tests in Chrome. This verifies those components, not the unfinished system hosts
 ## Android application
 
 The standalone [hello sample](samples/hello) uses the published
-`0.1.0-alpha.13` SDK. Its only application source is in `commonMain`.
+`0.1.0-alpha.14` SDK. Its only application source is in `commonMain`.
 NativeKit supplies the NativeActivity entrypoint, manifest, native window,
 rendering, fonts, normalized input, system text editing, clipboard and lifecycle.
 No application-owned Android adapter is required for these features.
@@ -145,7 +145,7 @@ dependencyResolutionManagement {
 Apply the plugin in `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.13" }
+plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.14" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     applicationId.set("com.example.hello")
@@ -222,7 +222,7 @@ these automatic downloads.
 In `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.browser") version "0.1.0-alpha.13" }
+plugins { id("com.mcal.nativekit.browser") version "0.1.0-alpha.14" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     label.set("Hello")

@@ -40,7 +40,8 @@ val session = window.capture.bindToLifecycle(
     ),
 )
 // Invoke after state reports Ready, for example from the Record button.
-session.startRecording(CaptureOutput(files, "recordings/voice.m4a"), CaptureKind.VOICE)
+val extension = window.capture.recordingExtension(CaptureKind.VOICE)
+session.startRecording(CaptureOutput(files, "recordings/voice.$extension"), CaptureKind.VOICE)
 session.pauseRecording(true)
 session.pauseRecording(false)
 val clip = session.finishRecording()
@@ -50,7 +51,8 @@ session.shutdown()
 
 The storage ID is the same one used for the application's other files. Paths are
 portable, relative file paths, with no OS directories in application code.
-Parents must exist. A recording never overwrites an existing file. Cancellation,
+Use `recordingExtension(kind)` to choose the host's container suffix from common
+code; no platform check is needed. Parents must exist. A recording never overwrites an existing file. Cancellation,
 device loss or encoding failure removes an unfinished file; a successfully
 finalized recording remains available.
 
@@ -69,7 +71,8 @@ resolution, zoom and flash controls are not yet supplied.
 
 For video, declare both camera and microphone access and bind `VideoCapture`
 (with `Preview` if the screen also needs it). Pass `CaptureKind.VIDEO` or
-`VIDEO_NOTE` to the same `startRecording` method, using a new `.mp4` path.
+`VIDEO_NOTE` to the same `startRecording` method, using a new path with the
+provider's `recordingExtension(kind)` suffix (`mp4` on Android).
 Both kinds produce a rectangular MP4; round presentation of a video note belongs
 to the common UI. The recording uses a camera-supported YUV/encoder stream size,
 normally 640 × 480, H.264 Baseline at a requested 30 fps and 2 Mbps, plus mono AAC.

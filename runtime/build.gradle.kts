@@ -115,7 +115,7 @@ targets.filter { it.startsWith("androidNative") }.forEach { target ->
         artifact(archive.flatMap { it.archive }) { extension = "zip"; builtBy(archive) }
         pom {
             this.name.set("NativeKit capture runtime for $target")
-            description.set("Native Android Camera2, JPEG and AAudio/AAC capture, ABI 1, for $target")
+            description.set("Native Android Camera2, JPEG, AAC and H.264/MP4 capture, ABI 1, for $target")
         }
     }
 }
