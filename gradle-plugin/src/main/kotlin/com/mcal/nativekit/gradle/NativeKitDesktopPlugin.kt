@@ -132,6 +132,9 @@ public class NativeKitDesktopPlugin : Plugin<Project> {
                 }
                 target.binaries.executable {
                     baseName = "nativekit-app"; entryPoint = "com.mcal.nativekit.launcher.main"
+                    // Common QR/ZIP factories discover the packaged combined engine,
+                    // including when the installed executable starts from another directory.
+                    linkerOpts("-Wl,-rpath,\$ORIGIN/lib")
                     val variant = buildType.name.lowercase().replaceFirstChar(Char::uppercaseChar)
                     val install = tasks.register("installNativeKit$capital$variant", Sync::class.java) {
                         it.dependsOn(linkTaskProvider, resources)

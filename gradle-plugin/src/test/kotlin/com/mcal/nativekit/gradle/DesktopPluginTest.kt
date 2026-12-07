@@ -16,6 +16,15 @@ class DesktopPluginTest {
                 nativekit { applicationFactory.set("example.Demo"); label.set("Desktop demo") }
                 check(!plugins.hasPlugin("com.android.application"))
                 check(kotlin.targets.names.containsAll(listOf("linuxX64", "linuxArm64")))
+                val packagedRuntimePath = "-Wl,-rpath," + '$' + "ORIGIN/lib"
+                for (targetName in listOf("linuxX64", "linuxArm64")) {
+                    val target = kotlin.targets.getByName(targetName) as org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+                    val executables = target.binaries.filterIsInstance<org.jetbrains.kotlin.gradle.plugin.mpp.Executable>()
+                    check(executables.size == 2)
+                    check(executables.all { packagedRuntimePath in it.linkerOpts }) {
+                        executables.map { it.name + ": " + it.linkerOpts }.joinToString()
+                    }
+                }
             """.trimIndent())
             val result = GradleRunner.create().withProjectDir(root).withPluginClasspath()
                 .withEnvironment(System.getenv().toMutableMap().apply { remove("ANDROID_HOME"); remove("ANDROID_SDK_ROOT") })

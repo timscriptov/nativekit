@@ -83,6 +83,9 @@ Linux publications carry the SDL ABI as an automatic native KLIB dependency.
 Its separate Maven identity avoids classifier collisions in repository metadata;
 application builds need no additional dependency or metadata rule. SDK publishers
 run `:platform:verifyLinuxPublications` before publishing.
+The desktop plugin also sets the executable runtime search path to `$ORIGIN/lib`,
+so common QR/ZIP factories can locate the installed engine from another working
+directory without configuring `LD_LIBRARY_PATH`.
 
 The `0.1.0-alpha.11` host built a signed APK for ARM64 and x86_64 in an isolated
 public Maven application with only common source. Its signature, native
