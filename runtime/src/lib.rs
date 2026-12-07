@@ -1,4 +1,4 @@
-//! One native binary for the graphics, font, QR, ZIP and network libraries.
+//! One native binary for graphics, fonts, QR, ZIP, networking and audio.
 //! Keeping their entry points reachable also permits one Apple static archive,
 //! with one copy of the Rust runtime.
 
@@ -13,10 +13,11 @@ pub extern "C" fn nk_runtime_abi_version() -> u32 {
 ///
 /// # Safety
 /// `name` must identify `length` readable bytes; it may be null only for length zero.
-/// The result has the signature in the corresponding renderer/text/QR/ZIP/net C header.
+/// The result has the signature in the corresponding engine's C header.
 #[cfg(not(target_arch = "wasm32"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *const c_void {
+    use nativekit_audio::ffi::*;
     use nativekit_net::ffi::*;
     use nativekit_qr::*;
     use nativekit_renderer::native::*;
@@ -126,6 +127,27 @@ pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *c
         nk_net_udp_send,
         nk_net_udp_message_info_copy_json,
         nk_net_udp_message_read,
+        nk_audio_abi_version,
+        nk_audio_error_copy_json,
+        nk_audio_runtime_create,
+        nk_audio_runtime_set_waker,
+        nk_audio_runtime_state,
+        nk_audio_runtime_now_ns,
+        nk_audio_runtime_error_copy_json,
+        nk_audio_devices_copy_json,
+        nk_audio_devices_refresh,
+        nk_audio_runtime_close,
+        nk_audio_runtime_release,
+        nk_audio_stream_open,
+        nk_audio_stream_state,
+        nk_audio_stream_head_copy_json,
+        nk_audio_stream_stats_copy_json,
+        nk_audio_stream_close,
+        nk_audio_stream_finished,
+        nk_audio_stream_release,
+        nk_audio_output_write,
+        nk_audio_input_read,
+        nk_audio_android_initialize,
     )
 }
 
@@ -140,6 +162,7 @@ mod tests {
             "nk_qr_abi_version",
             "nk_zip_abi_version",
             "nk_net_abi_version",
+            "nk_audio_abi_version",
         ] {
             let entry = unsafe { nk_runtime_lookup(name.as_ptr(), name.len()) };
             assert!(!entry.is_null());
@@ -204,6 +227,25 @@ mod tests {
         assert!(unsafe { nk_runtime_lookup(b"unknown".as_ptr(), 7) }.is_null());
         assert!(unsafe { nk_runtime_lookup(std::ptr::null(), 3) }.is_null());
         assert!(unsafe { nk_runtime_lookup(b"x".as_ptr(), 129) }.is_null());
+    }
+
+    #[test]
+    fn audio_entries_retain_the_native_driver_in_the_shared_binary() {
+        // The installed C header is the driver boundary, including target-only
+        // operations that report Unsupported when called on another host.
+        let header = include_str!("../../audio/native/include/nativekit_audio.h");
+        let mut count = 0;
+        for line in header.lines().filter(|line| {
+            line.starts_with("int64_t nk_audio_") || line.starts_with("uint32_t nk_audio_")
+        }) {
+            let name = line.split_once(' ').unwrap().1.split_once('(').unwrap().0;
+            assert!(
+                !unsafe { nk_runtime_lookup(name.as_ptr(), name.len()) }.is_null(),
+                "Missing {name}"
+            );
+            count += 1;
+        }
+        assert_eq!(count, 21);
     }
 
     #[test]
