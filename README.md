@@ -79,7 +79,7 @@ Use the same published version for every NativeKit module. For example, in a
 Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
-val nativeKit = "0.1.0-alpha.10"
+val nativeKit = "0.1.0-alpha.11"
 kotlin.sourceSets.getByName("commonMain").dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
@@ -108,7 +108,7 @@ tests in Chrome. This verifies those components, not the unfinished system hosts
 ## Android application
 
 The standalone [hello sample](samples/hello) uses the published
-`0.1.0-alpha.10` SDK. Its only application source is in `commonMain`.
+`0.1.0-alpha.11` SDK. Its only application source is in `commonMain`.
 NativeKit supplies the NativeActivity entrypoint, manifest, native window,
 rendering, fonts, normalized input, system text editing, clipboard and lifecycle.
 No application-owned Android adapter is required for these features.
@@ -142,7 +142,7 @@ dependencyResolutionManagement {
 Apply the plugin in `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.10" }
+plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.11" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     applicationId.set("com.example.hello")
@@ -173,7 +173,7 @@ Use JDK 17, Gradle 8.14.4 and Android SDK 36. The plugin pins NDK
 ./gradlew -p samples/hello assembleDebug
 ```
 
-A staged Maven consumer at `0.1.0-alpha.10` built a signed APK with ordinary,
+A staged Maven consumer at `0.1.0-alpha.11` built a signed APK with ordinary,
 multiline and password fields from one common application source. Both ARM64
 and x86_64 entrypoints, runtime/font/license packaging, APK signature and
 16 KiB alignment passed inspection. R8 was enabled; all fourteen JNI methods
@@ -211,7 +211,7 @@ these automatic downloads.
 In `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.browser") version "0.1.0-alpha.10" }
+plugins { id("com.mcal.nativekit.browser") version "0.1.0-alpha.11" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     label.set("Hello")

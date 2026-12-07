@@ -1,6 +1,6 @@
 # NativeKit application plugin
 
-Published as `com.github.timscriptov.nativekit:gradle-plugin:0.1.0-alpha.10`.
+Published as `com.github.timscriptov.nativekit:gradle-plugin:0.1.0-alpha.11`.
 See the [application setup](../README.md#android-application) and standalone
 [hello sample](../samples/hello).
 
