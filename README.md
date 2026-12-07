@@ -15,6 +15,7 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | `capture` | Android/browser camera, JPEG, voice/video recording, lifecycle binding and bounded analysis |
 | `io` | Application storage, streaming directories, asynchronous byte streams and random-access files |
 | `net` | HTTP/HTTPS through shared Native/Fetch factories; source-only, runtime packaging in progress |
+| `audio` | Shared PCM streams, Native/WebAudio drivers and window-owned microphone lifetime; source APIs under development |
 | `zip` | Streaming ZIP/ZIP64 archives through one Native/Wasm API and asynchronous IO |
 | `runtime-core` | Awaited asynchronous resource disposal and explicit resource owners |
 | `qr` | Text/binary QR encoding and recognition with a shared Rust engine on Native/Wasm |
@@ -497,8 +498,10 @@ NATIVEKIT_WGPU_LIBRARY="$PWD/renderer/target/debug/libnativekit_renderer.so" \
   ./gradlew :rhi:linuxX64Test -PwgpuTests=true
 ```
 
-`runtime` bundles the independently usable graphics, text, QR and ZIP crates into one
-native binary. Build it with `cargo build --locked --manifest-path runtime/Cargo.toml`
+`runtime` source bundles the independently usable graphics, text, QR, ZIP, networking
+and audio crates into one native binary. Network/audio source changes await a future
+SDK release; the existing pinned runtime archives are unchanged. Build it with
+`cargo build --locked --manifest-path runtime/Cargo.toml`
 and pass the same library path to their typed factories. The loaders validate the runtime ABI and resolve
 entry points through `nk_runtime_lookup`. The combined static archive includes
 one Rust runtime, rather than linking independent Rust static libraries.

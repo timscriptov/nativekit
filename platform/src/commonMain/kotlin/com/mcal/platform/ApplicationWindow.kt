@@ -2,6 +2,8 @@ package com.mcal.platform
 
 import com.mcal.input.InputDispatcher
 import com.mcal.capture.*
+import com.mcal.audio.AudioOwner
+import com.mcal.audio.AudioHostApi
 import com.mcal.lifecycle.Lifecycle
 import com.mcal.lifecycle.LifecycleOwner
 import com.mcal.ui.UiScope
@@ -16,14 +18,20 @@ public interface NativeKitApplication {
 }
 
 /** One activity/window owner, retained while its rendering surface is replaced. */
+@OptIn(AudioHostApi::class)
 public class ApplicationWindow internal constructor(
     public val scene: UiScene,
     public val input: InputDispatcher,
-    public val scope: CoroutineScope,
+    scope: CoroutineScope,
     override val lifecycle: Lifecycle,
     private val captureFactory: CaptureFactory = UnavailableCapture,
+    prepareAudio: () -> Unit = {},
+    requestAudioInput: suspend () -> Unit = {},
     private val requestClose: () -> Unit,
 ) : LifecycleOwner {
+    /** Shared PCM API with window-owned permissions, microphone visibility and teardown. */
+    public val audio: AudioOwner = AudioOwner(scope, lifecycle, prepareAudio, requestAudioInput)
+    public val scope: CoroutineScope = CoroutineScope(scope.coroutineContext + audio)
     /** Window-owned system camera/microphone provider. No application platform adapter is needed. */
     public val capture: CaptureProvider = CaptureProvider(captureFactory)
     /** Optional dynamic RGBA sources, e.g. a decoded image or camera frame. */

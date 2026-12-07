@@ -51,6 +51,13 @@ public class AndroidCaptureFactory(
         if (mask != 0) permissions.request(mask)
         alive()
     }
+    /** PCM input needs the microphone grant, independently of optional file encoders. */
+    public suspend fun requestMicrophoneAccess() {
+        alive()
+        if (enabled and 2 == 0) throw CaptureException(CaptureErrorCode.Configuration, "Microphone access is not enabled for this application")
+        permissions.request(2)
+        alive()
+    }
     override fun recordingExtension(kind: CaptureKind): String = if (kind == CaptureKind.VOICE) "m4a" else "mp4"
     override fun camera(rear: Boolean): CameraPreview {
         alive(); check(captureCapabilities.photo)

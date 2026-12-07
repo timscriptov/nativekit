@@ -3,9 +3,10 @@
 This module is under development. The native PCM engine uses
 [CPAL 0.18.2](https://github.com/RustAudio/cpal) (Apache-2.0) for device I/O and
 [rtrb 0.4.1](https://github.com/mgeier/rtrb) (MIT OR Apache-2.0) for bounded frame queues.
-The common Kotlin PCM API has supplied Native and browser drivers. Shared-runtime
-packaging and mobile host/permission integration are still in progress. This is
-not a completed SDK release; the native C ABI remains an internal driver boundary.
+The common Kotlin PCM API has supplied Native and browser drivers. The shared
+Rust runtime retains the native driver and its 21 C ABI entries. These source
+changes await a future SDK release; existing pinned runtime archives are unchanged.
+The C ABI remains an internal driver boundary.
 
 Application code uses `com.mcal.audio.AudioRuntime`, `AudioOutput` and `AudioInput`.
 `AudioRuntime.open()` selects the SDK driver; applications do not implement a
@@ -24,6 +25,24 @@ try {
     audio.closeAndJoin()
 }
 ```
+
+In a NativeKit window, use `window.audio.open()` or call `AudioRuntime.open()`
+from `window.scope`; the latter inherits the same audio owner. The owner joins
+all runtime teardown before the window's parent job completes. Stopping a window
+closes microphone streams and cancels pending input requests. Returning to the
+window does not restart recording: opening a new input is explicit and waits for
+the previous input's disposal. Pausing a still-visible window, including for a
+permission dialog, preserves the pending request. Output can continue while
+stopped, subject to the OS background policy.
+
+On the first audio open, the Android host initializes CPAL with one process-owned
+JNI global reference to `ApplicationContext` and retains its matching native library. It does not retain
+an Activity or its thread-local JNI environment. Activity recreation reuses this
+process initialization. Microphone access uses the SDK's existing permission
+broker; raw PCM does not require the recording encoder. Applications declare
+microphone access through the application plugin and use the same common API.
+Creating a window without using audio does not load or initialize the audio driver.
+Initialization errors are returned by the audio open operation.
 
 Offsets, counts and positions are whole frames. `write` accepts a prefix and waits
 when its queue is full; `writeFully` sends the entire region. Cancellation can
@@ -55,8 +74,9 @@ bounded. A lost, rerouted or invalidated device terminates that stream; reopenin
 is explicit. The engine does not silently switch or restart a microphone.
 
 Native driver compilation and tests do not establish device behavior on another
-OS. Input permissions and platform audio-session policy must be supplied by the
-SDK host before this module is presented as an application-facing library.
+OS. Apple audio-session and microphone permission integration remain unfinished,
+as do the higher-level mixer and effects APIs. Android device execution and
+Apple/Windows host execution have not been verified.
 
 Linux uses CPAL's ALSA backend and requires the system `libasound` runtime. ALSA
 may route through PipeWire or PulseAudio according to the machine's configuration.

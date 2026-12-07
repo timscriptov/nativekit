@@ -4,8 +4,14 @@ package com.mcal.platform.android
 import com.mcal.input.InputDispatcher
 import com.mcal.capture.android.AndroidCaptureFactory
 import com.mcal.capture.android.AndroidCaptureHostApi
+import com.mcal.capture.CaptureException
+import com.mcal.capture.CaptureErrorCode
 import com.mcal.io.AndroidStorage
 import com.mcal.io.AndroidStorageHostApi
+import com.mcal.audio.AudioHostApi
+import com.mcal.audio.AudioException
+import com.mcal.audio.AudioFailure
+import com.mcal.audio.android.AndroidAudio
 import com.mcal.lifecycle.*
 import com.mcal.platform.*
 import com.mcal.rhi.*
@@ -35,7 +41,7 @@ public object NativeKitAndroid {
     }
 }
 
-@OptIn(AndroidCaptureHostApi::class)
+@OptIn(AndroidCaptureHostApi::class, AudioHostApi::class)
 private class AndroidWindowHost(private val activity: COpaquePointer, private val application: NativeKitApplication) {
     private val host: AndroidActivity
     private val input = InputDispatcher()
@@ -88,7 +94,20 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
                 forceDraw = true; schedule()
             }
             capture = devices
-            val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle, devices) {
+            val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle, devices,
+                prepareAudio = { AndroidAudio.initialize(activity) },
+                requestAudioInput = {
+                    try { devices.requestMicrophoneAccess() }
+                    catch (error: CaptureException) {
+                        val code = when (error.code) {
+                            CaptureErrorCode.PermissionDenied, CaptureErrorCode.PermissionBlocked -> AudioFailure.PermissionDenied
+                            CaptureErrorCode.Inactive, CaptureErrorCode.Interrupted -> AudioFailure.Interrupted
+                            CaptureErrorCode.Unsupported, CaptureErrorCode.Configuration -> AudioFailure.Unsupported
+                            else -> AudioFailure.Backend
+                        }
+                        throw AudioException(code, error.message ?: "Android microphone access failed", error)
+                    }
+                }) {
                 dispatcher.dispatch(EmptyCoroutineContext, Runnable { if (!destroyed) host.finish() })
             }
             window = appWindow
