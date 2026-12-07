@@ -1,0 +1,3 @@
+headers = nativekit_sdl2_windows.h
+headerFilter = nativekit_sdl2.h nativekit_sdl2_windows.h
+package = com.mcal.platform.sdl

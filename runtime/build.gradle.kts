@@ -77,6 +77,22 @@ val nativeTargets = listOf("linuxX64", "linuxArm64", "androidNativeArm64", "andr
     "iosArm64", "iosSimulatorArm64", "macosArm64", "macosX64", "mingwX64")
 val targets = if ("all" in requested) nativeTargets else nativeTargets.filter { it in requested }
 
+if ("mingwX64" in targets) {
+    val sdl = tasks.register<FetchRuntimeArchive>("fetchWindowsSdlRuntime") {
+        downloadUrl.set(manifest.getProperty("desktopSdl.mingwX64.url"))
+        expectedSha256.set(manifest.getProperty("desktopSdl.mingwX64.sha256"))
+        archive.set(layout.buildDirectory.file("downloads/${manifest.getProperty("desktopSdl.mingwX64.archive")}"))
+    }
+    publishing.publications.create<MavenPublication>("sdl2MingwX64") {
+        artifactId = "runtime-sdl2-mingwx64"
+        artifact(sdl.flatMap { it.archive }) { extension = "zip"; builtBy(sdl) }
+        pom {
+            name.set("SDL2 runtime for NativeKit Windows")
+            description.set("Unmodified official Win64 SDL2 distribution with its upstream notice")
+        }
+    }
+}
+
 targets.filter { it == "linuxX64" || it == "linuxArm64" }.forEach { target ->
     tasks.register<FetchRuntimeArchive>("fetch${target.replaceFirstChar(Char::uppercaseChar)}SdlInterop") {
         val name = manifest.getProperty("sdlInterop.$target.archive")

@@ -2,6 +2,7 @@
 package com.mcal.platform.linux
 
 import com.mcal.input.*
+import com.mcal.platform.desktop.*
 import com.mcal.platform.*
 import com.mcal.platform.sdl.*
 import com.mcal.rhi.WgpuBackend
@@ -19,23 +20,25 @@ private fun options(backend: WgpuBackend = WgpuBackend.Auto): LinuxWindowOptions
     return LinuxWindowOptions("NativeKit isolated host test", 480, 360, backend, software = true,
         resourcesDirectory = assets, runtimePath = "$assets/lib/libnativekit_runtime.so")
 }
-private fun send(host: LinuxWindowHost, fill: nk_sdl_event.() -> Unit) = memScoped {
+private fun send(host: DesktopWindowHost, fill: nk_sdl_event.() -> Unit) = memScoped {
     val event = alloc<nk_sdl_event>(); event.fill(); check(host.sdl.push(event.ptr) == 1)
 }
 
 class LinuxWindowTest {
     @Test fun nativeViewportRetainsDrawableDimensionsInsteadOfCanvasDownsampling() {
-        assertEquals(Triple(7680, 4320, 2f), linuxViewport(3840, 7680, 4320, 8192))
-        assertEquals(Triple(0, 0, 1f), linuxViewport(0, 0, 0, 8192))
-        assertFailsWith<WgpuResourceLimitException> { linuxViewport(8192, 16384, 8192, 8192) }
+        assertEquals(Triple(7680, 4320, 2f), desktopViewport(3840, 7680, 4320, 8192))
+        assertEquals(Triple(0, 0, 1f), desktopViewport(0, 0, 0, 8192))
+        assertFailsWith<WgpuResourceLimitException> { desktopViewport(8192, 16384, 8192, 8192) }
     }
     @Test fun windowRendersRoutesInputResizesAndAwaitsOwnerFinalizers() {
-        lateinit var host: LinuxWindowHost
+        lateinit var host: DesktopWindowHost
         var creates = 0; var closes = 0; var finalizer = false
         val count = mutableStateOf(0); val text = mutableStateOf("")
         val events = mutableListOf<InputEvent>()
+        lateinit var closingWindow: ApplicationWindow
         val application = object : NativeKitApplication {
             override fun create(window: ApplicationWindow) {
+                closingWindow = window
                 creates++
                 val owner = pthread_self()
                 window.input.listen { events += it; false }
@@ -80,9 +83,13 @@ class LinuxWindowTest {
                     window.close()
                 }
             }
-            override fun closed() { assertTrue(finalizer); closes++ }
+            override fun closed() {
+                assertTrue(finalizer)
+                closingWindow.close(); closingWindow.close()
+                closes++
+            }
         }
-        host = LinuxWindowHost(application, options()); host.run()
+        host = DesktopWindowHost(application, options().desktop()); host.run()
         assertEquals(1, creates); assertEquals(1, closes); assertTrue(finalizer)
         assertTrue(events.filterIsInstance<InputEvent.Text>().any { it.text == "Привет🦀" })
     }

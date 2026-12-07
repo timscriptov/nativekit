@@ -1,25 +1,23 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
-package com.mcal.platform.linux
+package com.mcal.platform.desktop
 
 import com.mcal.platform.sdl.*
 import com.mcal.rhi.WgpuSurface
 import kotlinx.cinterop.*
-import platform.posix.*
 
 /** SDL2's stable C ABI. Consumers need its runtime, never development headers or an adapter. */
 internal class Sdl : AutoCloseable {
-    private val library = dlopen("libSDL2-2.0.so.0", RTLD_NOW or RTLD_LOCAL)
-        ?: error("NativeKit requires the SDL2 runtime (2.26 or newer): ${dlerror()?.toKString()}")
+    private val library = desktopSdlLibrary()
     private var closed = false
     private var initialized = false
-    private var x11: COpaquePointer? = null
-    private fun symbol(name: String): COpaquePointer = dlsym(library, name) ?: run {
+    private fun symbol(name: String): COpaquePointer = library.symbol(name) ?: run {
         // A constructor failure happens before init's cleanup block can run.
-        closed = true; dlclose(library)
+        closed = true; library.close()
         error("SDL2 runtime is missing $name; install SDL2 2.26 or newer")
     }
     val error = symbol("SDL_GetError").reinterpret<CFunction<() -> CPointer<ByteVar>?>>()
     val init = symbol("SDL_InitSubSystem").reinterpret<CFunction<(UInt) -> Int>>()
+    private val ready = symbol("SDL_SetMainReady").reinterpret<CFunction<() -> Unit>>()
     private val quit = symbol("SDL_QuitSubSystem").reinterpret<CFunction<(UInt) -> Unit>>()
     private val version = symbol("SDL_GetVersion").reinterpret<CFunction<(CPointer<nk_sdl_version>) -> Unit>>()
     private val create = symbol("SDL_CreateWindow").reinterpret<CFunction<(CPointer<ByteVar>, Int, Int, Int, Int, UInt) -> COpaquePointer?>>()
@@ -30,7 +28,8 @@ internal class Sdl : AutoCloseable {
     val focusWindow = symbol("SDL_SetWindowInputFocus").reinterpret<CFunction<(COpaquePointer) -> Int>>()
     val flags = symbol("SDL_GetWindowFlags").reinterpret<CFunction<(COpaquePointer) -> UInt>>()
     val windowId = symbol("SDL_GetWindowID").reinterpret<CFunction<(COpaquePointer) -> UInt>>()
-    private val wm = symbol("SDL_GetWindowWMInfo").reinterpret<CFunction<(COpaquePointer, CPointer<nk_sdl_wm>) -> Int>>()
+    private val wm = symbol("SDL_GetWindowWMInfo").reinterpret<CFunction<(COpaquePointer, COpaquePointer) -> Int>>()
+    private val setHint = symbol("SDL_SetHint").reinterpret<CFunction<(CPointer<ByteVar>, CPointer<ByteVar>) -> Int>>()
     val wait = symbol("SDL_WaitEventTimeout").reinterpret<CFunction<(CPointer<nk_sdl_event>, Int) -> Int>>()
     val poll = symbol("SDL_PollEvent").reinterpret<CFunction<(CPointer<nk_sdl_event>) -> Int>>()
     val push = symbol("SDL_PushEvent").reinterpret<CFunction<(CPointer<nk_sdl_event>) -> Int>>()
@@ -61,6 +60,8 @@ internal class Sdl : AutoCloseable {
                 val value = alloc<nk_sdl_version>(); version(value.ptr)
                 check(value.major.toInt() == 2 && value.minor.toInt() >= 26) { "NativeKit requires SDL2 2.26 or newer" }
             }
+            ready()
+            desktopPrepareSdl(this)
             check(init(SUBSYSTEMS) == 0) { message() }; initialized = true
             wakeEvent = register(1)
             check(wakeEvent != UInt.MAX_VALUE) { message() }
@@ -71,27 +72,16 @@ internal class Sdl : AutoCloseable {
     fun createWindow(title: String, width: Int, height: Int): COpaquePointer = memScoped {
         checkNotNull(create(title.cstr.ptr, 0x2fff0000, 0x2fff0000, width, height, 0x2024u)) { message() }
     }
-    fun surface(window: COpaquePointer): WgpuSurface = memScoped {
-        val info = alloc<nk_sdl_wm>(); version(info.version.ptr)
-        check(wm(window, info.ptr) != 0) { message() }
-        when (info.subsystem) {
-            2 -> {
-                val display = checkNotNull(info.info.x11.display)
-                val lib = x11 ?: checkNotNull(dlopen("libX11.so.6", RTLD_NOW or RTLD_LOCAL)) { "X11 runtime is unavailable" }.also { x11 = it }
-                val screen = checkNotNull(dlsym(lib, "XDefaultScreen")).reinterpret<CFunction<(COpaquePointer) -> Int>>()
-                WgpuSurface(WgpuSurface.Kind.Xlib, display.rawValue.toLong().toULong(), info.info.x11.window.toULong(), screen(display))
-            }
-            6 -> WgpuSurface(WgpuSurface.Kind.Wayland,
-                checkNotNull(info.info.wl.display).rawValue.toLong().toULong(),
-                checkNotNull(info.info.wl.surface).rawValue.toLong().toULong())
-            else -> error("SDL2 display backend ${info.subsystem} has no NativeKit surface")
-        }
+    fun surface(window: COpaquePointer): WgpuSurface = desktopSurface(this, window)
+    fun windowInfo(window: COpaquePointer, info: COpaquePointer, versionInfo: CPointer<nk_sdl_version>) {
+        version(versionInfo)
+        check(wm(window, info) != 0) { message() }
     }
+    fun hint(name: String, value: String): Boolean = memScoped { setHint(name.cstr.ptr, value.cstr.ptr) != 0 }
     fun wake() { memScoped { val event = alloc<nk_sdl_event>(); event.type = wakeEvent; push(event.ptr) } }
     override fun close() {
         if (closed) return
         closed = true
-        x11?.let { dlclose(it) }; x11 = null
         if (initialized) {
             // These payloads are transferred to the event consumer, including on shutdown.
             memScoped {
@@ -103,7 +93,7 @@ internal class Sdl : AutoCloseable {
             }
             quit(SUBSYSTEMS)
         }
-        dlclose(library)
+        library.close()
     }
     companion object { private const val SUBSYSTEMS = 0x2220u }
 }

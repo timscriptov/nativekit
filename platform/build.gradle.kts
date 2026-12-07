@@ -22,14 +22,14 @@ val verifyLinuxPublications = tasks.register("verifyLinuxPublications") {
 }
 kotlin {
     targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().matching {
-        it.name == "linuxX64" || it.name == "linuxArm64"
+        it.name == "linuxX64" || it.name == "linuxArm64" || it.name == "mingwX64"
     }.configureEach {
         val targetName = name
         val binding = compilations.getByName("main").cinterops.create("sdl2") {
-            definitionFile.set(project.file("src/nativeInterop/cinterop/sdl2.def"))
+            definitionFile.set(project.file("src/nativeInterop/cinterop/${if (targetName == "mingwX64") "sdl2-windows" else "sdl2"}.def"))
             includeDirs(project.file("src/nativeInterop/include"))
         }
-        if (usePrebuiltSdlInterop) {
+        if (usePrebuiltSdlInterop && targetName != "mingwX64") {
             evaluationDependsOn(":runtime")
             val fetch = rootProject.project(":runtime").tasks.named("fetch${targetName.replaceFirstChar(Char::uppercaseChar)}SdlInterop")
             val archive = providers.provider { fetch.get().outputs.files.singleFile }
@@ -174,7 +174,11 @@ kotlin {
                     ZipFile(packaged.get().archiveFile.get().asFile).use { zip ->
                         val manifest = Properties().apply { zip.getInputStream(checkNotNull(zip.getEntry("default/manifest"))).use(::load) }
                         check(manifest.getProperty("package") == "com.mcal.platform.sdl" && manifest.getProperty("interop") == "true")
-                        check(manifest.getProperty("native_targets") == if (targetName == "linuxArm64") "linux_arm64" else "linux_x64")
+                        check(manifest.getProperty("native_targets") == when (targetName) {
+                            "mingwX64" -> "mingw_x64"
+                            "linuxArm64" -> "linux_arm64"
+                            else -> "linux_x64"
+                        })
                     }
                     logger.lifecycle("Verified Linux publication and transitive SDL ABI for $targetName")
                 }
@@ -190,6 +194,21 @@ kotlin {
     }
     sourceSets.matching { it.name == "wasmJsMain" }.configureEach { dependencies { implementation(libs.kotlinx.browser) } }
     sourceSets.getByName("commonTest").dependencies { implementation(libs.coroutines.test) }
+    val desktopTargets = targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
+        .filter { it.name in setOf("linuxX64", "linuxArm64", "mingwX64") }
+    if (desktopTargets.isNotEmpty()) {
+        val common = sourceSets.getByName("commonMain")
+        val native = sourceSets.maybeCreate("nativeMain").apply { if (common !in dependsOn) dependsOn(common) }
+        val desktop = sourceSets.maybeCreate("desktopMain").apply { dependsOn(native) }
+        if (desktopTargets.any { it.name.startsWith("linux") }) {
+            val linux = sourceSets.maybeCreate("linuxMain").apply { dependsOn(desktop) }
+            desktopTargets.filter { it.name.startsWith("linux") }.forEach {
+                val leaf = it.compilations.getByName("main").defaultSourceSet
+                if (linux !in leaf.dependsOn) leaf.dependsOn(linux)
+            }
+        }
+        desktopTargets.filter { it.name == "mingwX64" }.forEach { it.compilations.getByName("main").defaultSourceSet.dependsOn(desktop) }
+    }
     if (providers.gradleProperty("linuxHostTests").orNull == "true" && targets.findByName("linuxX64") != null) {
         sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/linuxHostTest/kotlin")
         val assets = layout.buildDirectory.dir("linux-test-assets")

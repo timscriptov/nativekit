@@ -1,5 +1,5 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
-package com.mcal.platform.linux
+package com.mcal.platform.desktop
 
 import com.mcal.input.*
 import com.mcal.platform.sdl.*
@@ -8,7 +8,7 @@ import com.mcal.ui.input.*
 import com.mcal.ui.runtime.UiScene
 import kotlinx.cinterop.*
 
-internal class LinuxTextInput(private val sdl: Sdl) : UiTextInput {
+internal class SdlTextInput(private val sdl: Sdl) : UiTextInput {
     private var requested = false
     private var active = false
     private var started = false
@@ -34,7 +34,7 @@ internal class LinuxTextInput(private val sdl: Sdl) : UiTextInput {
     override fun setClipboard(text: String) { memScoped { check(sdl.setClipboard(text.cstr.ptr) == 0) { sdl.message() } } }
 }
 
-internal class LinuxInput(private val sdl: Sdl, private val input: InputDispatcher, private val scene: UiScene) : AutoCloseable {
+internal class SdlInput(private val sdl: Sdl, private val input: InputDispatcher, private val scene: UiScene) : AutoCloseable {
     private data class Pad(val handle: COpaquePointer, val controller: Boolean)
     private val pads = mutableMapOf<Int, Pad>()
     private val keyboard = DeviceId(1)

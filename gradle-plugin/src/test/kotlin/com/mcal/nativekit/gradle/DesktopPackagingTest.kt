@@ -43,4 +43,43 @@ class DesktopPackagingTest {
         archive(fonts, mapOf("fonts/Inter.ttf" to "incomplete")); assertFailsWith<IllegalStateException> { task.unpack() }
         assertEquals("previous", previous.readText())
     }
+    @Test fun windowsLauncherUsesTheSameCommonFactoryAndNativeBackend() {
+        val project = ProjectBuilder.builder().build()
+        val task = project.tasks.create("windowsLauncher", GenerateDesktopLauncher::class.java)
+        task.directory.set(File(project.projectDir, "launcher")); task.applicationFactory.set("example.Demo")
+        task.label.set("Окно \"demo\""); task.width.set(640); task.height.set(480)
+        task.host.set("windows"); task.backend.set("DirectX12"); task.software.set(false); task.generate()
+        val source = File(task.directory.get().asFile, "NativeKitDesktopEntry.kt").readText()
+        assertTrue("NativeKitWindows.run(example.Demo()" in source)
+        assertTrue("WindowsWindowOptions(" in source); assertTrue("WgpuBackend.DirectX12" in source)
+        assertFalse("NativeKitLinux" in source)
+        task.host.set("linux"); assertFailsWith<IllegalArgumentException> { task.generate() }
+    }
+
+    @Test fun windowsPackagesBothDllsAndNoticesBeforeReplacingPreviousOutput() {
+        val project = ProjectBuilder.builder().build()
+        val task = project.tasks.create("windowsResources", PrepareDesktopResources::class.java)
+        val runtime = archive(File(project.projectDir, "runtime.zip"), mapOf("lib/nativekit_runtime.dll" to "engine", "licenses/engine.txt" to "MIT"))
+        val fontNames = listOf("Inter.ttf", "JetBrainsMono-Regular.ttf", "NotoSerif.ttf", "NotoSansArabic.ttf", "NotoSansHebrew.ttf")
+        val fonts = archive(File(project.projectDir, "fonts.jar"), fontNames.associate { "fonts/$it" to "font" } + ("fonts/OFL.txt" to "OFL"))
+        val sdl = archive(File(project.projectDir, "sdl.zip"), mapOf("SDL2.dll" to "sdl", "README-SDL.txt" to "distribute this notice", ".git-hash" to "upstream"))
+        val output = File(project.projectDir, "output")
+        task.host.set("windows"); task.runtime.set(runtime); task.sha256.set(hash(runtime))
+        task.sdl.set(sdl); task.sdlSha256.set(hash(sdl)); task.fonts.set(fonts); task.directory.set(output)
+        task.unpack()
+        assertEquals("engine", File(output, "nativekit_runtime.dll").readText())
+        assertEquals("sdl", File(output, "SDL2.dll").readText())
+        assertEquals("distribute this notice", File(output, "resources/licenses/SDL2/README-SDL.txt").readText())
+        assertEquals("MIT", File(output, "resources/licenses/nativekit/licenses/engine.txt").readText())
+        assertEquals("OFL", File(output, "resources/fonts/OFL.txt").readText())
+        val previous = File(output, "keep.txt").apply { writeText("previous") }
+        task.sdlSha256.set("0".repeat(64)); assertFailsWith<IllegalStateException> { task.unpack() }
+        assertEquals("previous", previous.readText())
+        archive(sdl, mapOf("SDL2.dll" to "sdl")); task.sdlSha256.set(hash(sdl))
+        assertFailsWith<IllegalStateException> { task.unpack() }; assertEquals("previous", previous.readText())
+        archive(sdl, mapOf("SDL2.dll" to "sdl", "README-SDL.txt" to "notice")); task.sdlSha256.set(hash(sdl))
+        archive(fonts, fontNames.associate { "fonts/$it" to "font" } + ("fonts/inter.ttf" to "collision"))
+        assertFailsWith<IllegalStateException> { task.unpack() }; assertEquals("previous", previous.readText())
+    }
+
 }
