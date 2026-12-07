@@ -63,6 +63,16 @@ internal fun deferBrowser(action: () -> Unit): Unit = js("{queueMicrotask(action
 internal fun reportBrowser(error: String): Unit = js("{console.error(error);}")
 internal fun browserUsesMeta(): Boolean = js("/Mac|iPhone|iPad/.test(navigator.platform)")
 
+internal fun browserStartupReady(): Unit = js("{document.getElementById('nativekit-startup')?.remove();}")
+internal fun browserStartupFailed(): Unit = js("""{
+    let panel=document.getElementById('nativekit-startup');
+    if(!panel){panel=document.createElement('div');panel.id='nativekit-startup';document.body.appendChild(panel);}
+    panel.setAttribute('role','alert');panel.replaceChildren();
+    const message=document.createElement('p');message.textContent='Could not open the application. Please try again.';
+    const retry=document.createElement('button');retry.type='button';retry.textContent='Try again';retry.onclick=()=>location.reload();
+    panel.append(message,retry);retry.focus({preventScroll:true});
+}""")
+
 private external interface BrowserFetch : JsAny { val promise: Promise<Int8Array>; fun cancel() }
 private fun fetchResource(path: String): BrowserFetch = js("""{
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);

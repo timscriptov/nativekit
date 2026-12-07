@@ -25,7 +25,7 @@ class ApplicationPluginTest {
                 rootProject.name = "nativekit-application-test"
             """.trimIndent())
             File(root, "build.gradle.kts").writeText("""
-                plugins { id("com.mcal.nativekit.application") }
+                plugins { id("com.mcal.nativekit.application"); id("com.mcal.nativekit.browser") }
                 nativekit {
                     applicationFactory.set("example.DemoApplication")
                     applicationId.set("example.nativekit.demo")
@@ -45,10 +45,12 @@ class ApplicationPluginTest {
                 """.trimIndent())
             }
             val result = GradleRunner.create().withProjectDir(root).withPluginClasspath()
-                .withArguments("generateNativeKitAndroidLauncher", "--max-workers=1", "--stacktrace",
+                .withArguments("generateNativeKitAndroidLauncher", "generateNativeKitBrowserLauncher", "--max-workers=1", "--stacktrace",
+                    "--gradle-user-home", System.getProperty("gradle.user.home", "${System.getProperty("user.home")}/.gradle"),
                     "-Dorg.gradle.jvmargs=-Xmx1g -XX:ActiveProcessorCount=1")
                 .build()
             assertEquals(TaskOutcome.SUCCESS, result.task(":generateNativeKitAndroidLauncher")?.outcome)
+            assertEquals(TaskOutcome.SUCCESS, result.task(":generateNativeKitBrowserLauncher")?.outcome)
             assertTrue(File(root, "build/generated/nativekit/launcher/kotlin/NativeKitAndroidEntry.kt").isFile)
             assertTrue(File(root, "build/generated/nativekit/launcher/AndroidManifest.xml").isFile)
             assertFalse(File(root, "src/androidNativeMain").exists())

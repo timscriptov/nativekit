@@ -33,6 +33,27 @@ public class BrowserApplication internal constructor(private val owner: BrowserW
 
 /** Browser entrypoints used by SDK launchers. Screens still implement NativeKitApplication in commonMain. */
 public object NativeKitBrowser {
+    /** Full-page launcher used by the Gradle plugin, including loading and recoverable error UI. */
+    public fun launchPage(application: () -> NativeKitApplication): Job =
+        CoroutineScope(Dispatchers.Main).launch {
+            var running: BrowserApplication? = null
+            try {
+                running = open(application(), BrowserWindowOptions(onError = {
+                    reportBrowser(it.stackTraceToString()); browserStartupFailed()
+                }))
+                browserStartupReady()
+                running.awaitClosed()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                // Once open, the host has already reported runtime failures through onError.
+                if (running == null) { reportBrowser(error.stackTraceToString()); browserStartupFailed() }
+            } finally {
+                running?.close()
+                withContext(NonCancellable) { try { running?.awaitClosed() } catch (_: Throwable) {} }
+            }
+        }
+
     public suspend fun open(application: NativeKitApplication, options: BrowserWindowOptions = BrowserWindowOptions()): BrowserApplication {
         val owner = BrowserWindowHost(application, options)
         try { owner.start(); currentCoroutineContext().ensureActive(); return BrowserApplication(owner) }

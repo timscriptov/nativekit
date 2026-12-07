@@ -23,6 +23,27 @@ public abstract class NativeKitApplicationExtension {
     public abstract val androidAbis: SetProperty<String>
 }
 
+internal fun nativeKitVersion(): String = Properties().apply {
+    NativeKitApplicationPlugin::class.java.getResourceAsStream("/nativekit-version.properties")!!.use(::load)
+}.getProperty("version")
+
+/** Shared configuration, applied once even when several platform launchers are enabled. */
+public class NativeKitBasePlugin : Plugin<Project> {
+    override fun apply(project: Project): Unit = with(project) {
+        pluginManager.apply("org.jetbrains.kotlin.multiplatform")
+        val extension = extensions.create("nativekit", NativeKitApplicationExtension::class.java)
+        extension.applicationId.convention("com.example.nativekit")
+        extension.label.convention("NativeKit")
+        extension.versionName.convention("1.0")
+        extension.versionCode.convention(1)
+        extension.androidAbis.convention(setOf("arm64-v8a", "x86_64"))
+        extensions.getByType(KotlinMultiplatformExtension::class.java)
+            .sourceSets.getByName("commonMain").dependencies {
+                api("com.github.timscriptov.nativekit:platform:${nativeKitVersion()}")
+            }
+    }
+}
+
 @CacheableTask
 public abstract class GenerateAndroidLauncher : DefaultTask() {
     @get:Input public abstract val applicationFactory: Property<String>
@@ -114,20 +135,13 @@ public abstract class PrepareAndroidRuntime : DefaultTask() {
 /** Supplies the launcher and OS integration; applications provide only their commonMain screen. */
 public class NativeKitApplicationPlugin : Plugin<Project> {
     override fun apply(project: Project) = with(project) {
-        pluginManager.apply("org.jetbrains.kotlin.multiplatform")
+        pluginManager.apply(NativeKitBasePlugin::class.java)
         pluginManager.apply("com.android.application")
-        val version = Properties().apply {
-            NativeKitApplicationPlugin::class.java.getResourceAsStream("/nativekit-version.properties")!!.use(::load)
-        }.getProperty("version")
+        val version = nativeKitVersion()
         val manifest = Properties().apply {
             NativeKitApplicationPlugin::class.java.getResourceAsStream("/nativekit-runtime.properties")!!.use(::load)
         }
-        val extension = extensions.create("nativekit", NativeKitApplicationExtension::class.java)
-        extension.applicationId.convention("com.example.nativekit")
-        extension.label.convention("NativeKit")
-        extension.versionName.convention("1.0")
-        extension.versionCode.convention(1)
-        extension.androidAbis.convention(setOf("arm64-v8a", "x86_64"))
+        val extension = extensions.getByType(NativeKitApplicationExtension::class.java)
         val launcher = tasks.register("generateNativeKitAndroidLauncher", GenerateAndroidLauncher::class.java) {
             it.applicationFactory.set(extension.applicationFactory)
             it.label.set(extension.label)
@@ -136,9 +150,6 @@ public class NativeKitApplicationPlugin : Plugin<Project> {
         val kotlin = extensions.getByType(KotlinMultiplatformExtension::class.java)
         val targets = mapOf("arm64-v8a" to kotlin.androidNativeArm64(), "x86_64" to kotlin.androidNativeX64())
         kotlin.applyDefaultHierarchyTemplate()
-        kotlin.sourceSets.getByName("commonMain").dependencies {
-            api("com.github.timscriptov.nativekit:platform:$version")
-        }
         targets.values.forEach { target ->
             target.compilations.getByName("main").defaultSourceSet.kotlin.srcDir(launcher.flatMap { it.directory.dir("kotlin") })
             target.binaries.sharedLib {

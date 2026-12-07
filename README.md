@@ -7,7 +7,7 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | `ui` | Declarative UI, layout, lazy lists, text input, focus, themes and widgets |
 | `ui-renderer` | Shared UI canvas backed by the graphics device |
 | `platform` | Application window API, Android native host and browser host in development |
-| `gradle-plugin` | Android launcher generation and native application packaging |
+| `gradle-plugin` | Android packaging; browser launcher generation in development |
 | `rhi` | Graphics device, glyph atlas and a typed Kotlin/Native boundary to Rust/wgpu |
 | `text` | Font registration, shaping, rasterization, UTF-16 carets and selection |
 | `image-editor` | Immutable photo transforms, adjustments, drawing, layers and shaped text |
@@ -49,8 +49,10 @@ the remaining system services are unfinished. In particular, capture currently
 provides the common lifecycle/use-case layer; its default camera/microphone
 drivers are unfinished.
 The `browser-wgpu` source branch also has a built-in browser window host using
-the same common application screen API. The versioned renderer archive and Maven resource publication are prepared;
-browser launcher generation and the SDK release are still pending. This host is
+the same common application screen API. The browser plugin generates the Wasm
+entrypoint, page and runtime resource packaging from `applicationFactory`.
+The versioned renderer archive is published; the next SDK release and its
+Maven-only application verification are still pending. This host is
 not part of `0.1.0-alpha.8`.
 
 Published target KLIBs and native binaries do not by themselves prove that all
@@ -77,7 +79,7 @@ Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
 val nativeKit = "0.1.0-alpha.8"
-kotlin.sourceSets.commonMain.dependencies {
+kotlin.sourceSets.getByName("commonMain").dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
     implementation("com.github.timscriptov.nativekit:di:$nativeKit")
