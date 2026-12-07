@@ -124,6 +124,7 @@ public abstract class GenerateAndroidLauncher : DefaultTask() {
         }
         File(root, "AndroidManifest.xml").writeText("""
             <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <uses-permission android:name="android.permission.INTERNET" />
                 $permissions
                 <uses-feature android:glEsVersion="0x00030000" android:required="false" />
                 <application android:label="$escaped" android:hasCode="true" android:allowBackup="false"

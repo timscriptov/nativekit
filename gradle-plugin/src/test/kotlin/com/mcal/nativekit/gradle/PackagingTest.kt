@@ -32,11 +32,14 @@ class PackagingTest {
         task.applicationFactory.set("example.DemoApplication"); task.label.set("Capture")
         task.generate()
         val manifest = File(task.directory.get().asFile, "AndroidManifest.xml")
-        assertFalse("uses-permission" in manifest.readText())
+        val initialXml = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest)
+        val initialPermissions = initialXml.getElementsByTagName("uses-permission")
+        assertEquals(1, initialPermissions.length)
+        assertEquals("android.permission.INTERNET", initialPermissions.item(0).attributes.getNamedItem("android:name").nodeValue)
         task.camera.set(true); task.microphone.set(true); task.generate()
         val xml = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest)
         val permissions = xml.getElementsByTagName("uses-permission")
-        assertEquals(setOf("android.permission.CAMERA", "android.permission.RECORD_AUDIO"),
+        assertEquals(setOf("android.permission.INTERNET", "android.permission.CAMERA", "android.permission.RECORD_AUDIO"),
             (0 until permissions.length).map { permissions.item(it).attributes.getNamedItem("android:name").nodeValue }.toSet())
         val features = xml.getElementsByTagName("uses-feature")
         assertTrue((0 until features.length).all { features.item(it).attributes.getNamedItem("android:required").nodeValue == "false" })

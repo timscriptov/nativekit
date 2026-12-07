@@ -67,6 +67,8 @@ browser Blob/file uploads do not require that capability. Unsupported browser
 options should be selected using capabilities rather than platform branches.
 
 This module is under development and is not included in the published SDK yet.
-Native HTTP has been exercised on Linux and Fetch on Chrome. Native runtime
-packaging for the application hosts, other OS execution, WebSocket, TCP/UDP and
-resumable transfer support remain unfinished.
+The shared Rust runtime contains its network ABI; the common client has been
+tested against that binary on Linux and against Fetch in Chrome. The Android
+launcher declares internet access. All nine Native KLIB variants compile;
+execution on other OSes, updated host archives, WebSocket, TCP/UDP and resumable
+transfers remain unfinished.

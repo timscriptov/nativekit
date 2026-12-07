@@ -1,4 +1,4 @@
-//! One native binary for the independently usable graphics, font, QR and ZIP libraries.
+//! One native binary for the graphics, font, QR, ZIP and network libraries.
 //! Keeping their entry points reachable also permits one Apple static archive,
 //! with one copy of the Rust runtime.
 
@@ -13,10 +13,11 @@ pub extern "C" fn nk_runtime_abi_version() -> u32 {
 ///
 /// # Safety
 /// `name` must identify `length` readable bytes; it may be null only for length zero.
-/// The result has the signature in the corresponding renderer/text/QR/ZIP C header.
+/// The result has the signature in the corresponding renderer/text/QR/ZIP/net C header.
 #[cfg(not(target_arch = "wasm32"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *const c_void {
+    use nativekit_net::ffi::*;
     use nativekit_qr::*;
     use nativekit_renderer::native::*;
     use nativekit_text::*;
@@ -84,6 +85,22 @@ pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *c
         nk_zip_writer_write,
         nk_zip_writer_finish,
         nk_zip_writer_destroy,
+        nk_net_abi_version,
+        nk_net_error_copy_json,
+        nk_net_client_create,
+        nk_net_client_state,
+        nk_net_client_set_waker,
+        nk_net_client_error_copy_json,
+        nk_net_client_close,
+        nk_net_client_release,
+        nk_net_http_start,
+        nk_net_http_head_copy_json,
+        nk_net_http_read,
+        nk_net_http_write,
+        nk_net_http_finish_upload,
+        nk_net_http_cancel,
+        nk_net_http_finished,
+        nk_net_http_release,
     )
 }
 
@@ -97,6 +114,7 @@ mod tests {
             "nk_text_abi_version",
             "nk_qr_abi_version",
             "nk_zip_abi_version",
+            "nk_net_abi_version",
         ] {
             let entry = unsafe { nk_runtime_lookup(name.as_ptr(), name.len()) };
             assert!(!entry.is_null());
@@ -115,11 +133,61 @@ mod tests {
             "nk_zip_stream_read",
             "nk_zip_writer_write",
             "nk_zip_writer_finish",
+            "nk_net_error_copy_json",
+            "nk_net_client_create",
+            "nk_net_client_state",
+            "nk_net_client_set_waker",
+            "nk_net_client_error_copy_json",
+            "nk_net_client_close",
+            "nk_net_client_release",
+            "nk_net_http_start",
+            "nk_net_http_head_copy_json",
+            "nk_net_http_read",
+            "nk_net_http_write",
+            "nk_net_http_finish_upload",
+            "nk_net_http_cancel",
+            "nk_net_http_finished",
+            "nk_net_http_release",
         ] {
             assert!(!unsafe { nk_runtime_lookup(name.as_ptr(), name.len()) }.is_null());
         }
         assert!(unsafe { nk_runtime_lookup(b"unknown".as_ptr(), 7) }.is_null());
         assert!(unsafe { nk_runtime_lookup(std::ptr::null(), 3) }.is_null());
         assert!(unsafe { nk_runtime_lookup(b"x".as_ptr(), 129) }.is_null());
+    }
+
+    #[test]
+    fn shared_network_entries_own_and_join_their_worker() {
+        use std::time::{Duration, Instant};
+        fn address(name: &str) -> *const c_void {
+            let result = unsafe { nk_runtime_lookup(name.as_ptr(), name.len()) };
+            assert!(!result.is_null(), "Missing network entry: {name}");
+            result
+        }
+        fn operation(name: &str) -> extern "C" fn(u64) -> i64 {
+            unsafe { std::mem::transmute(address(name)) }
+        }
+        fn wait(mut complete: impl FnMut() -> bool) {
+            let end = Instant::now() + Duration::from_secs(5);
+            while !complete() {
+                assert!(
+                    Instant::now() < end,
+                    "Network worker did not finish in time"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        let create: unsafe extern "C" fn(*const u8, u64) -> i64 =
+            unsafe { std::mem::transmute(address("nk_net_client_create")) };
+        let options = br#"{"systemProxy":false}"#;
+        let handle = unsafe { create(options.as_ptr(), options.len() as u64) };
+        assert!(handle > 0);
+        let handle = handle as u64;
+        let state = operation("nk_net_client_state");
+        wait(|| state(handle) != 0);
+        assert_eq!(state(handle), 1);
+        let close = operation("nk_net_client_close");
+        wait(|| close(handle) == 0);
+        assert_eq!(operation("nk_net_client_release")(handle), 0);
     }
 }
