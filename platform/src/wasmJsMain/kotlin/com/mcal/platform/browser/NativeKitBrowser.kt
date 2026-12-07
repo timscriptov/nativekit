@@ -103,6 +103,8 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
     private var released = false
     private var recovering = false
     private var recoveries = 0
+    private var recovery: Deferred<Unit>? = null
+    private var effectiveBackend = options.backend
     private var failure: Throwable? = null
     private var failureReported = false
     private var forceDraw = true
@@ -160,9 +162,26 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
     fun applicationWindow(): ApplicationWindow = checkNotNull(window) { "Application is not initialized" }
     fun capabilities(): WgpuCapabilities = checkNotNull(gpu) { "Renderer is not available" }.capabilities
     suspend fun readSnapshot(): WgpuSnapshot {
-        checkOpen(); check(ready && !recovering) { "Renderer is not ready" }
-        draw(0f)
-        return checkNotNull(gpu).readSnapshot()
+        var lastFailure: WgpuException? = null
+        repeat(4) {
+            checkOpen(); check(ready) { "Renderer is not ready" }
+            if (recovering) recovery?.await()
+            checkOpen()
+            val current = checkNotNull(gpu) { "Renderer is not available" }
+            try {
+                draw(0f)
+                val pixels = current.readSnapshot()
+                if (!recovering && current === gpu) return pixels
+            } catch (error: WgpuException) {
+                if (closing) throw error
+                val replaced = recovering || current !== gpu
+                if (error.status != -4 && !(error.status == -2 && replaced)) throw error
+                lastFailure = error
+                if (!replaced) recover(error)
+            }
+            recovery?.await()
+        }
+        throw lastFailure ?: WgpuException(-4, "Renderer could not produce a stable snapshot")
     }
     suspend fun awaitClosed() { closed.await() }
 
@@ -209,17 +228,25 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
             } ?: closed.complete(Unit)
         }
     }
-    private fun releaseGraphics() {
+    private fun releaseGraphics(recoveringDevice: Boolean = false) {
         val previous = device; device = null
         val kernel = gpu; gpu = null
+        var failure: Throwable? = null
         try { previous?.close() }
-        catch (error: WgpuException) { if (error.status != -4 && error.status != -2) throw error }
-        finally { kernel?.close() }
+        catch (error: Throwable) {
+            if (error !is WgpuException || error.status != -4 && error.status != -2) failure = error
+        }
+        try { kernel?.close() }
+        catch (error: Throwable) {
+            val first = failure
+            if (first == null) failure = error else if (first !== error) first.addSuppressed(error)
+        }
         viewport = Triple(0, 0, 0f)
+        if (!recoveringDevice) failure?.let { throw it }
     }
     private suspend fun openGraphics() {
         // Probe limits before allocating the full viewport, including very large/DPI-scaled mounts.
-        val context = WgpuContext.openForCanvas(dom.canvasId, 1, 1, 1f, options.backend, options.software)
+        val context = WgpuContext.openForCanvas(dom.canvasId, 1, 1, 1f, effectiveBackend, options.software)
         try {
             currentCoroutineContext().ensureActive(); checkOpen()
             val (width, height, scale) = viewport(context)
@@ -260,14 +287,18 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
     private fun recover(error: Throwable) {
         if (recovering || closing) return
         if (++recoveries > 3) { fail(error); return }
+        if (options.backend == WgpuBackend.Auto && gpu?.capabilities?.backend == WgpuBackend.WebGPU)
+            effectiveBackend = WgpuBackend.WebGL2
         recovering = true; bindings?.focus(false); focused = null
-        scope.launch {
+        val next = scope.async(start = CoroutineStart.LAZY) {
             try {
-                releaseGraphics(); dom.replaceCanvas(); openGraphics()
+                releaseGraphics(recoveringDevice = true); dom.replaceCanvas(); openGraphics()
                 scene?.invalidateFontMetrics(); recovering = false; lastTime = 0.0; stateChanged()
             } catch (failure: CancellationException) { throw failure }
-            catch (failure: Throwable) { recovering = false; fail(failure) }
+            catch (failure: Throwable) { recovering = false; fail(failure); throw failure }
         }
+        recovery = next
+        next.start()
     }
     private fun viewport(context: WgpuContext): Triple<Int, Int, Float> {
         val width = maxOf(1.0, dom.width); val height = maxOf(1.0, dom.height)

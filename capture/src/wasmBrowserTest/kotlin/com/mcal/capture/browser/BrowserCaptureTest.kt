@@ -26,6 +26,15 @@ private fun delayedPermission(): PermissionFixture = js("""{
         restore(){if(descriptor)Object.defineProperty(target,'getUserMedia',descriptor);else delete target.getUserMedia;track?.stop();}};
 }""")
 private external interface Restorable : JsAny { fun restore() }
+private external interface TrackObserver : Restorable { val live: Int; val requests: Int }
+private fun observeTracks(): TrackObserver = js("""{
+    const target=navigator.mediaDevices,original=target.getUserMedia,descriptor=Object.getOwnPropertyDescriptor(target,'getUserMedia');
+    const tracks=[];let requests=0;
+    Object.defineProperty(target,'getUserMedia',{configurable:true,value:constraints=>{
+        requests++;return original.call(target,constraints).then(stream=>{tracks.push(...stream.getTracks());return stream;});}});
+    return {get live(){return tracks.filter(track=>track.readyState==='live').length;},get requests(){return requests;},
+        restore(){if(descriptor)Object.defineProperty(target,'getUserMedia',descriptor);else delete target.getUserMedia;tracks.forEach(track=>track.stop());}};
+}""")
 private fun denyMicrophone(): Restorable = js("""{
     const target=navigator.mediaDevices,original=target.getUserMedia,descriptor=Object.getOwnPropertyDescriptor(target,'getUserMedia');
     Object.defineProperty(target,'getUserMedia',{configurable:true,value:constraints=>constraints.audio?
@@ -155,17 +164,25 @@ class BrowserCaptureTest {
     @Test fun backgroundingRemovesAnUnfinishedRecordingAndDoesNotRestartIt() = runTest {
         withContext(Dispatchers.Default) { withDevices { factory, provider, owner ->
             val files = FileSystem.applicationData(app); files.delete("interrupted.webm")
+            val tracks = observeTracks()
+            try {
             val lifecycle = Lifecycle(LifecycleState.Resumed)
             val session = provider.bindToLifecycle(owner, lifecycle, CaptureConfiguration(setOf(CaptureUseCase.AudioCapture)))
             session.state.first { it.phase == CapturePhase.Ready }
             session.startRecording(CaptureOutput(files, "interrupted.webm"), CaptureKind.VOICE)
             delay(400)
+            assertTrue(tracks.live > 0)
+            val requests = tracks.requests
             factory.setActive(false); lifecycle.moveTo(LifecycleState.Created)
             session.state.first { it.phase == CapturePhase.Suspended }
             assertNull(files.info("interrupted.webm"))
+            assertEquals(0, tracks.live)
             factory.setActive(true); lifecycle.moveTo(LifecycleState.Resumed)
             session.state.first { it.phase == CapturePhase.Ready }
+            delay(100)
+            assertEquals(requests, tracks.requests); assertEquals(0, tracks.live)
             assertEquals(0L, session.state.value.progress.durationMs); assertNull(files.info("interrupted.webm"))
+            } finally { tracks.restore() }
         } }
     }
 }

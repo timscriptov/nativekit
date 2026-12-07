@@ -59,6 +59,9 @@ private fun loseContext(mount: String): Unit = js("""{
     const extension=canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
     if(!extension)throw new Error('WEBGL_lose_context is required for this recovery test');extension.loseContext();
 }""")
+private fun notifyContextLoss(mount: String): Unit = js("""{
+    document.getElementById(mount).querySelector('canvas').dispatchEvent(new Event('webglcontextlost',{cancelable:true}));
+}""")
 private external interface ViewportFixture : JsAny { fun resize(); fun restore() }
 private fun viewportFixture(): ViewportFixture = js("""{
     const descriptor=Object.getOwnPropertyDescriptor(window,'visualViewport'),view=new EventTarget();
@@ -96,6 +99,20 @@ private class Demo : NativeKitApplication {
     override fun closed() { assertTrue(stopped); closes++ }
 }
 class BrowserWindowTest {
+    @Test fun autoBackendPreservesStateAndWaitsForCanvasRecovery() = runTest {
+        val mount = mount(); val application = Demo()
+        val errors = mutableListOf<Throwable>()
+        val running = NativeKitBrowser.open(application, BrowserWindowOptions(mount, onError = errors::add))
+        try {
+            application.count.value = 17
+            notifyContextLoss(mount)
+            val snapshot = running.readSnapshot()
+            assertTrue(snapshot.pixels.toSet().size > 10)
+            assertEquals(WgpuBackend.WebGL2, running.capabilities.backend)
+            assertEquals(17, application.count.value); assertEquals(1, application.creates)
+            assertTrue(errors.isEmpty(), errors.joinToString { it.message.orEmpty() })
+        } finally { running.close(); running.awaitClosed(); removeMount(mount) }
+    }
     @Test fun sdkOwnsRenderingPointerTextResizeAndShutdown() = runTest {
         val foreground = foregroundFixture()
         val mount = mount(); val application = Demo(); val errors = mutableListOf<Throwable>()

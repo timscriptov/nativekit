@@ -7,8 +7,9 @@ host do not implement it.
 
 Android supplies Camera2 preview, JPEG capture, AAC-LC microphone recording in
 M4A, and H.264/AAC video in MP4. Device access and encoding run in the native
-engine. The SDK's Android host supplies the OS permission dialogs. Default
-capture drivers for the other hosts remain unfinished; check `capabilities`
+engine. The SDK's Android host supplies the OS permission dialogs. The browser
+host also supplies preview, JPEG and voice/video recording with this common API.
+Default capture drivers for the other hosts remain unfinished; check `capabilities`
 before exposing a use case.
 
 Declare the Android application's intended access in its existing Gradle plugin
@@ -23,7 +24,7 @@ nativekit {
 
 Both settings default to `false`. The plugin declares optional hardware features
 and packages the native driver and notices. No dialog appears until capture is
-used. Permission denial and permanent denial are reported separately through
+used. Android permission denial and permanent denial are reported separately through
 `CaptureErrorCode.PermissionDenied` and `PermissionBlocked`.
 
 For example, bind a microphone use case from the window's coroutine scope:
@@ -99,6 +100,34 @@ before replacement or camera switching. Backgrounding cancels an unfinished
 recording; returning restores preview without restarting microphone recording.
 `shutdown` and `unbindAll` wait for hardware cleanup, including during caller
 cancellation. Keep the window's dispatcher and owning coroutine scope.
+
+## Browser recording
+
+The browser window installs the driver automatically. Use the same configuration,
+capture methods and application `FileSystem` as on Android. Camera and microphone
+access require HTTPS or localhost and the browser's permission. A cancelled request
+stops any stream that arrives after its owner has closed. Adding microphone access
+keeps an existing preview alive; a rejected request leaves that preview usable.
+
+The driver selects a supported WebM/Opus, Ogg/Opus or MP4 recording format. Obtain its suffix
+from `window.capture.recordingExtension(kind)`; a recording's MIME type is returned
+in `RecordedClip`. Both video kinds retain the camera stream's rectangular image.
+The front preview is mirrored, while the recorded stream is unmirrored.
+
+Encoded blobs are streamed into OPFS in blocks of at most 64 KiB. The SDK queue is
+limited to 8 MiB and 32 blobs. Browser timeslices are hints; an oversized delivered
+blob or a writer that cannot keep up fails the operation and removes its unfinished
+file. Finishing waits for the final encoder data and storage commit.
+
+Web Locks coordinate SDK writers and deletions between windows and tabs. A new
+recording cannot overwrite an existing destination. Raw origin code that bypasses
+the SDK's locks is outside this ownership protocol; OPFS handles identify a path,
+not an inode after an external remove/recreate.
+
+Pause stops MediaRecorder gathering and disables its audio track, while the camera
+preview remains live. Backgrounding or closing the window stops all owned tracks
+and awaits file cleanup. Returning never starts another recording automatically.
+Hardware privacy-indicator behavior is controlled by the browser.
 
 The native engine is built independently:
 

@@ -13,5 +13,9 @@ kotlin.sourceSets.matching { it.name == "wasmJsMain" }.configureEach {
 }
 if (providers.gradleProperty("captureBrowserTests").orNull == "true") {
     kotlin.sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/wasmBrowserTest/kotlin")
-    kotlin.wasmJs { browser { testTask { useKarma { useChromeHeadless() } } } }
+    kotlin.wasmJs { browser { testTask {
+        inputs.dir(project.file("karma.config.d")).withPropertyName("captureBrowserConfiguration")
+        inputs.property("browserExecutable", providers.environmentVariable("CHROME_BIN").orElse("system"))
+        useKarma { useChromeHeadless() }
+    } } }
 }

@@ -12,7 +12,7 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | `text` | Font registration, shaping, rasterization, UTF-16 carets and selection |
 | `image-editor` | Immutable photo transforms, adjustments, drawing, layers and shaped text |
 | `input` | Keyboards, pointers, precise scrolling and controller navigation |
-| `capture` | Camera/microphone use cases, lifecycle binding and bounded frame analysis |
+| `capture` | Android/browser camera, JPEG, voice/video recording, lifecycle binding and bounded analysis |
 | `io` | Application storage, streaming directories, asynchronous byte streams and random-access files |
 | `zip` | Streaming ZIP/ZIP64 archives through one Native/Wasm API and asynchronous IO |
 | `runtime-core` | Awaited asynchronous resource disposal and explicit resource owners |
@@ -52,12 +52,18 @@ preview, JPEG capture, AAC-LC/M4A voice and H.264/AAC/MP4 video recording. The p
 requested access and packages the native driver; the application uses
 `window.capture` and application storage from common code. See
 [capture usage and current limitations](capture/README.md).
-Capture on other hosts and other system services remain unfinished.
+Default capture drivers for Linux, Windows and Apple hosts, and other system
+services, remain unfinished.
 The SDK also has a browser window host using the same
 common application screen API. Its plugin generates the Wasm entrypoint, page
 and runtime resource packaging from `applicationFactory`. It selects WebGPU,
 with automatic WebGL2 fallback, and supplies native browser text editing,
 clipboard, input and window lifecycle handling.
+The browser window also supplies camera preview, JPEG and streamed microphone/video
+recording through the same `window.capture`. It negotiates a supported container;
+application code uses `recordingExtension(kind)` rather than choosing an OS format.
+In Auto mode, a lost WebGPU context recovers on WebGL2 without recreating the
+application. Snapshot reads wait for recovery and discard an obsolete device's result.
 
 Published target KLIBs and native binaries do not by themselves prove that all
 OS integrations are ready. Those drivers belong in NativeKit rather than in
@@ -82,7 +88,7 @@ Use the same published version for every NativeKit module. For example, in a
 Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
-val nativeKit = "0.1.0-alpha.14"
+val nativeKit = "0.1.0-alpha.15"
 kotlin.sourceSets.getByName("commonMain").dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
@@ -111,7 +117,7 @@ tests in Chrome. This verifies those components, not the unfinished system hosts
 ## Android application
 
 The standalone [hello sample](samples/hello) uses the published
-`0.1.0-alpha.14` SDK. Its only application source is in `commonMain`.
+`0.1.0-alpha.15` SDK. Its only application source is in `commonMain`.
 NativeKit supplies the NativeActivity entrypoint, manifest, native window,
 rendering, fonts, normalized input, system text editing, clipboard and lifecycle.
 No application-owned Android adapter is required for these features.
@@ -145,7 +151,7 @@ dependencyResolutionManagement {
 Apply the plugin in `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.14" }
+plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.15" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     applicationId.set("com.example.hello")
@@ -223,7 +229,7 @@ these automatic downloads.
 In `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.browser") version "0.1.0-alpha.14" }
+plugins { id("com.mcal.nativekit.browser") version "0.1.0-alpha.15" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     label.set("Hello")
@@ -244,6 +250,22 @@ retry and failed application Wasm retry. Checks cover visible pixels, button
 and text input, QR/ZIP round trips and application storage under a nested URL.
 WebGPU presentation used a visible Chrome window; the GPU drivers were software
 implementations. Physical GPUs, Android devices and Apple browsers remain
+unverified.
+
+The current capture/window checks pass 83 tests across Linux and Chrome, including
+real JPEG and media encoding/decoding with synthetic camera/microphone devices,
+background teardown, automatic pixel resolution and GPU-loss recovery. Run browser
+checks with Chrome installed:
+
+```sh
+./gradlew :capture:wasmJsBrowserTest :io:wasmJsBrowserTest :platform:wasmJsBrowserTest \
+  -PdevTarget=wasmJs -PcaptureBrowserTests=true -PioBrowserTests=true \
+  -PbrowserHostTests=true --no-daemon --max-workers=1
+```
+
+The test tasks supply their synthetic-device profiles and fetch checksum-pinned
+renderer/text resources. Test configuration and runtime assets are tracked inputs,
+so changing them invalidates the previous result. Physical Android capture remains
 unverified.
 
 ## Build
