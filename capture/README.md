@@ -53,8 +53,9 @@ or closure cancels obsolete analysis; analyzers must cooperate with cancellation
 Treat frame pixels as read-only and copy them before retaining or modifying them.
 
 The module contains no UI toolkit, JVM bridge, permission dialog, file picker,
-account storage, network transport or RTC signaling. System adapters implement
-`CaptureFactory`, `CameraPreview` and `CaptureRecording`; TeleMesh connects its
-AVFoundation, GStreamer/native Android and browser adapters at this boundary.
-Permission declarations, secure browser contexts and device availability remain
-host responsibilities. A successful Kotlin cross-build is not a camera device test.
+account storage, network transport or RTC signaling. SDK-owned system drivers must implement `CaptureFactory`, `CameraPreview` and
+`CaptureRecording`, including device permissions and host lifetime. Supplying
+these drivers and default provider acquisition is unfinished work in NativeKit.
+Applications should use the eventual common default factory; the injectable
+boundary remains useful for custom backends and tests. Secure browser contexts
+and device availability are platform constraints. A successful Kotlin cross-build is not a camera device test.

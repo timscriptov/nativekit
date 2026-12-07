@@ -19,7 +19,7 @@ The debug APK is written to `build/outputs/apk/debug/` in this directory and
 contains ARM64 and x86_64 native libraries. Capture and other unfinished system
 services are outside this sample's scope.
 
-An isolated staged-Maven build at this SDK version passed APK signature, native
+A fresh public Maven build at this SDK version passed APK signature, native
 entrypoint, runtime/font/license and 16 KiB alignment checks for both ABIs.
 Its R8 build retained all fourteen JNI methods with matching descriptors.
 Physical Android device execution remains unverified.

@@ -48,13 +48,13 @@ Closing waits for application coroutine cleanup before releasing fonts. WebGL
 surface recovery preserves the scene and application state.
 
 The browser Gradle plugin generates the launcher and packages the versioned
-renderer/text engines, fonts and licenses. A fresh public Maven-only application
+renderer/text engines, fonts and licenses. A fresh public Maven-only application at `0.1.0-alpha.9`
 passed WebGPU/WebGL2 presentation, pointer/text input, QR/ZIP, storage and
 failed-download recovery checks. See the [browser setup](../README.md#browser-application).
 A compiled target alone does not establish that every OS integration exists.
 
 The `0.1.0-alpha.11` host built a signed APK for ARM64 and x86_64 in an isolated
-staged-Maven application with only common source. Its signature, native
+public Maven application with only common source. Its signature, native
 entrypoints, runtime/font/license packaging and 16 KiB alignment passed
 inspection. All fourteen system-text JNI methods survived R8 with their
 original descriptors. Shared UI/input, editing protocol, JNI ABI and plugin

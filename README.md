@@ -50,7 +50,7 @@ and JNI keep rules; applications still use the common text-field API.
 The remaining system services are unfinished. In particular, capture currently
 provides the common lifecycle/use-case layer; its default camera/microphone
 drivers are unfinished.
-The published `0.1.0-alpha.9` SDK also has a browser window host using the same
+The SDK also has a browser window host using the same
 common application screen API. Its plugin generates the Wasm entrypoint, page
 and runtime resource packaging from `applicationFactory`. It selects WebGPU,
 with automatic WebGL2 fallback, and supplies native browser text editing,
@@ -173,7 +173,7 @@ Use JDK 17, Gradle 8.14.4 and Android SDK 36. The plugin pins NDK
 ./gradlew -p samples/hello assembleDebug
 ```
 
-A staged Maven consumer at `0.1.0-alpha.11` built a signed APK with ordinary,
+A fresh public Maven consumer at `0.1.0-alpha.11` built a signed APK with ordinary,
 multiline and password fields from one common application source. Both ARM64
 and x86_64 entrypoints, runtime/font/license packaging, APK signature and
 16 KiB alignment passed inspection. R8 was enabled; all fourteen JNI methods
