@@ -46,8 +46,7 @@ the response; callers should always dispose it before retrying.
 Connection, response-header, body-read and whole-call deadlines are separate.
 Header and whole-call deadlines default to disabled; the body-read deadline is
 60 seconds. Header waiting includes network upload. The whole-call deadline
-also runs while a response consumer is idle. No automatic application retry or
-file resume is implemented yet.
+also runs while a response consumer is idle. Requests do not add hidden retries.
 
 The native driver verifies TLS roots and hostnames, supports additional PEM
 roots, system/custom proxies, redirect limits, decoded or raw response bodies,
@@ -71,4 +70,44 @@ The shared Rust runtime contains its network ABI; the common client has been
 tested against that binary on Linux and against Fetch in Chrome. The Android
 launcher declares internet access. All nine Native KLIB variants compile;
 execution on other OSes, updated host archives, WebSocket, TCP/UDP and resumable
-transfers remain unfinished.
+uploads remain unfinished.
+
+## Resumable downloads
+
+```kotlin
+val downloads = HttpDownloads(client, files)
+val result = downloads.download(
+    "https://example.com/photo.jpg",
+    "inbox/photo.jpg",
+    options = HttpDownloadOptions(maximumBytes = 512L * 1024 * 1024),
+    progress = { updateProgress(it.downloadedBytes, it.totalBytes) },
+)
+// Read result.path after completion. An interrupted target contains a partial file.
+```
+
+Calling `download` again, including with a new client/downloader instance, reads
+the persisted prefix and checkpoint. The helper uses
+[Range/If-Range with a strong ETag](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.5)
+to validate the remaining bytes. It checks range offsets, lengths and the final
+resource URL before appending. A changed representation, changed redirect target,
+ignored range or missing strong validator causes a fresh transfer. A matching
+416 response can confirm an already complete file. Segmented responses continue
+within a configurable request budget.
+
+The helper streams directly to application storage. Cancellation or a network
+failure closes the writer and preserves its prefix. HTTP status failures and
+invalid ranges preserve an existing prefix. Byte limits apply before writing
+past the limit. No implicit retry loop hides failures: the caller decides when
+to retry, and that next call performs validation and resume.
+
+The SDK owns Range, If-Range, representation negotiation and its bounded
+checkpoint files under `.nativekit-http-downloads`. Browser Fetch requests
+[identity encoding for ranges](https://fetch.spec.whatwg.org/#http-network-or-cache-fetch).
+Cross-origin servers must permit If-Range and expose ETag/Content-Range to the
+browser. Applications use the same API on both drivers.
+
+Existing nonempty files without a matching checkpoint are not adopted. `reset(path)`
+explicitly deletes a target and its checkpoint, including corrupt state. One
+downloader rejects concurrent use of the same target; separate instances or
+processes must coordinate exclusive ownership. Normal writer closing persists
+the prefix; this API does not add filesystem power-loss guarantees.

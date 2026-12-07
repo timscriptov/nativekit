@@ -8,6 +8,7 @@ import ssl
 import subprocess
 import threading
 import time
+import urllib.parse
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -15,6 +16,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     requests = {}
     requests_lock = threading.Lock()
     request_log = None
+    details_log = None
+    request_details = []
 
     def record_request(self):
         with self.requests_lock:
@@ -23,6 +26,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pending = self.request_log.with_suffix(".tmp")
             pending.write_text(json.dumps(self.requests))
             pending.replace(self.request_log)
+            self.request_details.append({"method": self.command, "path": self.path,
+                                         "range": self.headers.get("Range"), "ifRange": self.headers.get("If-Range")})
+            pending = self.details_log.with_suffix(".tmp")
+            pending.write_text(json.dumps(self.request_details))
+            pending.replace(self.details_log)
 
     def log_message(self, *_):
         pass
@@ -31,7 +39,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Length", str(length))
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Expose-Headers", "X-Repeat, Content-Length")
+        self.send_header("Access-Control-Expose-Headers", "X-Repeat, Content-Length, Content-Range, ETag, Content-Encoding")
         self.send_header("Connection", "close")
 
     def do_OPTIONS(self):
@@ -43,6 +51,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.record_request()
         try:
+            if self.path.startswith("/download/"):
+                self.download()
+                return
             if self.path.startswith("/headers-slow"):
                 time.sleep(1)
                 data = b"late"
@@ -68,6 +79,61 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(data)
         except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
             pass
+
+    def download(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        mode = parsed.path.removeprefix("/download/")
+        ordinal = self.requests["GET " + self.path]
+        if mode == "moved":
+            entity = "entity-a" if ordinal == 1 else "entity-b"
+            self.headers_for(302, 0)
+            self.send_header("Location", "/download/" + entity + "?" + parsed.query)
+            self.end_headers()
+            return
+        changed = mode == "changed" and ordinal > 1 or mode == "entity-b"
+        payload = bytes((n * 13 + (17 if changed else 7)) % 251 for n in range(300017))
+        if mode == "empty":
+            payload = b""
+        etag = '"stable"' if mode.startswith("entity-") else '"two"' if changed else '"one"'
+        if mode == "noetag":
+            etag = None
+        if mode == "denied" and ordinal > 1:
+            self.headers_for(403, 0)
+            self.end_headers()
+            return
+        requested = self.headers.get("Range", "bytes=0-")
+        start = int(requested.removeprefix("bytes=").removesuffix("-"))
+        if self.headers.get("If-Range") and self.headers.get("If-Range") != etag or mode == "ignore":
+            start = 0
+            ranged = False
+        else:
+            ranged = True
+        if start >= len(payload) and ranged:
+            self.headers_for(416, 0)
+            self.send_header("Content-Range", f"bytes */{len(payload)}")
+            if etag:
+                self.send_header("ETag", etag)
+            self.end_headers()
+            return
+        if mode == "wrong" and ordinal > 1 or mode == "bad-first":
+            start += 1
+        end = min(start + 39999, len(payload) - 1) if mode == "segments" else len(payload) - 1
+        data = payload[start:end + 1]
+        self.headers_for(206 if ranged else 200, len(data))
+        if ranged:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(payload)}")
+        if etag:
+            self.send_header("ETag", etag)
+        self.end_headers()
+        drop = ordinal == 1 and mode not in {"segments", "empty", "bad-first", "entity-b"}
+        if drop:
+            self.wfile.write(data[:60001])
+            self.wfile.flush()
+            time.sleep(1 if mode == "slow" else 0.2)
+            if mode != "slow":
+                return
+            data = data[60001:]
+        self.wfile.write(data)
 
     def do_POST(self):
         self.record_request()
@@ -104,6 +170,7 @@ def main():
     folder = args.directory
     folder.mkdir(parents=True, exist_ok=True)
     Handler.request_log = folder / "requests.json"
+    Handler.details_log = folder / "request-details.json"
     certificate = folder / "certificate.pem"
     key = folder / "key.pem"
     subprocess.run([
