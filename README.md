@@ -185,6 +185,14 @@ protocol tests passed. No physical device execution has been verified. This plug
 Kotlin/Native Android targets; the Kotlin Gradle plugin currently emits its
 missing `androidTarget()` warning for this Native-only arrangement.
 
+At `0.1.0-alpha.13`, a separate public-Maven capture application built from one
+common source file with no application-owned system adapters. Both native ABIs,
+automatic capture/runtime packaging, permission declarations, signature, licenses
+and 16 KiB alignment passed inspection. R8 retained all 24 JNI methods. The
+capture, storage, lifecycle and packaging checks passed 61 tests; the browser
+host also compiled after the shared window change. Camera/microphone/codec
+execution on a physical Android device remains unverified.
+
 ## Browser application
 
 Use the same `NativeKitApplication` class shown above. The browser plugin supplies
@@ -329,8 +337,8 @@ asynchronous pixel snapshots, using the same frame graph and shaders. See
 pixel and presentation checks. `WgpuContext.open()` creates an offscreen context
 through the same Kotlin API on Native and Wasm; `readSnapshot()` owns its pixels
 and captures the dimensions before suspending. A cancelled browser read releases
-its snapshot without closing the renderer. The default browser application host
-and Maven resource packaging are still in progress.
+its snapshot without closing the renderer. The browser application plugin supplies
+the default host and packages its runtime resources automatically.
 
 ```kotlin
 val context = WgpuContext.open(width = 640, height = 480)

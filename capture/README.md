@@ -34,7 +34,10 @@ files.createDirectories("recordings")
 val session = window.capture.bindToLifecycle(
     window.scope,
     window.lifecycle,
-    CaptureConfiguration(setOf(CaptureUseCase.AudioCapture)),
+    CaptureConfiguration(
+        setOf(CaptureUseCase.AudioCapture),
+        minimumActiveState = LifecycleState.Started,
+    ),
 )
 // Invoke after state reports Ready, for example from the Record button.
 session.startRecording(CaptureOutput(files, "recordings/voice.m4a"), CaptureKind.VOICE)
@@ -50,6 +53,12 @@ portable, relative file paths, with no OS directories in application code.
 Parents must exist. A recording never overwrites an existing file. Cancellation,
 device loss or encoding failure removes an unfinished file; a successfully
 finalized recording remains available.
+
+`Started` binds capture to window visibility, including a temporary system
+permission dialog. The default, `Resumed`, is stricter: loss of interactive
+foreground state suspends the binding and cancels pending operations. Choose the
+lifecycle policy explicitly for the screen; neither policy keeps recording after
+the window stops.
 
 For a camera, bind `Preview` and `ImageCapture`, collect `session.frames`, and
 display a frame's `resource` through the usual UI `Image` widget. The window
