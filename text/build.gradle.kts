@@ -1,7 +1,10 @@
+@file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 plugins { alias(libs.plugins.kotlin.multiplatform) }
 kotlin {
     sourceSets.commonMain.dependencies { implementation(libs.coroutines) }
+    sourceSets.commonTest.dependencies { implementation(libs.coroutines.test) }
     sourceSets.matching{it.name=="wasmJsMain"}.configureEach{dependencies{implementation(libs.kotlinx.browser)}}
     if (targets.withType<KotlinNativeTarget>().isNotEmpty()) {
         val native=sourceSets.getByName("nativeMain")
@@ -11,6 +14,11 @@ kotlin {
         }
     }
     if(providers.gradleProperty("textTests").orNull=="true")sourceSets.matching{it.name=="linuxX64Test"}.configureEach{kotlin.srcDir("src/fontTest/kotlin")}
+    if(providers.gradleProperty("textTests").orNull=="true")sourceSets.matching{it.name=="linuxX64Test"}.configureEach{kotlin.srcDir("src/runtimeConformanceTest/kotlin")}
+    if(providers.gradleProperty("textBrowserTests").orNull=="true") {
+        sourceSets.getByName("wasmJsTest").kotlin.srcDirs("src/runtimeConformanceTest/kotlin","src/wasmFontTest/kotlin")
+        wasmJs { browser { testTask { useKarma { useChromeHeadless() } } } }
+    }
 }
 val fonts=tasks.register<Jar>("fontResourcesJar") { archiveClassifier.set("resources");from("src/resources") }
 publishing.publications.withType<MavenPublication>().matching{it.name=="kotlinMultiplatform"}.configureEach{artifact(fonts)}

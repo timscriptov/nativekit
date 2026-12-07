@@ -27,3 +27,5 @@ internal actual fun openTextLibrary(path: String?): TextLibrary {
     val name = path ?: if (Platform.osFamily == OsFamily.IOS || Platform.osFamily == OsFamily.MACOSX) null else "libnativekit_runtime.so"
     return PosixTextLibrary(checkNotNull(dlopen(name,RTLD_NOW or RTLD_LOCAL)) { dlerror()?.toKString() ?: "Cannot load text renderer" })
 }
+internal actual fun configuredTextLibrary():String? = getenv("NATIVEKIT_RUNTIME_LIBRARY")?.toKString()
+    ?: getenv("NATIVEKIT_TEXT_LIBRARY")?.toKString()

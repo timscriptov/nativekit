@@ -1,6 +1,7 @@
 package com.mcal.text
 
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 public enum class TextWrap { None, WordOrGlyph, Glyph }
 public enum class CaretAffinity { Before, After }
@@ -42,14 +43,13 @@ public interface TextEngine:AutoCloseable {
     public companion object {
         /** Load an owned engine on its calling thread, with explicit font bytes on every host. */
         public suspend fun open(fonts:List<ByteArray>,locale:String="en"):TextEngine {
-            require(locale.encodeToByteArray(throwOnInvalidSequence=true).size<=64) { "Locale is too long" }
-            require(fonts.all { it.isNotEmpty() && it.size<=32*1024*1024 }) { "Invalid font byte count" }
-            return try { platformTextEngine(fonts,locale) }
-            catch(error:CancellationException){throw error}
-            catch(error:TextEngineException){throw error}
-            catch(error:Throwable){throw TextEngineException(-1,error.message ?: "Cannot open text engine",error)}
+            return TextRuntime.open().use { runtime ->
+                currentCoroutineContext().ensureActive()
+                val engine=runtime.create(fonts,locale)
+                try { currentCoroutineContext().ensureActive();engine }
+                catch(error:Throwable){try{engine.close()}catch(cleanup:Throwable){if(cleanup!==error)error.addSuppressed(cleanup)};throw error}
+            }
         }
     }
 }
-internal expect suspend fun platformTextEngine(fonts:List<ByteArray>,locale:String):TextEngine
 public class TextEngineException(public val status:Int,message:String,cause:Throwable?=null):IllegalStateException(message,cause)

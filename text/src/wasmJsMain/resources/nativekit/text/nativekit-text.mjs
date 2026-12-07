@@ -48,10 +48,8 @@ function reply(operation) {
     }
 }
 
-/** Each bridge owns an independent Rust instance; only compiled code is cached. */
-export async function openText(locale = "en") {
-    compiled ??= load().catch(error => { compiled = null; throw error; });
-    const engine = createTextEngine(await compiled, locale);
+/** Each engine owns an independent Rust instance; only compiled code is cached. */
+function engineBridge(engine) {
     return Object.freeze({
         addFont(bytes) { return reply(() => engine.addFont(bytes)); },
         layout(text, family, style) { return reply(() => engine.layout(text, family, style)); },
@@ -64,5 +62,19 @@ export async function openText(locale = "en") {
         raster(low, high, color, padding) { return reply(() => { const bitmap = engine.raster(join(low, high), color, padding); return {bitmap: {...bitmap, format: 1}, bytes: bitmap.bytes}; }); },
         release(low, high) { return reply(() => engine.release(join(low, high))); },
         close() { return reply(() => engine.close()); },
+    });
+}
+
+export async function openTextRuntime() {
+    compiled ??= load().catch(error => { compiled = null; throw error; });
+    const module = await compiled;
+    let closed = false;
+    return Object.freeze({
+        create(locale = "en") {
+            if (closed) return {status: -2, message: "Text runtime is closed", bridge: null};
+            try { return {status: 0, message: "", bridge: engineBridge(createTextEngine(module, locale))}; }
+            catch (error) { return {status: Number.isInteger(error.status) ? error.status : -1, message: String(error.message ?? error), bridge: null}; }
+        },
+        close() { closed = true; },
     });
 }

@@ -4,15 +4,22 @@ package com.mcal.text
 import kotlinx.coroutines.*
 import org.khronos.webgl.*
 
-internal actual suspend fun platformTextEngine(fonts:List<ByteArray>,locale:String):TextEngine {
+internal actual suspend fun platformTextRuntime():TextRuntime {
     val module=importTextModule("nativekit/text/nativekit-text.mjs").await()
-    val pending=module.openText(locale)
-    val bridge=try{pending.await()}catch(error:CancellationException){closeLateText(pending);throw error}
-    val engine=WasmTextEngine(bridge)
-    try {
-        fonts.forEach{currentCoroutineContext().ensureActive();engine.addFont(it)}
-        currentCoroutineContext().ensureActive();return engine
-    }catch(error:Throwable){try{engine.close()}catch(cleanup:Throwable){if(cleanup!==error)error.addSuppressed(cleanup)};throw error}
+    val pending=module.openTextRuntime()
+    val bridge=try{pending.await()}catch(error:CancellationException){closeLateRuntime(pending);throw error}
+    return WasmTextRuntime(bridge)
+}
+private class WasmTextRuntime(private var bridge:TextRuntimeBridge?):TextRuntime() {
+    override fun createEngine(fonts:List<ByteArray>,locale:String):TextEngine {
+        val factory=checkNotNull(bridge){"Text runtime is closed"}
+        val reply=factory.create(locale)
+        if(reply.status!=0)throw TextEngineException(reply.status,reply.message)
+        val engine=WasmTextEngine(checkNotNull(reply.bridge))
+        try { fonts.forEach(engine::addFont);return engine }
+        catch(error:Throwable){try{engine.close()}catch(cleanup:Throwable){if(cleanup!==error)error.addSuppressed(cleanup)};throw error}
+    }
+    override fun close(){val old=bridge ?: return;bridge=null;old.close()}
 }
 
 internal class WasmTextEngine(private var bridge:TextBridge?):TextEngine {

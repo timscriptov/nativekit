@@ -35,7 +35,7 @@ private class Api(val library:TextLibrary) {
  fun check(status:Int){if(status!=0)throw failure(status)}
 }
 /** CPU-only font engine; no GPU context, JVM or platform font scanner is needed. Owner-thread API. */
-internal class NativeTextEngine private constructor(private val api:Api,private val handle:ULong):TextEngine {
+public class NativeTextEngine private constructor(private val api:Api,private val handle:ULong):TextEngine {
  private var closed=false
  private val layouts=mutableSetOf<NativeLayout>()
  private fun alive(){check(!closed){"Text engine is closed"}}
@@ -73,7 +73,7 @@ internal class NativeTextEngine private constructor(private val api:Api,private 
  override fun close(){
   if(closed)return
   val status=api.destroy(handle);val error=if(status==0)null else api.failure(status)
-  if(status != -3){closed=true;layouts.clear();try{api.library.close()}catch(cleanup:Throwable){if(error==null)throw cleanup else error.addSuppressed(cleanup)}}
+  if(status != -3){closed=true;layouts.forEach{it.discard()};layouts.clear();try{api.library.close()}catch(cleanup:Throwable){if(error==null)throw cleanup else error.addSuppressed(cleanup)}}
   error?.let{throw it}
  }
  private inner class NativeLayout(override val text:String,override val style:TextStyle,override val metrics:TextMetrics,private val boundaryCount:Int,val id:ULong):TextLayout {
@@ -81,6 +81,7 @@ internal class NativeTextEngine private constructor(private val api:Api,private 
   private var disposed=false
   private var glyphCache:List<TextGlyph>?=null;private var boundaryCache:List<Int>?=null
   fun live(){alive();check(!disposed){"Text layout is closed"}}
+  fun discard(){disposed=true;glyphCache=null;boundaryCache=null}
   override val glyphs:List<TextGlyph> get(){
    live();return glyphCache ?: memScoped {
     val records=allocArray<ULongVar>(metrics.glyphCount*3);val count=alloc<ULongVar>()
@@ -104,12 +105,16 @@ internal class NativeTextEngine private constructor(private val api:Api,private 
    val total=count.value.toInt();val records=allocArray<FloatVar>(total*4);api.check(api.selection(handle,id,start.toUInt(),end.toUInt(),records,total.toULong(),count.ptr));check(count.value==total.toULong())
    List(total){i->TextRect(records[i*4],records[i*4+1],records[i*4+2],records[i*4+3])}
   }
-  override fun close(){if(disposed)return;if(!closed)api.check(api.release(handle,id));disposed=true;glyphCache=null;boundaryCache=null;layouts.remove(this)}
+  override fun close(){if(disposed)return;if(!closed)api.check(api.release(handle,id));discard();layouts.remove(this)}
  }
  public companion object {
   public fun open(fonts:List<ByteArray>,locale:String="en",libraryPath:String?=null):NativeTextEngine {
+   return withLibrary(openTextLibrary(libraryPath),fonts,locale)
+  }
+  internal fun validateLibrary(library:TextLibrary){check(Api(library).version()==1u){"Unsupported text ABI"}}
+  internal fun withLibrary(library:TextLibrary,fonts:List<ByteArray>,locale:String):NativeTextEngine {
    check(sizeOf<COpaquePointerVar>()==8L){"NativeKit currently targets 64-bit native platforms"}
-   val library=openTextLibrary(libraryPath);var api:Api?=null;var handle=0uL
+   var api:Api?=null;var handle=0uL
    try {
     val calls=Api(library);api=calls;check(calls.version()==1u){"Unsupported text ABI"}
     handle=memScoped{val out=alloc<ULongVar>();out.value=0u;val bytes=locale.encodeToByteArray();bytes.usePinned{calls.check(calls.create(if(bytes.isEmpty())null else it.addressOf(0),bytes.size.toULong(),out.ptr))};out.value}

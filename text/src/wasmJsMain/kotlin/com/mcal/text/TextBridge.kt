@@ -27,7 +27,9 @@ internal external interface TextBridge:JsAny {
     fun release(low:Int,high:Int):TextReply
     fun close():TextReply
 }
-internal external interface TextModule:JsAny { fun openText(locale:String):Promise<TextBridge> }
+internal external interface TextCreateReply:JsAny { val status:Int;val message:String;val bridge:TextBridge? }
+internal external interface TextRuntimeBridge:JsAny { fun create(locale:String):TextCreateReply;fun close() }
+internal external interface TextModule:JsAny { fun openTextRuntime():Promise<TextRuntimeBridge> }
 internal fun importTextModule(path:String):Promise<TextModule> = js("""{
     return (async () => {
         let base=globalThis.document?.baseURI || globalThis.location?.href;
@@ -38,7 +40,7 @@ internal fun importTextModule(path:String):Promise<TextModule> = js("""{
         return import(/* webpackIgnore: true */ new URL(path,base || 'file:///').href);
     })();
 }""")
-internal fun closeLateText(pending:Promise<TextBridge>):Unit=js("{pending.then(value=>value.close(),()=>{}).catch(()=>{});}")
+internal fun closeLateRuntime(pending:Promise<TextRuntimeBridge>):Unit=js("{pending.then(value=>value.close(),()=>{}).catch(()=>{});}")
 internal fun checkText(reply:TextReply):TextReply {if(reply.status!=0)throw TextEngineException(reply.status,reply.message);return reply}
 internal fun textStyle(size:Float,lineHeight:Float,scale:Float,width:Float,weight:Int,italic:Int,wrap:Int):JsArray<JsNumber> =
     js("[size,lineHeight,scale,width,weight,italic,wrap]")
