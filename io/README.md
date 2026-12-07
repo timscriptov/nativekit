@@ -1,5 +1,8 @@
 # I/O
 
+Application storage is available in `0.1.0-alpha.7`. A fresh Maven-only consumer
+passed the same four conformance tests on Linux and Chrome using common code.
+
 `FileSystem.applicationData("com.example.app")` opens application storage through
 one API in `commonMain`. NativeKit selects the OS data directory or browser OPFS;
 application code supplies neither native paths nor browser handles.

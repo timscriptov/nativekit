@@ -71,7 +71,7 @@ Use the same published version for every NativeKit module. For example, in a
 Kotlin Multiplatform module's `build.gradle.kts`:
 
 ```kotlin
-val nativeKit = "0.1.0-alpha.6"
+val nativeKit = "0.1.0-alpha.7"
 kotlin.sourceSets.commonMain.dependencies {
     implementation("com.github.timscriptov.nativekit:ui:$nativeKit")
     implementation("com.github.timscriptov.nativekit:rhi:$nativeKit")
@@ -99,7 +99,7 @@ tests in Chrome. This verifies those components, not the unfinished system hosts
 ## Android application
 
 The standalone [hello sample](samples/hello) uses the published
-`0.1.0-alpha.6` SDK. Its only application source is in `commonMain`.
+`0.1.0-alpha.7` SDK. Its only application source is in `commonMain`.
 NativeKit supplies the NativeActivity entrypoint, manifest, native window,
 rendering, fonts, normalized input and lifecycle. No application-owned Android
 adapter is required for this screen.
@@ -133,7 +133,7 @@ dependencyResolutionManagement {
 Apply the plugin in `build.gradle.kts`:
 
 ```kotlin
-plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.6" }
+plugins { id("com.mcal.nativekit.application") version "0.1.0-alpha.7" }
 nativekit {
     applicationFactory.set("com.example.HelloApplication")
     applicationId.set("com.example.hello")
@@ -233,7 +233,9 @@ declared target, including browser OPFS. It supports portable relative paths,
 file metadata, directory creation, streaming enumeration and deletion of files
 or empty directories. The Android application host supplies its private system
 directory automatically. See [I/O](io/README.md) for the common API and platform
-storage rules.
+storage rules. A fresh Maven-only consumer at `0.1.0-alpha.7` passed the same
+four filesystem conformance scenarios on Linux and in Chrome, using only common
+test code and the published dependency.
 
 Stream adapters have independent cursors and explicit ownership. `copyTo` uses a
 bounded buffer and a caller-supplied byte limit; `use` awaits cleanup and preserves

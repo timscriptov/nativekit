@@ -1,6 +1,6 @@
 # Application host
 
-The Android host is published in `0.1.0-alpha.6`. Other platform launchers and
+The Android host is published in `0.1.0-alpha.7`. Other platform launchers and
 several system services remain under development.
 
 Application code implements `NativeKitApplication` in `commonMain` and receives
