@@ -15,7 +15,9 @@ public data class VideoFrame(
     public val rgba: ByteArray,
     public val serial: Long,
     public val resource: String? = null,
-)
+) {
+    override fun toString(): String = "VideoFrame(${width}x$height, ${rgba.size} bytes, serial=$serial, resource=${resource?.take(128)})"
+}
 
 public data class ClipProgress(
     public val durationMs: Long = 0,
@@ -69,7 +71,7 @@ public data class CaptureCapabilities(
 public interface CaptureFactory {
     public val captureCapabilities: CaptureCapabilities
     public fun recordingExtension(kind: CaptureKind): String = if (kind == CaptureKind.VOICE) "ogg" else "webm"
-    public suspend fun prepareCapture(camera: Boolean, audio: Boolean) {}
+    public suspend fun prepareCapture(camera: Boolean, audio: Boolean, rearCamera: Boolean = true) {}
     public fun camera(rear: Boolean = true): CameraPreview
     /** Encodes an owned preview frame; no input file is modified. */
     public suspend fun jpeg(frame: VideoFrame): ByteArray

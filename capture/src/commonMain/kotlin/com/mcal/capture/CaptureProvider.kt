@@ -131,7 +131,7 @@ public class CaptureSession internal constructor(
         requireUseCase(if (kind == CaptureKind.VOICE) CaptureUseCase.AudioCapture else CaptureUseCase.VideoCapture)
         checkReady()
         // Request permission before tearing down a working preview. A rejected prompt keeps it usable.
-        factory.prepareCapture(camera = kind != CaptureKind.VOICE, audio = true)
+        factory.prepareCapture(camera = kind != CaptureKind.VOICE, audio = true, rearCamera = state.value.rearCamera)
         checkActive()
         try {
             stopObservers()
@@ -222,7 +222,7 @@ public class CaptureSession internal constructor(
 
     private suspend fun openPreview() {
         update(CapturePhase.Opening, progress = ClipProgress())
-        factory.prepareCapture(camera = true, audio = false)
+        factory.prepareCapture(camera = true, audio = false, rearCamera = state.value.rearCamera)
         checkActive()
         val camera = factory.camera(state.value.rearCamera)
         preview = camera

@@ -1,4 +1,4 @@
-@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class, com.mcal.io.BrowserStorageHostApi::class)
 package com.mcal.io
 
 import kotlin.js.*
@@ -6,14 +6,14 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private external interface OpfsHandle : JsAny { val name: String; val kind: String }
-private external interface OpfsDirectory : OpfsHandle {
+internal external interface OpfsHandle : JsAny { val name: String; val kind: String }
+internal external interface OpfsDirectory : JsAny {
     fun getDirectoryHandle(name: String, options: JsAny): Promise<OpfsDirectory>
     fun getFileHandle(name: String, options: JsAny): Promise<BrowserFileHandle>
     fun values(): OpfsIterator
 }
-private external interface OpfsIterator : JsAny { fun next(): Promise<OpfsStep> }
-private external interface OpfsStep : JsAny { val done: Boolean; val value: OpfsHandle? }
+internal external interface OpfsIterator : JsAny { fun next(): Promise<OpfsStep> }
+internal external interface OpfsStep : JsAny { val done: Boolean; val value: OpfsHandle? }
 private external interface OpfsInfo : JsAny { val kind: String; val size: Double }
 private external interface OpfsDeletion : JsAny { val removed: Boolean }
 private fun available(): Boolean = js("typeof navigator !== 'undefined' && !!navigator.storage && typeof navigator.storage.getDirectory === 'function'")
@@ -45,11 +45,12 @@ internal actual suspend fun applicationFileSystem(applicationId: String): FileSy
     if (!available()) throw StorageUnavailableException("Origin-private file storage is unavailable in this browser context")
     return storageOperation("Open application storage") {
         val base = rootDirectory().await().getDirectoryHandle("nativekit", options(true)).await()
-        BrowserFileSystem(base.getDirectoryHandle(applicationId, options(true)).await())
+        BrowserFileSystem(base.getDirectoryHandle(applicationId, options(true)).await(), "nativekit:files/v1/$applicationId/")
     }
 }
 
-private class BrowserFileSystem(private val root: OpfsDirectory) : FileSystem() {
+internal class BrowserFileSystem(private val root: OpfsDirectory, private val lockPrefix: String) : FileSystem() {
+    internal suspend fun fileLease(path: String): BrowserFileLease = acquireBrowserFileLease(lockPrefix + path)
     private suspend fun directory(segments: List<String>, create: Boolean = false): OpfsDirectory? {
         var result = root
         for (segment in segments) {
@@ -69,9 +70,18 @@ private class BrowserFileSystem(private val root: OpfsDirectory) : FileSystem() 
     override suspend fun openWrite(path: String, mode: FileWriteMode): RandomAccessSink {
         val segments = storageSegments(path, false)
         return storageOperation("Open file") {
-            val parent = directory(segments.dropLast(1)) ?: throw IoException("Parent directory does not exist")
-            val handle = parent.getFileHandle(segments.last(), options(mode != FileWriteMode.OpenExisting)).await()
-            BrowserFiles.openWrite(handle, mode)
+            val lease = fileLease(path)
+            try {
+                val parent = directory(segments.dropLast(1)) ?: throw IoException("Parent directory does not exist")
+                val handle = parent.getFileHandle(segments.last(), options(mode != FileWriteMode.OpenExisting)).await()
+                LeasedBrowserSink(BrowserFiles.openWrite(handle, mode), lease)
+            } catch (error: Throwable) {
+                withContext(NonCancellable) {
+                    try { lease.release().await() }
+                    catch (closing: Throwable) { if (closing !== error) error.addSuppressed(closing) }
+                }
+                throw error
+            }
         }
     }
     override suspend fun info(path: String): FileInfo? {
@@ -96,8 +106,11 @@ private class BrowserFileSystem(private val root: OpfsDirectory) : FileSystem() 
     override suspend fun delete(path: String): Boolean {
         val segments = storageSegments(path, false)
         return storageOperation("Delete path") {
-            val parent = directory(segments.dropLast(1)) ?: return@storageOperation false
-            remove(parent, segments.last()).await().removed
+            val lease = fileLease(path)
+            try {
+                val parent = directory(segments.dropLast(1)) ?: return@storageOperation false
+                remove(parent, segments.last()).await().removed
+            } finally { withContext(NonCancellable) { lease.release().await() } }
         }
     }
     override suspend fun openDirectory(path: String): DirectoryReader {
@@ -105,6 +118,30 @@ private class BrowserFileSystem(private val root: OpfsDirectory) : FileSystem() 
         return storageOperation("Open directory") {
             val directory = directory(segments) ?: throw IoException("Directory does not exist")
             BrowserDirectoryReader(directory.values())
+        }
+    }
+    internal suspend fun newFile(path: String): BrowserNewFile {
+        val segments = storageSegments(path, false)
+        val lease = fileLease(path)
+        var owned: BrowserNewFile? = null
+        try {
+            // Metadata creation cannot be aborted; retain its result so cancellation can remove it.
+            withContext(NonCancellable) {
+                val parent = directory(segments.dropLast(1)) ?: throw IoException("Parent directory does not exist")
+                if (lookup(parent, segments.last()).await() != null) throw IoException("Recording destination already exists")
+                val handle = parent.getFileHandle(segments.last(), options(true)).await()
+                val created = BrowserNewFile(parent, segments.last(), handle, lease)
+                owned = created
+                created.open()
+            }
+            currentCoroutineContext().ensureActive()
+            return checkNotNull(owned)
+        } catch (error: Throwable) {
+            withContext(NonCancellable) {
+                try { owned?.closeAndJoin() ?: lease.release().await() }
+                catch (closing: Throwable) { if (closing !== error) error.addSuppressed(closing) }
+            }
+            throw error
         }
     }
 }

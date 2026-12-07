@@ -1,7 +1,9 @@
+@file:OptIn(com.mcal.capture.browser.BrowserCaptureHostApi::class)
 package com.mcal.platform.browser
 
 import com.mcal.input.InputDispatcher
 import com.mcal.input.browser.BrowserInput
+import com.mcal.capture.browser.BrowserCaptureFactory
 import com.mcal.lifecycle.*
 import com.mcal.platform.*
 import com.mcal.rhi.*
@@ -90,6 +92,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
     private var scene: UiScene? = null
     private var window: ApplicationWindow? = null
     private var textInput: BrowserTextInput? = null
+    private var capture: BrowserCaptureFactory? = null
     private var controller: UiInputController? = null
     private var bindings: BrowserInput? = null
     private var gpu: WgpuContext? = null
@@ -131,7 +134,12 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
                 weight = if (style.emphasized) 700 else 400, italic = style.italic)).use { it.metrics.width }
         }, editing)
         scene = ui
-        val appWindow = ApplicationWindow(ui, input, scope, lifecycle, requestClose = ::requestClose)
+        val devices = BrowserCaptureFactory(dom.rootId, scope) { layout ->
+            if (layout) { window?.clearImageCache(); ui.invalidate() }
+            forceDraw = true; requestFrame()
+        }
+        capture = devices
+        val appWindow = ApplicationWindow(ui, input, scope, lifecycle, devices, requestClose = ::requestClose)
         window = appWindow
         controller = UiInputController(ui, input, onBack = {
             if (!ui.dismissModal()) appWindow.onBack()
@@ -180,12 +188,14 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         fun dispose(action: () -> Unit) { try { action() } catch (error: Throwable) {
             if (failure == null) failure = error else if (failure !== error) failure?.addSuppressed(error)
         } }
+        dispose { capture?.dispose() }; capture = null
         dispose { lifecycle.moveTo(LifecycleState.Destroyed) }
         dispose { scope.cancel() }
         dispose { bindings?.close() }; bindings = null
         dispose { scene?.focus(null) }
         dispose { controller?.close() }; controller = null
         dispose { textInput?.dispose() }; textInput = null
+        dispose { window?.clearImageCache() }
         dispose { releaseGraphics() }
         dispose { dom.close() }
         dispose { input.close() }
@@ -227,6 +237,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
             if (dom.width > 0 && dom.height > 0) sizeReady.complete(Unit)
             if (!ready) return
             val active = dom.visible && dom.focused
+            capture?.setActive(dom.visible)
             if (focused != active) { focused = active; bindings?.focus(active) }
             lifecycle.moveTo(if (!dom.visible) LifecycleState.Created else if (active) LifecycleState.Resumed else LifecycleState.Started)
             if (!dom.visible) { device?.resize(0, 0); viewport = Triple(0, 0, 0f); lastTime = 0.0 }

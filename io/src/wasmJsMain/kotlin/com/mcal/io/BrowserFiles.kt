@@ -56,7 +56,7 @@ private class BlobSource(blob: Blob) : RandomAccessSource {
     override suspend fun close() { withContext(NonCancellable) { lock.withLock { blob = null } } }
 }
 
-private class BrowserSink(private val handle: BrowserFileHandle, writer: BrowserFileWriter, initialSize: Long) : RandomAccessSink {
+internal class BrowserSink(private val handle: BrowserFileHandle, writer: BrowserFileWriter, initialSize: Long) : RandomAccessSink {
     private val lock = Mutex()
     private var writer: BrowserFileWriter? = writer
     private var length = initialSize
@@ -109,6 +109,13 @@ private class BrowserSink(private val handle: BrowserFileHandle, writer: Browser
                     throw error
                 }
             }
+        }
+    }
+    internal suspend fun abort() = withContext(NonCancellable) {
+        lock.withLock {
+            val active = writer ?: return@withLock
+            writer = null
+            active.abort().await()
         }
     }
 }

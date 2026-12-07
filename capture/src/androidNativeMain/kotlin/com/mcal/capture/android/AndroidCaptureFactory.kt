@@ -43,7 +43,7 @@ public class AndroidCaptureFactory(
         check(owner.isActive) { "Capture window is closed" }
         if (!active) throw CaptureException(CaptureErrorCode.Inactive, "Capture window is not visible")
     }
-    override suspend fun prepareCapture(camera: Boolean, audio: Boolean) {
+    override suspend fun prepareCapture(camera: Boolean, audio: Boolean, rearCamera: Boolean) {
         alive()
         if (camera && !captureCapabilities.photo || audio && !captureCapabilities.audio)
             throw CaptureException(CaptureErrorCode.Unsupported, "Capture device is unavailable or not enabled for this application")
@@ -141,7 +141,7 @@ private class NativeCapture(
         if (cancelled) return
         cancelled = true; engine.cancel(handle); mutableFrame.value = null; job.cancel()
     }
-    override suspend fun closeAndJoin() { withContext(NonCancellable + ownerContext) { cancel(); job.join() } }
+    override suspend fun closeAndJoin() { withContext(NonCancellable + ownerContext) { this@NativeCapture.cancel(); job.join() } }
     override fun pause(paused: Boolean) { check(!cancelled && ALooper_forThread() == looper); engine.pause(handle, paused) }
     override suspend fun finish(): RecordedClip {
         check(!cancelled && kind != 0u)

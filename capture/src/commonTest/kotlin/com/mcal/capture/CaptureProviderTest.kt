@@ -11,11 +11,14 @@ import kotlin.test.*
 @OptIn(ExperimentalCoroutinesApi::class)
 class CaptureProviderTest {
     private lateinit var files: FileSystem
-    @BeforeTest fun prepareStorage() = runTest { files = FileSystem.applicationData("com.mcal.capture.tests") }
+    private fun captureTest(block: suspend TestScope.() -> Unit): TestResult = runTest {
+        files = FileSystem.applicationData("com.mcal.capture.tests")
+        block()
+    }
     private fun output(path: String) = CaptureOutput(files, path)
     private val cameraCases = setOf(CaptureUseCase.Preview, CaptureUseCase.ImageCapture, CaptureUseCase.VideoCapture, CaptureUseCase.ImageAnalysis)
 
-    @Test fun defaultVisibilityBindingSurvivesPermissionDialogPauseButStopsInBackground() = runTest {
+    @Test fun defaultVisibilityBindingSurvivesPermissionDialogPauseButStopsInBackground() = captureTest {
         val factory = Devices()
         val lifecycle = Lifecycle(LifecycleState.Resumed)
         val session = CaptureProvider(factory).bindToLifecycle(this, lifecycle,
@@ -38,7 +41,7 @@ class CaptureProviderTest {
         session.shutdown()
     }
 
-    @Test fun explicitInteractiveBindingCancelsPermissionsWhenResumedStateIsLost() = runTest {
+    @Test fun explicitInteractiveBindingCancelsPermissionsWhenResumedStateIsLost() = captureTest {
         val factory = Devices()
         val lifecycle = Lifecycle(LifecycleState.Resumed)
         val session = CaptureProvider(factory).bindToLifecycle(this, lifecycle,
@@ -52,11 +55,11 @@ class CaptureProviderTest {
         session.shutdown()
     }
 
-    @Test fun replacementAndCallerCancellationWaitForAsynchronousHardwareRelease() = runTest {
+    @Test fun replacementAndCallerCancellationWaitForAsynchronousHardwareRelease() = captureTest {
         val factory = Devices(); factory.releaseGate = CompletableDeferred()
         val provider = CaptureProvider(factory); val lifecycle = Lifecycle(LifecycleState.Resumed)
         provider.bindToLifecycle(this, lifecycle, CaptureConfiguration(cameraCases)); runCurrent()
-        val replacement = launch { provider.bindToLifecycle(this@runTest, lifecycle, CaptureConfiguration(cameraCases)) }
+        val replacement = launch { provider.bindToLifecycle(this@captureTest, lifecycle, CaptureConfiguration(cameraCases)) }
         runCurrent(); assertEquals(1, factory.openDevices); assertEquals(1, factory.previews.size)
         replacement.cancel(); runCurrent(); assertEquals(1, factory.openDevices)
         factory.releaseGate!!.complete(Unit); replacement.join(); runCurrent()
@@ -65,7 +68,7 @@ class CaptureProviderTest {
         assertEquals(1, factory.openDevices); provider.unbindAll(); assertEquals(0, factory.openDevices)
     }
 
-    @Test fun visibilityReleasesDevicesAndNeverRestartsAnInterruptedRecording() = runTest {
+    @Test fun visibilityReleasesDevicesAndNeverRestartsAnInterruptedRecording() = captureTest {
         val factory = Devices()
         val lifecycle = Lifecycle()
         val provider = CaptureProvider(factory)
@@ -92,7 +95,7 @@ class CaptureProviderTest {
         assertEquals(1, factory.recordings.single().closes)
     }
 
-    @Test fun microphoneOnlyBindingDoesNotOpenCameraAndFinalizesItsFile() = runTest {
+    @Test fun microphoneOnlyBindingDoesNotOpenCameraAndFinalizesItsFile() = captureTest {
         val factory = Devices()
         val owner = Lifecycle(LifecycleState.Resumed)
         val session = CaptureProvider(factory).bindToLifecycle(this, owner, CaptureConfiguration(setOf(CaptureUseCase.AudioCapture)))
@@ -115,7 +118,7 @@ class CaptureProviderTest {
         session.shutdown()
     }
 
-    @Test fun recordingTakesOverPreviewAndPhotoUsesOwnedPixels() = runTest {
+    @Test fun recordingTakesOverPreviewAndPhotoUsesOwnedPixels() = captureTest {
         val factory = Devices()
         val session = CaptureProvider(factory).bindToLifecycle(this, Lifecycle(LifecycleState.Resumed), CaptureConfiguration(cameraCases))
         runCurrent()
@@ -139,7 +142,7 @@ class CaptureProviderTest {
         assertEquals(0, factory.openDevices)
     }
 
-    @Test fun rebindingReleasesOldOwnerBeforeOpeningAnotherCamera() = runTest {
+    @Test fun rebindingReleasesOldOwnerBeforeOpeningAnotherCamera() = captureTest {
         val factory = Devices()
         val provider = CaptureProvider(factory)
         val lifecycle = Lifecycle(LifecycleState.Resumed)
@@ -154,7 +157,7 @@ class CaptureProviderTest {
         assertEquals(0, factory.openDevices)
     }
 
-    @Test fun backgroundingCancelsPendingPermissionWithoutOpeningMicrophone() = runTest {
+    @Test fun backgroundingCancelsPendingPermissionWithoutOpeningMicrophone() = captureTest {
         val factory = Devices()
         val lifecycle = Lifecycle(LifecycleState.Resumed)
         val session = CaptureProvider(factory).bindToLifecycle(this, lifecycle, CaptureConfiguration(setOf(CaptureUseCase.AudioCapture)))
@@ -170,7 +173,7 @@ class CaptureProviderTest {
         session.shutdown()
     }
 
-    @Test fun callerCancellationDoesNotLeaveADeferredMicrophoneOpen() = runTest {
+    @Test fun callerCancellationDoesNotLeaveADeferredMicrophoneOpen() = captureTest {
         val factory = Devices()
         val session = CaptureProvider(factory).bindToLifecycle(this, Lifecycle(LifecycleState.Resumed), CaptureConfiguration(setOf(CaptureUseCase.AudioCapture)))
         runCurrent()
@@ -183,7 +186,7 @@ class CaptureProviderTest {
         session.shutdown()
     }
 
-    @Test fun permissionDenialPreservesWorkingPreviewAndAllowsRetry() = runTest {
+    @Test fun permissionDenialPreservesWorkingPreviewAndAllowsRetry() = captureTest {
         val factory = Devices()
         val session = CaptureProvider(factory).bindToLifecycle(this, Lifecycle(LifecycleState.Resumed), CaptureConfiguration(cameraCases))
         runCurrent()
@@ -197,7 +200,7 @@ class CaptureProviderTest {
         session.shutdown()
     }
 
-    @Test fun deviceLossClearsFramesAndClosesTheDeviceExactlyOnce() = runTest {
+    @Test fun deviceLossClearsFramesAndClosesTheDeviceExactlyOnce() = captureTest {
         val factory = Devices()
         val session = CaptureProvider(factory).bindToLifecycle(this, Lifecycle(LifecycleState.Resumed), CaptureConfiguration(cameraCases))
         runCurrent()
@@ -214,7 +217,7 @@ class CaptureProviderTest {
         assertEquals(1, preview.closes)
     }
 
-    @Test fun unsupportedUseCasesDoNotTearDownAnExistingBinding() = runTest {
+    @Test fun unsupportedUseCasesDoNotTearDownAnExistingBinding() = captureTest {
         val factory = Devices(CaptureCapabilities(photo = true))
         val provider = CaptureProvider(factory)
         val lifecycle = Lifecycle(LifecycleState.Resumed)
@@ -227,7 +230,7 @@ class CaptureProviderTest {
         session.shutdown()
     }
 
-    @Test fun parentCancellationReleasesCaptureWithoutAnExplicitUnbind() = runTest {
+    @Test fun parentCancellationReleasesCaptureWithoutAnExplicitUnbind() = captureTest {
         val factory = Devices()
         val parent = Job(coroutineContext[Job])
         val session = CaptureProvider(factory).bindToLifecycle(CoroutineScope(coroutineContext + parent), Lifecycle(LifecycleState.Resumed), CaptureConfiguration(cameraCases))
@@ -238,7 +241,7 @@ class CaptureProviderTest {
         assertEquals(CapturePhase.Closed, session.state.value.phase)
     }
 
-    @Test fun analysisKeepsOnlyLatestFrameAndCancelsWhenOwnerStops() = runTest {
+    @Test fun analysisKeepsOnlyLatestFrameAndCancelsWhenOwnerStops() = captureTest {
         val factory = Devices()
         val lifecycle = Lifecycle(LifecycleState.Resumed)
         val session = CaptureProvider(factory).bindToLifecycle(this, lifecycle, CaptureConfiguration(cameraCases))
@@ -260,7 +263,7 @@ class CaptureProviderTest {
         session.shutdown(); analysis.join()
     }
 
-    @Test fun successfulFileSurvivesFailureToReopenThePreview() = runTest {
+    @Test fun successfulFileSurvivesFailureToReopenThePreview() = captureTest {
         val factory = Devices()
         val session = CaptureProvider(factory).bindToLifecycle(this, Lifecycle(LifecycleState.Resumed), CaptureConfiguration(cameraCases))
         runCurrent()
@@ -272,7 +275,7 @@ class CaptureProviderTest {
         session.shutdown()
     }
 
-    @Test fun cancellationBeforeFirstDispatchStillClosesTheBinding() = runTest {
+    @Test fun cancellationBeforeFirstDispatchStillClosesTheBinding() = captureTest {
         val factory = Devices()
         val parent = Job(coroutineContext[Job])
         val session = CaptureProvider(factory).bindToLifecycle(CoroutineScope(coroutineContext + parent), Lifecycle(LifecycleState.Resumed), CaptureConfiguration(cameraCases))
@@ -282,7 +285,7 @@ class CaptureProviderTest {
         assertEquals(0, factory.openDevices)
     }
 
-    @Test fun retryAfterDeviceLossUsesNewCameraAndIgnoresOldCallbacks() = runTest {
+    @Test fun retryAfterDeviceLossUsesNewCameraAndIgnoresOldCallbacks() = captureTest {
         val factory = Devices()
         val session = CaptureProvider(factory).bindToLifecycle(this, Lifecycle(LifecycleState.Resumed), CaptureConfiguration(cameraCases))
         runCurrent()
@@ -300,20 +303,36 @@ class CaptureProviderTest {
         assertEquals(2L, session.frames.value?.serial)
         session.shutdown()
     }
+
+    @Test fun selectedCameraIsPreparedBeforeOpeningOrRecording() = captureTest {
+        val factory = Devices()
+        val session = CaptureProvider(factory).bindToLifecycle(this, Lifecycle(LifecycleState.Resumed),
+            CaptureConfiguration(cameraCases, rearCamera = false))
+        runCurrent()
+        assertEquals(listOf(false), factory.preparedCameras)
+        session.startRecording(output("front.webm"), CaptureKind.VIDEO_NOTE)
+        assertEquals(listOf(false, false), factory.preparedCameras)
+        session.finishRecording()
+        session.switchCamera(true)
+        assertEquals(listOf(false, false, false, true), factory.preparedCameras)
+        session.shutdown()
+    }
 }
 
 private class Devices(override val captureCapabilities: CaptureCapabilities = CaptureCapabilities(true, true, true, true, true, true)) : CaptureFactory {
     val events = mutableListOf<String>()
     val previews = mutableListOf<Preview>()
     val recordings = mutableListOf<Recording>()
+    val preparedCameras = mutableListOf<Boolean>()
     var openDevices = 0
     var maxOpenDevices = 0
     var permission: CompletableDeferred<Unit>? = null
     var releaseGate: CompletableDeferred<Unit>? = null
     var permissionFailure = false
     var failCamera = false
-    override suspend fun prepareCapture(camera: Boolean, audio: Boolean) {
+    override suspend fun prepareCapture(camera: Boolean, audio: Boolean, rearCamera: Boolean) {
         events += "permission:$camera:$audio"
+        if (camera) preparedCameras += rearCamera
         permission?.await()
         if (permissionFailure) throw IllegalArgumentException("Permission denied")
     }
