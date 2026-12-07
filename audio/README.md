@@ -2,9 +2,44 @@
 
 This module is under development. The native PCM engine uses
 [CPAL 0.18.2](https://github.com/RustAudio/cpal) (Apache-2.0) for device I/O and
-[rtrb 0.4.1](https://github.com/mgeier/rtrb) (MIT OR Apache-2.0) for bounded frame queues. The common
-Kotlin facade, browser driver and SDK host/permission integration are not ready
-yet. This native C ABI is an internal driver boundary, not the finished app API.
+[rtrb 0.4.1](https://github.com/mgeier/rtrb) (MIT OR Apache-2.0) for bounded frame queues.
+The common Kotlin PCM API has supplied Native and browser drivers. Shared-runtime
+packaging and mobile host/permission integration are still in progress. This is
+not a completed SDK release; the native C ABI remains an internal driver boundary.
+
+Application code uses `com.mcal.audio.AudioRuntime`, `AudioOutput` and `AudioInput`.
+`AudioRuntime.open()` selects the SDK driver; applications do not implement a
+platform adapter. Streams negotiate `PcmFormat` and expose state, device identity,
+bounded queue size, statistics and a monotonic clock. For example, sending an
+already prepared interleaved stereo array is common code:
+
+```kotlin
+val audio = AudioRuntime.open()
+try {
+    val output = audio.openOutput(AudioStreamOptions(sampleRate = 48000, channels = 2))
+    check(audio.activate())
+    output.writeFully(pcm)
+    output.drain()
+} finally {
+    audio.closeAndJoin()
+}
+```
+
+Offsets, counts and positions are whole frames. `write` accepts a prefix and waits
+when its queue is full; `writeFully` sends the entire region. Cancellation can
+leave an accepted prefix queued. `drain` waits for rendering into the OS callback,
+not physical speaker playback. Non-finite samples are rejected before acceptance.
+Closing a runtime cancels pending opens and joins all streams. Closed streams
+retire from its registry, so a long-lived runtime does not retain their resources.
+
+The browser uses WebAudio and an SDK-owned AudioWorklet with bounded PCM storage
+and a recycled input-buffer pool. It needs a secure context and a CSP allowing its
+Blob worklet module. No SharedArrayBuffer/cross-origin isolation is required.
+Autoplay may leave a stream `Suspended`; call `activate()` from a user action.
+Device selection is reported by capabilities and unsupported selections fail
+explicitly. Browser timestamps estimate capture time in the runtime's clock
+domain. A pending browser permission dialog cannot be programmatically dismissed;
+if its result arrives after close, the SDK stops those late tracks immediately.
 
 The engine owns device control on a dedicated thread. Hardware callbacks only
 convert PCM and move complete frames through preallocated SPSC queues. They do

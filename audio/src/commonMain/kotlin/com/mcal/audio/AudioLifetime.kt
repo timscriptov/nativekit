@@ -1,0 +1,69 @@
+package com.mcal.audio
+
+import com.mcal.runtime.AsyncCloseable
+import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.*
+
+internal class AudioLifetime(private val options: AudioRuntimeOptions) {
+    private val lock = SynchronizedObject()
+    private val children = mutableListOf<AsyncCloseable>()
+    private var completion: CompletableDeferred<Unit>? = null
+    private var bytes = 0
+    private var streams = 0
+    val isClosing: Boolean get() = synchronized(lock) { completion != null }
+    fun alive() { if (isClosing) throw closed() }
+    fun <T : AsyncCloseable> create(block: () -> T): T = synchronized(lock) {
+        if (completion != null) throw closed()
+        block().also { children += it }
+    }
+    fun reserve(request: AudioStreamOptions): AudioLease = synchronized(lock) {
+        if (completion != null) throw closed()
+        val amount = request.reservedBytes
+        if (streams >= options.maximumStreams || amount > options.maximumBufferBytes - bytes)
+            throw AudioException(AudioFailure.Limit, "Audio streams exceed their count or PCM storage budget")
+        streams++; bytes += amount
+        AudioLease { synchronized(lock) { streams--; bytes -= amount } }
+    }
+    fun retire(resource: AsyncCloseable) { synchronized(lock) { children.removeAll { it === resource } } }
+    suspend fun close(before: () -> Unit, after: suspend () -> Unit) = withContext(NonCancellable) {
+        var first = false
+        val done = synchronized(lock) { completion ?: CompletableDeferred<Unit>().also { completion = it; first = true } }
+        if (first) {
+            var failure: Throwable? = null
+            suspend fun dispose(block: suspend () -> Unit) {
+                try { block() } catch (error: Throwable) { if (failure == null) failure = error else if (failure !== error) failure!!.addSuppressed(error) }
+            }
+            dispose { before() }
+            for (resource in synchronized(lock) { children.asReversed().toList() }) dispose { resource.closeAndJoin() }
+            dispose { after() }
+            synchronized(lock) { children.clear() }
+            failure?.let { done.completeExceptionally(it) } ?: done.complete(Unit)
+        }
+        done.await()
+    }
+}
+internal class AudioLease(private val releaseSlot: () -> Unit) {
+    private val released = atomic(false)
+    fun release() { if (released.compareAndSet(false, true)) releaseSlot() }
+}
+private class PendingAudio<T : AudioStream>(val task: Deferred<T>, val lease: AudioLease, val result: kotlinx.atomicfu.AtomicRef<T?>) : AsyncCloseable {
+    override suspend fun closeAndJoin(): Unit = withContext(NonCancellable) {
+        try { task.cancel(); task.join(); result.getAndSet(null)?.closeAndJoin(); Unit }
+        finally { lease.release() }
+    }
+}
+internal suspend fun <T : AudioStream> openAudio(lifetime: AudioLifetime, scope: CoroutineScope, options: AudioStreamOptions, block: suspend (AudioLease) -> T): T {
+    val pending = lifetime.create {
+        val lease = lifetime.reserve(options)
+        val result = atomic<T?>(null)
+        try { PendingAudio(scope.async(start = CoroutineStart.LAZY) { block(lease).also { result.value = it } }, lease, result) }
+        catch (error: Throwable) { lease.release(); throw error }
+    }
+    try { pending.task.start(); return pending.task.await() }
+    catch (error: Throwable) {
+        withContext(NonCancellable) { try { pending.closeAndJoin() } catch (close: Throwable) { if (close !== error) error.addSuppressed(close) } }
+        throw error
+    } finally { lifetime.retire(pending) }
+}
