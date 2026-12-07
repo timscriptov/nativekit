@@ -77,6 +77,15 @@ val nativeTargets = listOf("linuxX64", "linuxArm64", "androidNativeArm64", "andr
     "iosArm64", "iosSimulatorArm64", "macosArm64", "macosX64", "mingwX64")
 val targets = if ("all" in requested) nativeTargets else nativeTargets.filter { it in requested }
 
+targets.filter { it == "linuxX64" || it == "linuxArm64" }.forEach { target ->
+    tasks.register<FetchRuntimeArchive>("fetch${target.replaceFirstChar(Char::uppercaseChar)}SdlInterop") {
+        val name = manifest.getProperty("sdlInterop.$target.archive")
+        downloadUrl.set("https://github.com/timscriptov/nativekit/releases/download/${manifest.getProperty("sdlInterop.release")}/$name")
+        expectedSha256.set(manifest.getProperty("sdlInterop.$target.sha256"))
+        archive.set(layout.buildDirectory.file("downloads/$name"))
+    }
+}
+
 targets.forEach { target ->
     val name = requireNotNull(manifest.getProperty("$target.archive")) { "Missing native runtime archive for $target" }
     val sha256 = requireNotNull(manifest.getProperty("$target.sha256")) { "Missing native runtime checksum for $target" }

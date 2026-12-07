@@ -1,6 +1,6 @@
 # Hello NativeKit
 
-A standalone application using the published `0.1.0-alpha.16` SDK. Application
+A standalone application using the published `0.1.0-alpha.17` SDK. Application
 code lives in `src/commonMain`; the NativeKit Gradle plugin supplies the Android
 launcher, window, wgpu renderer, fonts, input, system text editor, clipboard and
 lifecycle. The common screen includes ordinary, multiline and password fields.

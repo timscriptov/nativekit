@@ -70,6 +70,15 @@ window/render/input/resize/teardown checks; Linux arm64 has compilation checks.
 Wayland execution, physical input devices and default Linux capture are not yet
 validated. See the [Linux setup](../README.md#linux-application).
 
+Source builds regenerate the SDL2 CInterop bindings with the SDK's Kotlin/Native
+compiler. Publication hosts may set `-PusePrebuiltSdlInterop=true` to consume the
+same compiler-generated bindings from checksum-pinned component archives. This
+mode preserves KMP's unpacked CInterop output and publication metadata. It checks
+the source header, definition, compiler, ABI, architecture and payload before
+replacing the derived output. Changing the header, definition or compiler requires
+regenerating the component and updating its pins. Application projects need no
+such flag or binding-generation task.
+
 The `0.1.0-alpha.11` host built a signed APK for ARM64 and x86_64 in an isolated
 public Maven application with only common source. Its signature, native
 entrypoints, runtime/font/license packaging and 16 KiB alignment passed
