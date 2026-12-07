@@ -1,6 +1,8 @@
 package com.mcal.capture
 
 import com.mcal.lifecycle.LifecycleState
+import com.mcal.runtime.AsyncCloseable
+import com.mcal.io.FileSystem
 import kotlinx.coroutines.flow.StateFlow
 
 public class CaptureFailure(public val stage: String, public val platformCode: Int) :
@@ -30,15 +32,20 @@ public data class RecordedClip(
     public val waveform: List<Int>,
 )
 
+/** A new file in application storage. Parent directories must exist; existing files are preserved. */
+public data class CaptureOutput(public val fileSystem: FileSystem, public val path: String) {
+    init { require(path.isNotBlank() && '\u0000' !in path) { "A recording output file is required" } }
+}
+
 /** Closing cancels capture and releases the device; finish finalizes the output container. */
-public interface CaptureRecording : AutoCloseable {
+public interface CaptureRecording : AsyncCloseable {
     public val progress: StateFlow<ClipProgress>
     public val frame: StateFlow<VideoFrame?>
     public suspend fun finish(): RecordedClip
     public fun pause(paused: Boolean)
 }
 
-public interface CameraPreview : AutoCloseable {
+public interface CameraPreview : AsyncCloseable {
     public val frame: StateFlow<VideoFrame?>
     public val error: StateFlow<String?>
 }
@@ -66,12 +73,14 @@ public interface CaptureFactory {
     public fun camera(rear: Boolean = true): CameraPreview
     /** Encodes an owned preview frame; no input file is modified. */
     public suspend fun jpeg(frame: VideoFrame): ByteArray
-    public fun record(path: String, request: CaptureRequest): CaptureRecording
+    public fun record(output: CaptureOutput, request: CaptureRequest): CaptureRecording
+    /** Resolves a live frame resource for the SDK renderer without an application image adapter. */
+    public fun frame(resource: String): VideoFrame? = null
 }
 
 public enum class CaptureUseCase { Preview, ImageCapture, ImageAnalysis, VideoCapture, AudioCapture }
 public enum class CapturePhase { Suspended, Opening, Ready, Recording, Paused, Failed, Closed }
-public enum class CaptureErrorCode { Unsupported, Inactive, Device, Interrupted }
+public enum class CaptureErrorCode { Unsupported, Inactive, Device, Interrupted, PermissionDenied, PermissionBlocked, Configuration }
 public data class CaptureError(
     public val code: CaptureErrorCode,
     public val message: String,

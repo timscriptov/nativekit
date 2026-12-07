@@ -2,6 +2,8 @@
 package com.mcal.platform.android
 
 import com.mcal.input.InputDispatcher
+import com.mcal.capture.android.AndroidCaptureFactory
+import com.mcal.capture.android.AndroidCaptureHostApi
 import com.mcal.io.AndroidStorage
 import com.mcal.io.AndroidStorageHostApi
 import com.mcal.lifecycle.*
@@ -33,6 +35,7 @@ public object NativeKitAndroid {
     }
 }
 
+@OptIn(AndroidCaptureHostApi::class)
 private class AndroidWindowHost(private val activity: COpaquePointer, private val application: NativeKitApplication) {
     private val host: AndroidActivity
     private val input = InputDispatcher()
@@ -44,6 +47,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
     private var controller: UiInputController? = null
     private var text: TextEngine? = null
     private var textInput: AndroidTextInput? = null
+    private var capture: AndroidCaptureFactory? = null
     private var device: WgpuGraphicsDevice? = null
     private var surface: COpaquePointer? = null
     private var resumed = false
@@ -79,7 +83,12 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
                 try { layout.metrics.width } finally { layout.close() }
             }, editing)
             scene = ui
-            val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle) {
+            val devices = AndroidCaptureFactory(activity, ownerScope, dispatcher) { layout ->
+                if (layout) { window?.clearImageCache(); ui.invalidate() }
+                forceDraw = true; schedule()
+            }
+            capture = devices
+            val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle, devices) {
                 dispatcher.dispatch(EmptyCoroutineContext, Runnable { if (!destroyed) host.finish() })
             }
             window = appWindow
@@ -119,11 +128,11 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
         if (destroyed) return
         try {
             when (kind) {
-                1 -> lifecycle.moveTo(LifecycleState.Started)
+                1 -> { capture?.setActive(true); lifecycle.moveTo(LifecycleState.Started) }
                 2 -> { resumed = true; textInput?.setActive(focused); lastFrame = 0L; forceDraw = true
                     lifecycle.moveTo(LifecycleState.Resumed); schedule() }
                 3 -> { textInput?.setActive(false); resumed = false; translator.focus(false); lifecycle.moveTo(LifecycleState.Started) }
-                4 -> lifecycle.moveTo(LifecycleState.Created)
+                4 -> { lifecycle.moveTo(LifecycleState.Created); capture?.setActive(false) }
                 5 -> close()
                 6 -> { focused = code != 0; textInput?.setActive(focused && resumed); translator.focus(focused); forceDraw = true; schedule() }
                 7 -> value?.let(::attach)
@@ -132,7 +141,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
                 10 -> { scene?.invalidateFontMetrics(); forceDraw = true; schedule() }
                 11 -> translator.focus(false)
                 12 -> { forceDraw = true; frame(monotonicNanos(), redraw = true) }
-                13 -> { device?.clearContentCaches(); scene?.invalidateFontMetrics()
+                13 -> { device?.clearContentCaches(); window?.clearImageCache(); scene?.invalidateFontMetrics()
                     window?.onMemoryPressure?.invoke(); forceDraw = true; schedule() }
             }
         } catch (error: Throwable) {
@@ -195,7 +204,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
                 ui.prepare(width / density, height / density, insets)
                 if (forceDraw || animated || changed || previousComposition != ui.compositionCount || previousLayout != ui.layoutCount) {
                     ui.draw(GraphicsCanvas(graphics.beginFrame(ui.theme.colors.surface),
-                        { window?.images?.invoke(it) }, ui.theme.colors.surfaceContainer), dt)
+                        { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), dt)
                     graphics.present()
                     forceDraw = graphics.lastFrame != WgpuFrame.Presented
                 }
@@ -208,6 +217,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
         fun release(block: () -> Unit) { try { block() } catch (error: Throwable) { androidLog(error.stackTraceToString()) } }
         release { lifecycle.moveTo(LifecycleState.Destroyed) }
         release { scope?.cancel() }
+        release { capture?.dispose() }; capture = null
         release { scene?.focus(null) }
         release { textInput?.dispose() }; textInput = null
         release { controller?.close() }; controller = null

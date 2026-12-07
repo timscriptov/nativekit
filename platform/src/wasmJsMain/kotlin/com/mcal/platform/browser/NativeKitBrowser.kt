@@ -279,7 +279,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         ui.prepare(width / scale, height / scale, UiInsets(dom.insetLeft.toFloat(), dom.insetTop.toFloat(),
             dom.insetRight.toFloat(), dom.insetBottom.toFloat()))
         if (forceDraw || animated || changed || composition != ui.compositionCount || layout != ui.layoutCount) {
-            ui.draw(GraphicsCanvas(graphics.beginFrame(ui.theme.colors.surface), { window?.images?.invoke(it) }, ui.theme.colors.surfaceContainer), seconds)
+            ui.draw(GraphicsCanvas(graphics.beginFrame(ui.theme.colors.surface), { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), seconds)
             graphics.present(); forceDraw = graphics.lastFrame != WgpuFrame.Presented
         }
     }

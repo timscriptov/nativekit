@@ -6,6 +6,7 @@ kotlin {
         api(project(":ui-renderer"))
         api(project(":lifecycle"))
         api(project(":io"))
+        api(project(":capture"))
         api(libs.coroutines)
     }
     sourceSets.matching { it.name == "wasmJsMain" }.configureEach { dependencies { implementation(libs.kotlinx.browser) } }

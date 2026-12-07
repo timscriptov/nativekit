@@ -124,8 +124,7 @@ public class CaptureSession internal constructor(
         result
     }
 
-    public suspend fun startRecording(path: String, kind: CaptureKind): Unit = operate {
-        require(path.isNotBlank() && '\u0000' !in path)
+    public suspend fun startRecording(output: CaptureOutput, kind: CaptureKind): Unit = operate {
         requireUseCase(if (kind == CaptureKind.VOICE) CaptureUseCase.AudioCapture else CaptureUseCase.VideoCapture)
         checkReady()
         // Request permission before tearing down a working preview. A rejected prompt keeps it usable.
@@ -134,8 +133,9 @@ public class CaptureSession internal constructor(
         try {
             stopObservers()
             closePreview()
+            checkActive()
             mutableFrames.value = null
-            val clip = factory.record(path, CaptureRequest(kind, state.value.rearCamera))
+            val clip = factory.record(output, CaptureRequest(kind, state.value.rearCamera))
             recording = clip
             recordingKind = kind
             update(CapturePhase.Recording, progress = ClipProgress(), error = null)
@@ -168,7 +168,7 @@ public class CaptureSession internal constructor(
             recording = null
             recordingKind = null
             // A backend must make close idempotent even when finish already released the device.
-            clip.close()
+            withContext(NonCancellable) { clip.closeAndJoin() }
             mutableFrames.value = null
             checkActive()
             if (visual) {
@@ -248,12 +248,15 @@ public class CaptureSession internal constructor(
     }
 
     private fun stopObservers() { observers.forEach(Job::cancel); observers.clear() }
-    private fun closePreview() { val old = preview; preview = null; old?.close() }
-    private fun release(phase: CapturePhase, error: CaptureError?) {
+    private suspend fun closePreview() {
+        val old = preview; preview = null
+        withContext(NonCancellable) { old?.closeAndJoin() }
+    }
+    private suspend fun release(phase: CapturePhase, error: CaptureError?) = withContext(NonCancellable) {
         stopObservers()
         val oldRecording = recording; recording = null; recordingKind = null
         var failure = error
-        try { oldRecording?.close() } catch (e: Throwable) { failure = e.asCaptureError() }
+        try { oldRecording?.closeAndJoin() } catch (e: Throwable) { failure = e.asCaptureError() }
         try { closePreview() } catch (e: Throwable) { failure = e.asCaptureError() }
         mutableFrames.value = null
         update(phase, progress = ClipProgress(), error = failure)
@@ -286,7 +289,7 @@ public class CaptureSession internal constructor(
 }
 
 private fun Throwable.asCaptureError(): CaptureError = CaptureError(
-    if (this is CaptureException) code else CaptureErrorCode.Device,
-    message ?: "Capture failed",
+    when (this) { is CaptureException -> code; is CancellationException -> CaptureErrorCode.Interrupted; else -> CaptureErrorCode.Device },
+    if (this is CancellationException) "Capture operation was cancelled" else message ?: "Capture failed",
     (this as? CaptureFailure)?.platformCode,
 )

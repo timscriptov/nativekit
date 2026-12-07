@@ -13,6 +13,7 @@ kotlin { jvmToolchain(17) }
 sourceSets.test {
     java.srcDir(rootProject.file("platform/src/androidHost/java"))
     java.include("**/NativeKitEditSession.java")
+    java.include("**/NativeKitPermissionQueue.java")
 }
 gradlePlugin {
     plugins.create("nativeKitApplication") {

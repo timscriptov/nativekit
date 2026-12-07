@@ -21,7 +21,13 @@ public abstract class NativeKitApplicationExtension {
     public abstract val versionName: Property<String>
     public abstract val versionCode: Property<Int>
     public abstract val androidAbis: SetProperty<String>
+    /** Declares access; the OS prompt occurs only when application code uses capture. */
+    public abstract val camera: Property<Boolean>
+    public abstract val microphone: Property<Boolean>
 }
+
+internal val androidHostSources = listOf("NativeKitActivity", "NativeKitEditSession",
+    "NativeKitPermissionQueue", "NativeKitCapturePermissions")
 
 internal fun nativeKitVersion(): String = Properties().apply {
     NativeKitApplicationPlugin::class.java.getResourceAsStream("/nativekit-version.properties")!!.use(::load)
@@ -37,6 +43,8 @@ public class NativeKitBasePlugin : Plugin<Project> {
         extension.versionName.convention("1.0")
         extension.versionCode.convention(1)
         extension.androidAbis.convention(setOf("arm64-v8a", "x86_64"))
+        extension.camera.convention(false)
+        extension.microphone.convention(false)
         extensions.getByType(KotlinMultiplatformExtension::class.java)
             .sourceSets.getByName("commonMain").dependencies {
                 api("com.github.timscriptov.nativekit:platform:${nativeKitVersion()}")
@@ -48,7 +56,11 @@ public class NativeKitBasePlugin : Plugin<Project> {
 public abstract class GenerateAndroidLauncher : DefaultTask() {
     @get:Input public abstract val applicationFactory: Property<String>
     @get:Input public abstract val label: Property<String>
+    @get:Input public abstract val camera: Property<Boolean>
+    @get:Input public abstract val microphone: Property<Boolean>
     @get:OutputDirectory public abstract val directory: DirectoryProperty
+
+    init { camera.convention(false); microphone.convention(false) }
 
     @TaskAction public fun generate() {
         val factory = applicationFactory.get()
@@ -76,7 +88,7 @@ public abstract class GenerateAndroidLauncher : DefaultTask() {
                 }
             """.trimIndent() + "\n")
         }
-        for (name in listOf("NativeKitActivity", "NativeKitEditSession")) {
+        for (name in androidHostSources) {
             val resource = "/nativekit/android/com/mcal/nativekit/launcher/$name.java"
             val source = checkNotNull(GenerateAndroidLauncher::class.java.getResourceAsStream(resource)) { "Missing NativeKit Android system host" }
                 .use { it.reader(Charsets.UTF_8).readText() }
@@ -90,8 +102,21 @@ public abstract class GenerateAndroidLauncher : DefaultTask() {
         """.trimIndent() + "\n")
         val escaped = label.get().replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
+        val permissions = buildString {
+            if (camera.get()) append("""
+                <uses-permission android:name="android.permission.CAMERA" />
+                <uses-feature android:name="android.hardware.camera" android:required="false" />
+                <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+            """.trimIndent())
+            if (microphone.get()) append("""
+
+                <uses-permission android:name="android.permission.RECORD_AUDIO" />
+                <uses-feature android:name="android.hardware.microphone" android:required="false" />
+            """.trimIndent())
+        }
         File(root, "AndroidManifest.xml").writeText("""
             <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                $permissions
                 <uses-feature android:glEsVersion="0x00030000" android:required="false" />
                 <application android:label="$escaped" android:hasCode="true" android:allowBackup="false"
                     android:theme="@android:style/Theme.Material.NoActionBar">
@@ -157,6 +182,8 @@ public class NativeKitApplicationPlugin : Plugin<Project> {
         val launcher = tasks.register("generateNativeKitAndroidLauncher", GenerateAndroidLauncher::class.java) {
             it.applicationFactory.set(extension.applicationFactory)
             it.label.set(extension.label)
+            it.camera.set(extension.camera)
+            it.microphone.set(extension.microphone)
             it.directory.set(layout.buildDirectory.dir("generated/nativekit/launcher"))
         }
         val kotlin = extensions.getByType(KotlinMultiplatformExtension::class.java)

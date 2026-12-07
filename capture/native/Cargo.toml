@@ -1,0 +1,24 @@
+[package]
+name = "nativekit-capture"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+license = "MIT"
+
+[lib]
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[dependencies]
+jpeg-encoder = "=0.6.1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-sys = { version = "=0.6.0", features = ["audio", "media"] }
+
+[dev-dependencies]
+jpeg-decoder = { version = "=0.3.2", default-features = false }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

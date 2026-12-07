@@ -11,7 +11,7 @@ internal actual suspend fun applicationFileSystem(applicationId: String): FileSy
 }
 
 internal class NativeFileSystem(private val root: String) : FileSystem() {
-    private fun path(value: String, allowRoot: Boolean = true): String =
+    internal fun path(value: String, allowRoot: Boolean = true): String =
         storageSegments(value, allowRoot).let { if (it.isEmpty()) root else "$root/${it.joinToString("/")}" }
     override suspend fun openRead(path: String): RandomAccessSource = NativeFiles.openRead(path(path, false))
     override suspend fun openWrite(path: String, mode: FileWriteMode): RandomAccessSink = NativeFiles.openWrite(path(path, false), mode)
@@ -50,6 +50,15 @@ internal class NativeFileSystem(private val root: String) : FileSystem() {
         }
     }
 }
+
+/** Native OS drivers resolve portable storage paths; applications use FileSystem operations. */
+@RequiresOptIn("Only SDK native drivers resolve system file locations.")
+public annotation class NativeStorageHostApi
+
+@NativeStorageHostApi
+public fun FileSystem.nativeFilePath(path: String): String =
+    (this as? NativeFileSystem)?.path(path, allowRoot = false)
+        ?: throw StorageUnavailableException("This storage has no native file location")
 
 private class NativeDirectoryReader(cursor: NativeDirectoryCursor) : DirectoryReader {
     private val lock = Mutex()

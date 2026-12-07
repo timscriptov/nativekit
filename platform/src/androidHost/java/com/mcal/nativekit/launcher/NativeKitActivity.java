@@ -31,6 +31,7 @@ import java.util.Objects;
 public final class NativeKitActivity extends NativeActivity {
     private final NativeKitEditSession session = new NativeKitEditSession();
     private MirrorEditor editor;
+    private NativeKitCapturePermissions capturePermissions;
     private Connection connection;
     private long owner;
     private boolean mutating, sensitive, singleLine, readOnly;
@@ -39,6 +40,29 @@ public final class NativeKitActivity extends NativeActivity {
     private static native void nativeEdited(long owner, long epoch, long sequence, String text,
             int anchor, int caret, int from, int to);
     private static native void nativeSubmitted(long owner, long epoch);
+    private static native void nativeCapturePermissionResult(long owner, long token, int granted, int blocked, int error);
+
+    public int nativeKitCaptureAbi() { return 1; }
+    public void nativeKitBindCapture(long owner) {
+        mainThread();
+        if (capturePermissions != null || owner == 0) throw new IllegalStateException("Capture already has an owner");
+        capturePermissions = new NativeKitCapturePermissions(this,
+                (token, granted, blocked, error) -> nativeCapturePermissionResult(owner, token, granted, blocked, error));
+    }
+    public int nativeKitCaptureFeatures() { mainThread(); return capturePermissions.features(); }
+    public int nativeKitCaptureGranted(int mask) { mainThread(); return capturePermissions.granted(mask); }
+    public int nativeKitCaptureRotation() { mainThread(); return getWindowManager().getDefaultDisplay().getRotation() * 90; }
+    public void nativeKitRequestCapture(long token, int mask) { mainThread(); capturePermissions.request(token, mask); }
+    public void nativeKitCancelCapture(long token) { mainThread(); if (capturePermissions != null) capturePermissions.cancel(token); }
+    public void nativeKitCaptureActive(boolean active) { mainThread(); if (capturePermissions != null) capturePermissions.active(active); }
+    public void nativeKitDisposeCapture() {
+        mainThread();
+        if (capturePermissions != null) { capturePermissions.close(); capturePermissions = null; }
+    }
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] grants) {
+        if (capturePermissions == null || !capturePermissions.result(code, names, grants))
+            super.onRequestPermissionsResult(code, names, grants);
+    }
 
     public int nativeKitTextAbi() { return 1; }
 

@@ -9,6 +9,23 @@ import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.test.*
 
 class PackagingTest {
+    @Test fun captureAccessDeclarationsAreExplicitAndDoNotMakeHardwareMandatory() {
+        val project = ProjectBuilder.builder().build()
+        val task = project.tasks.create("captureLauncher", GenerateAndroidLauncher::class.java)
+        task.directory.set(File(project.projectDir, "launcher"))
+        task.applicationFactory.set("example.DemoApplication"); task.label.set("Capture")
+        task.generate()
+        val manifest = File(task.directory.get().asFile, "AndroidManifest.xml")
+        assertFalse("uses-permission" in manifest.readText())
+        task.camera.set(true); task.microphone.set(true); task.generate()
+        val xml = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest)
+        val permissions = xml.getElementsByTagName("uses-permission")
+        assertEquals(setOf("android.permission.CAMERA", "android.permission.RECORD_AUDIO"),
+            (0 until permissions.length).map { permissions.item(it).attributes.getNamedItem("android:name").nodeValue }.toSet())
+        val features = xml.getElementsByTagName("uses-feature")
+        assertTrue((0 until features.length).all { features.item(it).attributes.getNamedItem("android:required").nodeValue == "false" })
+        for (name in androidHostSources) assertTrue(File(task.directory.get().asFile,"java/com/mcal/nativekit/launcher/$name.java").isFile)
+    }
     @Test fun launcherEscapesLabelsAndRequiresAClassNameRatherThanInjectedCode() {
         val project = ProjectBuilder.builder().build()
         val task = project.tasks.create("launcher", GenerateAndroidLauncher::class.java)

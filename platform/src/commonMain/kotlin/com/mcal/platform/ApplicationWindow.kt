@@ -1,6 +1,7 @@
 package com.mcal.platform
 
 import com.mcal.input.InputDispatcher
+import com.mcal.capture.*
 import com.mcal.lifecycle.Lifecycle
 import com.mcal.lifecycle.LifecycleOwner
 import com.mcal.ui.UiScope
@@ -20,13 +21,36 @@ public class ApplicationWindow internal constructor(
     public val input: InputDispatcher,
     public val scope: CoroutineScope,
     override val lifecycle: Lifecycle,
+    private val captureFactory: CaptureFactory = UnavailableCapture,
     private val requestClose: () -> Unit,
 ) : LifecycleOwner {
+    /** Window-owned system camera/microphone provider. No application platform adapter is needed. */
+    public val capture: CaptureProvider = CaptureProvider(captureFactory)
     /** Optional dynamic RGBA sources, e.g. a decoded image or camera frame. */
     public var images: (String) -> UiPixels? = { null }
     public var onBack: () -> Boolean = { false }
     /** Runs on the UI owner after the SDK releases its disposable rendering caches. */
     public var onMemoryPressure: () -> Unit = {}
+    private var captureImage: Pair<VideoFrame, UiPixels>? = null
     public fun setContent(content: UiScope.() -> Unit): Unit = scene.setContent(content)
     public fun close(): Unit = requestClose()
+    internal fun clearImageCache() { captureImage = null }
+    internal fun resolveImage(source: String): UiPixels? {
+        images(source)?.let { return it }
+        val frame = captureFactory.frame(source)
+        if (frame == null) {
+            if (captureImage?.first?.resource == source) captureImage = null
+            return null
+        }
+        captureImage?.takeIf { it.first === frame }?.let { return it.second }
+        return UiPixels(frame.width, frame.height, frame.rgba, frame.serial).also { captureImage = frame to it }
+    }
+}
+
+private object UnavailableCapture : CaptureFactory {
+    override val captureCapabilities = CaptureCapabilities()
+    override fun camera(rear: Boolean): CameraPreview = unavailable()
+    override suspend fun jpeg(frame: VideoFrame): ByteArray = unavailable()
+    override fun record(output: CaptureOutput, request: CaptureRequest): CaptureRecording = unavailable()
+    private fun unavailable(): Nothing = throw CaptureException(CaptureErrorCode.Unsupported, "Capture is unavailable in this host")
 }

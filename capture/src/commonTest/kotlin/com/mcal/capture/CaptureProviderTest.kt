@@ -1,6 +1,7 @@
 package com.mcal.capture
 
 import com.mcal.lifecycle.Lifecycle
+import com.mcal.io.FileSystem
 import com.mcal.lifecycle.LifecycleState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,7 +10,23 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CaptureProviderTest {
+    private lateinit var files: FileSystem
+    @BeforeTest fun prepareStorage() = runTest { files = FileSystem.applicationData("com.mcal.capture.tests") }
+    private fun output(path: String) = CaptureOutput(files, path)
     private val cameraCases = setOf(CaptureUseCase.Preview, CaptureUseCase.ImageCapture, CaptureUseCase.VideoCapture, CaptureUseCase.ImageAnalysis)
+
+    @Test fun replacementAndCallerCancellationWaitForAsynchronousHardwareRelease() = runTest {
+        val factory = Devices(); factory.releaseGate = CompletableDeferred()
+        val provider = CaptureProvider(factory); val lifecycle = Lifecycle(LifecycleState.Resumed)
+        provider.bindToLifecycle(this, lifecycle, CaptureConfiguration(cameraCases)); runCurrent()
+        val replacement = launch { provider.bindToLifecycle(this@runTest, lifecycle, CaptureConfiguration(cameraCases)) }
+        runCurrent(); assertEquals(1, factory.openDevices); assertEquals(1, factory.previews.size)
+        replacement.cancel(); runCurrent(); assertEquals(1, factory.openDevices)
+        factory.releaseGate!!.complete(Unit); replacement.join(); runCurrent()
+        assertEquals(0, factory.openDevices); assertEquals(1, factory.previews.size)
+        provider.bindToLifecycle(this, lifecycle, CaptureConfiguration(cameraCases)); runCurrent()
+        assertEquals(1, factory.openDevices); provider.unbindAll(); assertEquals(0, factory.openDevices)
+    }
 
     @Test fun visibilityReleasesDevicesAndNeverRestartsAnInterruptedRecording() = runTest {
         val factory = Devices()
@@ -19,7 +36,7 @@ class CaptureProviderTest {
         runCurrent()
         assertTrue(factory.events.isEmpty())
         lifecycle.moveTo(LifecycleState.Resumed); runCurrent()
-        session.startRecording("clip.webm", CaptureKind.VIDEO)
+        session.startRecording(output("clip.webm"), CaptureKind.VIDEO)
         runCurrent()
         assertEquals(1, factory.openDevices)
         lifecycle.moveTo(LifecycleState.Started); runCurrent()
@@ -44,7 +61,7 @@ class CaptureProviderTest {
         val session = CaptureProvider(factory).bindToLifecycle(this, owner, CaptureConfiguration(setOf(CaptureUseCase.AudioCapture)))
         runCurrent()
         assertTrue(factory.events.isEmpty())
-        session.startRecording("voice.ogg", CaptureKind.VOICE)
+        session.startRecording(output("voice.ogg"), CaptureKind.VOICE)
         assertEquals(listOf("permission:false:true", "record:VOICE"), factory.events)
         session.pauseRecording(true)
         assertEquals(CapturePhase.Paused, session.state.value.phase)
@@ -73,7 +90,7 @@ class CaptureProviderTest {
         assertContentEquals(pixels, photo)
         photo[0] = 0
         assertEquals(11.toByte(), pixels[0])
-        session.startRecording("video.webm", CaptureKind.VIDEO_NOTE)
+        session.startRecording(output("video.webm"), CaptureKind.VIDEO_NOTE)
         runCurrent()
         assertEquals(1, camera.closes)
         assertTrue(factory.events.indexOf("preview-close") < factory.events.indexOf("record:VIDEO_NOTE"))
@@ -106,7 +123,7 @@ class CaptureProviderTest {
         val session = CaptureProvider(factory).bindToLifecycle(this, lifecycle, CaptureConfiguration(setOf(CaptureUseCase.AudioCapture)))
         runCurrent()
         factory.permission = CompletableDeferred()
-        val operation = async { session.startRecording("voice.ogg", CaptureKind.VOICE) }
+        val operation = async { session.startRecording(output("voice.ogg"), CaptureKind.VOICE) }
         runCurrent()
         lifecycle.moveTo(LifecycleState.Started); runCurrent()
         assertTrue(operation.isCancelled)
@@ -121,7 +138,7 @@ class CaptureProviderTest {
         val session = CaptureProvider(factory).bindToLifecycle(this, Lifecycle(LifecycleState.Resumed), CaptureConfiguration(setOf(CaptureUseCase.AudioCapture)))
         runCurrent()
         factory.permission = CompletableDeferred()
-        val operation = launch { session.startRecording("voice.ogg", CaptureKind.VOICE) }
+        val operation = launch { session.startRecording(output("voice.ogg"), CaptureKind.VOICE) }
         runCurrent(); operation.cancelAndJoin()
         factory.permission!!.complete(Unit); runCurrent()
         assertTrue(factory.recordings.isEmpty())
@@ -134,12 +151,12 @@ class CaptureProviderTest {
         val session = CaptureProvider(factory).bindToLifecycle(this, Lifecycle(LifecycleState.Resumed), CaptureConfiguration(cameraCases))
         runCurrent()
         factory.permissionFailure = true
-        assertFailsWith<IllegalArgumentException> { session.startRecording("video.webm", CaptureKind.VIDEO) }
+        assertFailsWith<IllegalArgumentException> { session.startRecording(output("video.webm"), CaptureKind.VIDEO) }
         assertEquals(1, factory.openDevices)
         assertEquals(0, factory.previews.single().closes)
         assertEquals(CapturePhase.Ready, session.state.value.phase)
         factory.permissionFailure = false
-        session.startRecording("video.webm", CaptureKind.VIDEO)
+        session.startRecording(output("video.webm"), CaptureKind.VIDEO)
         session.shutdown()
     }
 
@@ -169,7 +186,7 @@ class CaptureProviderTest {
         assertFailsWith<CaptureException> { provider.bindToLifecycle(this, lifecycle, CaptureConfiguration(setOf(CaptureUseCase.VideoCapture))) }
         assertEquals(1, factory.openDevices)
         assertEquals(CapturePhase.Ready, session.state.value.phase)
-        assertFailsWith<CaptureException> { session.startRecording("file.ogg", CaptureKind.VOICE) }
+        assertFailsWith<CaptureException> { session.startRecording(output("file.ogg"), CaptureKind.VOICE) }
         session.shutdown()
     }
 
@@ -210,7 +227,7 @@ class CaptureProviderTest {
         val factory = Devices()
         val session = CaptureProvider(factory).bindToLifecycle(this, Lifecycle(LifecycleState.Resumed), CaptureConfiguration(cameraCases))
         runCurrent()
-        session.startRecording("video.webm", CaptureKind.VIDEO)
+        session.startRecording(output("video.webm"), CaptureKind.VIDEO)
         factory.failCamera = true
         assertEquals("video.webm", session.finishRecording().path)
         assertEquals(CapturePhase.Failed, session.state.value.phase)
@@ -255,6 +272,7 @@ private class Devices(override val captureCapabilities: CaptureCapabilities = Ca
     var openDevices = 0
     var maxOpenDevices = 0
     var permission: CompletableDeferred<Unit>? = null
+    var releaseGate: CompletableDeferred<Unit>? = null
     var permissionFailure = false
     var failCamera = false
     override suspend fun prepareCapture(camera: Boolean, audio: Boolean) {
@@ -267,27 +285,27 @@ private class Devices(override val captureCapabilities: CaptureCapabilities = Ca
         if (failCamera) error("Camera unavailable")
         events += "preview:$rear"
         opened()
-        return Preview { events += "preview-close"; openDevices-- }.also(previews::add)
+        return Preview { releaseGate?.await(); events += "preview-close"; openDevices-- }.also(previews::add)
     }
     override suspend fun jpeg(frame: VideoFrame): ByteArray = frame.rgba.copyOf()
-    override fun record(path: String, request: CaptureRequest): CaptureRecording {
+    override fun record(output: CaptureOutput, request: CaptureRequest): CaptureRecording {
         events += "record:${request.kind}"
         check(openDevices == 0) { "Concurrent native device owners" }
         opened()
-        return Recording(path) { events += "record-close"; openDevices-- }.also(recordings::add)
+        return Recording(output.path) { events += "record-close"; openDevices-- }.also(recordings::add)
     }
 }
-private class Preview(private val release: () -> Unit) : CameraPreview {
+private class Preview(private val release: suspend () -> Unit) : CameraPreview {
     override val frame = MutableStateFlow<VideoFrame?>(null)
     override val error = MutableStateFlow<String?>(null)
     var closes = 0
-    override fun close() { if (closes == 0) { closes++; frame.value = null; release() } }
+    override suspend fun closeAndJoin() { if (closes == 0) { closes++; frame.value = null; release() } }
 }
 private class Recording(private val path: String, private val release: () -> Unit) : CaptureRecording {
     override val progress = MutableStateFlow(ClipProgress())
     override val frame = MutableStateFlow<VideoFrame?>(null)
     var closes = 0
-    override suspend fun finish(): RecordedClip = RecordedClip(path, "video/webm", progress.value.durationMs, emptyList()).also { close() }
+    override suspend fun finish(): RecordedClip = RecordedClip(path, "video/webm", progress.value.durationMs, emptyList()).also { closeAndJoin() }
     override fun pause(paused: Boolean) {}
-    override fun close() { if (closes == 0) { closes++; frame.value = null; release() } }
+    override suspend fun closeAndJoin() { if (closes == 0) { closes++; frame.value = null; release() } }
 }

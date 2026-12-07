@@ -17,7 +17,7 @@ class AndroidTextAbiTest {
         assumeTrue("Android SDK 36 is required to compile the system host", android != null)
         val root = Files.createTempDirectory("nativekit-text-abi-").toFile()
         try {
-            val sources = listOf("NativeKitActivity", "NativeKitEditSession").map { name ->
+            val sources = androidHostSources.map { name ->
                 File(root, "$name.java").apply {
                     writeBytes(checkNotNull(AndroidTextAbiTest::class.java.getResourceAsStream(
                         "/nativekit/android/com/mcal/nativekit/launcher/$name.java")).use { it.readBytes() })
@@ -40,6 +40,14 @@ class AndroidTextAbiTest {
                     method.name to MethodType.methodType(method.returnType, method.parameterTypes.toList()).toMethodDescriptorString()
                 }
                 signatures.forEach { (name, descriptor) -> assertEquals(descriptor, actual[name], name) }
+                val capture = File(System.getProperty("nativekit.sourceRoot"),
+                    "capture/src/androidNativeMain/kotlin/com/mcal/capture/android/AndroidCapturePermissions.kt").readText()
+                val captureSignatures = Regex("\"(nativeKit\\w+)\" to \"([^\"]+)\"").findAll(capture)
+                    .associate { it.groupValues[1] to it.groupValues[2] }
+                assertEquals(9, captureSignatures.size)
+                captureSignatures.forEach { (name, descriptor) -> assertEquals(descriptor, actual[name], name) }
+                assertEquals("(JJIII)V", actual["nativeCapturePermissionResult"])
+                assertTrue("\"(JJIII)V\".cstr.ptr" in capture)
                 mapOf("nativeEdited" to "(JJJLjava/lang/String;IIII)V", "nativeSubmitted" to "(JJ)V").forEach { (name, descriptor) ->
                     assertEquals(descriptor, actual[name], name)
                     val method = host.declaredMethods.single { it.name == name }
