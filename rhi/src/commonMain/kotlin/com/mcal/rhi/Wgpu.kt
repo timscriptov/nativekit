@@ -20,7 +20,7 @@ public data class WgpuCapabilities(public val backend: WgpuBackend, public val r
 /** A frame could not fit its visible resources; the owner may reduce media quality and retry. */
 public class WgpuResourceLimitException(message: String) : IllegalStateException(message)
 
-public class WgpuException(public val status: Int, message: String) : IllegalStateException(message)
+public class WgpuException(public val status: Int, message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
 /** Window-independent command boundary, implemented by the native and browser hosts. */
 public interface WgpuKernel : AutoCloseable {

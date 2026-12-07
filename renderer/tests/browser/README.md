@@ -32,6 +32,11 @@ fails without taking ownership of the canvas. JSON results and presentation
 PNGs are written beside each other. These are software GPU checks; they do not
 verify physical devices or other browsers.
 
-The generated JavaScript/Wasm binding is SDK infrastructure. Application-facing
-Kotlin factories, the browser window host and resource distribution are tracked
-separately and must not be replaced with adapters supplied by applications.
+The generated JavaScript/Wasm binding is SDK infrastructure. The typed
+`WgpuContext.open()` factory and `readSnapshot()` are implemented by `rhi`; its
+conformance suite runs the same Kotlin scenarios on Native and Wasm. Browser
+tests also delay real GPU operations to verify late-open cleanup and individual
+readback cancellation. Run those with `-PwgpuRuntimeTests=true` and
+`NATIVEKIT_WGPU_TEST_ASSETS` pointing to the generated binding, Wasm and
+`rhi/src/wasmJsMain/resources/nativekit/renderer/nativekit-renderer.mjs` in one
+directory. The browser window host and resource distribution remain in progress.

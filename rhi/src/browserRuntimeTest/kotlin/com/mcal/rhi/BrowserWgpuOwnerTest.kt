@@ -1,0 +1,82 @@
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+package com.mcal.rhi
+
+import kotlin.js.*
+import kotlin.test.*
+import kotlinx.browser.document
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.runTest
+
+private external interface GpuGate : JsAny {
+    val started: Promise<JsBoolean>
+    fun release()
+    fun restore()
+}
+
+/** Delay one real browser operation to make cancellation races deterministic. */
+private fun gpuGate(kind: String): GpuGate = js("""{
+    const prototype=kind==='map' ? globalThis.GPUBuffer.prototype : globalThis.GPU.prototype;
+    const name=kind==='map' ? 'mapAsync' : 'requestAdapter', original=prototype[name];
+    let first=true, entered, release;
+    const started=new Promise(resolve=>entered=resolve), gate=new Promise(resolve=>release=resolve);
+    prototype[name]=function(...args) {
+        const result=original.apply(this,args);
+        if(!first)return result;
+        first=false;entered(true);return result.then(value=>gate.then(()=>value));
+    };
+    return {started, release, restore(){prototype[name]=original;release();}};
+}""")
+private fun realPause(): Promise<JsBoolean> = js("new Promise(resolve=>setTimeout(()=>resolve(true),20))")
+
+class BrowserWgpuOwnerTest {
+    @Test fun cancelledReadbackReleasesItsSlotWithoutClosingTheRenderer() = runTest {
+        val context = WgpuContext.open(17, 19, backend = WgpuBackend.WebGPU)
+        val gate = gpuGate("map")
+        try {
+            context.render(0xff123456.toInt(), emptyList())
+            val pending = async(start = CoroutineStart.UNDISPATCHED) { context.readSnapshot() }
+            gate.started.await()
+            pending.cancelAndJoin()
+            assertTrue(pending.isCancelled)
+            realPause().await()
+            val snapshots = List(4) { async(start = CoroutineStart.UNDISPATCHED) { context.readSnapshot() } }.awaitAll()
+            snapshots.forEach { near(it, 16, 18, 18, 52, 86, 255) }
+            gate.restore()
+            context.render(0xff00ff00.toInt(), emptyList())
+            near(context.readSnapshot(), 8, 8, 0, 255, 0, 255)
+        } finally { gate.restore(); context.close() }
+    }
+
+    @Test fun closeRejectsPendingSnapshotAndLeavesSiblingUsable() = runTest {
+        val context = WgpuContext.open(17, 19)
+        val second = WgpuContext.open(17, 19)
+        try {
+            context.render(-1, emptyList()); second.render(0xff123456.toInt(), emptyList())
+            val pending = async(start = CoroutineStart.UNDISPATCHED) { runCatching { context.readSnapshot() } }
+            context.close()
+            assertEquals(-2, (pending.await().exceptionOrNull() as WgpuException).status)
+            near(second.readSnapshot(), 8, 8, 18, 52, 86, 255)
+        } finally { context.close(); second.close() }
+    }
+
+    @Test fun cancelledCreationClosesTheLateContextAndReleasesItsCanvas() = runTest {
+        val canvas = document.createElement("canvas").also { it.id = "nativekit-late-gpu-test" }
+        document.body!!.appendChild(canvas)
+        val gate = gpuGate("adapter")
+        val pending = async(start = CoroutineStart.UNDISPATCHED) {
+            WgpuContext.openForCanvas(canvas.id, 17, 19, backend = WgpuBackend.WebGPU)
+        }
+        try {
+            gate.started.await(); pending.cancelAndJoin(); gate.restore()
+            var reopened: WgpuContext? = null
+            for (attempt in 0 until 150) {
+                try { reopened = WgpuContext.openForCanvas(canvas.id, 17, 19, backend = WgpuBackend.WebGPU); break }
+                catch (error: WgpuException) { if (error.status != -6) throw error }
+                realPause().await()
+            }
+            checkNotNull(reopened) { "Cancelled GPU initialization retained its canvas" }.use {
+                it.render(0xff123456.toInt(), emptyList()); near(it.readSnapshot(), 8, 8, 18, 52, 86, 255)
+            }
+        } finally { gate.restore(); pending.cancelAndJoin(); canvas.parentNode?.removeChild(canvas) }
+    }
+}

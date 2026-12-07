@@ -260,9 +260,30 @@ The Rust renderer also runs in browsers, selecting WebGPU first and WebGL2 as
 the fallback. It owns canvas reservations, suspension, context loss and bounded
 asynchronous pixel snapshots, using the same frame graph and shaders. See
 [`renderer/tests/browser`](renderer/tests/browser/README.md) for executable
-pixel and presentation checks. The typed Kotlin/Wasm factory, default browser
-application host and Maven resource packaging are still in progress; the Rust
-binding alone is not yet a complete browser application API.
+pixel and presentation checks. `WgpuContext.open()` creates an offscreen context
+through the same Kotlin API on Native and Wasm; `readSnapshot()` owns its pixels
+and captures the dimensions before suspending. A cancelled browser read releases
+its snapshot without closing the renderer. The default browser application host
+and Maven resource packaging are still in progress.
+
+```kotlin
+val context = WgpuContext.open(width = 640, height = 480)
+try {
+    context.render(0xff102030.toInt(), listOf(
+        WgpuQuad(Rect(20f, 20f, 120f, 60f), 0xff3388ff.toInt(), radius = 12f)
+    ))
+    val snapshot = context.readSnapshot()
+    // snapshot.width, snapshot.height and snapshot.pixels describe this frame.
+} finally {
+    context.close()
+}
+```
+
+Context creation, drawing and close stay on the GPU owner thread/event loop.
+Native readback runs synchronously on that owner; browser readback suspends and
+allows subsequent rendering or resize while the snapshot is pending. The snapshot
+and image upload limit is 64 MiB per operation. Browser runtime resources must be
+served from `nativekit/renderer/` relative to the document base URL.
 
 Automatic native selection tries hardware adapters in platform order before
 trying unclassified devices and then known software adapters. An explicit backend

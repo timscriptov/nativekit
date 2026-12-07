@@ -63,7 +63,7 @@ struct Mapping {
 struct Signals {
     closed: AtomicBool,
     failure: Mutex<Option<String>>,
-    reads: Mutex<Vec<Weak<Mutex<Mapping>>>>,
+    reads: Mutex<Vec<Weak<()>>>,
 }
 impl Signals {
     fn check(&self) -> Result<(), JsValue> {
@@ -516,15 +516,23 @@ impl WebRenderer {
     /// Snapshot is enqueued synchronously, before returning the Promise. No context borrow
     /// survives the await: callers may render, resize or close while mapping is pending.
     #[wasm_bindgen(js_name = readPixels)]
-    pub fn read_pixels(&self) -> Result<Promise, JsValue> {
-        let read = self.access(Readback::enqueue)?;
+    pub fn read_pixels(&self, signal: Option<web_sys::AbortSignal>) -> Result<Promise, JsValue> {
+        if signal.as_ref().is_some_and(web_sys::AbortSignal::aborted) {
+            return Err(error(-7, "Pixel snapshot was cancelled"));
+        }
+        let mut read = self.access(Readback::enqueue)?;
+        read.signal = signal;
         Ok(future_to_promise(async move {
             read.finish().await.map(JsValue::from)
         }))
     }
 
-    pub fn close(&self) {
-        self.context.borrow_mut().take();
+    pub fn close(&self) -> Result<(), JsValue> {
+        self.context
+            .try_borrow_mut()
+            .map_err(|_| error(INVALID, "Renderer call is reentrant"))?
+            .take();
+        Ok(())
     }
 }
 
@@ -563,6 +571,8 @@ struct Readback {
     row: usize,
     stride: usize,
     height: usize,
+    signal: Option<web_sys::AbortSignal>,
+    _pending: Arc<()>,
 }
 impl Drop for Readback {
     fn drop(&mut self) {
@@ -573,6 +583,7 @@ impl Readback {
     fn enqueue(context: &mut Context) -> Result<Self, JsValue> {
         let signals = context.signals.clone();
         let mapping = Arc::new(Mutex::new(Mapping::default()));
+        let pending = Arc::new(());
         {
             let mut reads = signals.reads.lock().unwrap();
             reads.retain(|read| read.strong_count() > 0);
@@ -582,7 +593,7 @@ impl Readback {
                     "At most four pixel snapshots may be pending",
                 ));
             }
-            reads.push(Arc::downgrade(&mapping));
+            reads.push(Arc::downgrade(&pending));
         }
         let texture = context.renderer.output();
         let row = texture.width() as usize * 4;
@@ -639,6 +650,8 @@ impl Readback {
             row,
             stride,
             height,
+            signal: None,
+            _pending: pending,
         })
     }
 
@@ -650,6 +663,13 @@ impl Readback {
         let deadline = clock.now() + 30_000.;
         loop {
             self.signals.check()?;
+            if self
+                .signal
+                .as_ref()
+                .is_some_and(web_sys::AbortSignal::aborted)
+            {
+                return Err(error(-7, "Pixel snapshot was cancelled"));
+            }
             // WebGL requires polling wgpu-core. Poll is nonblocking; Wait is forbidden
             // on the browser thread. WebGPU's mapping callback is delivered by the browser.
             self.device
