@@ -87,6 +87,12 @@ The desktop plugin also sets the executable runtime search path to `$ORIGIN/lib`
 so common QR/ZIP factories can locate the installed engine from another working
 directory without configuring `LD_LIBRARY_PATH`.
 
+A public Maven-only Linux x64 consumer at `0.1.0-alpha.19` passed window/input,
+resize/state retention, QR, ZIP/CRC, storage and awaited-close checks from one
+`commonMain` application. It launched outside its installation without an
+application adapter or runtime path setting. The check used X11 and a software
+GPU; the hardware and other OS execution limits above still apply.
+
 The `0.1.0-alpha.11` host built a signed APK for ARM64 and x86_64 in an isolated
 public Maven application with only common source. Its signature, native
 entrypoints, runtime/font/license packaging and 16 KiB alignment passed

@@ -229,6 +229,13 @@ runs that installation. Replace `LinuxX64` with `LinuxArm64` for ARM64 and `Debu
 with `Release` for optimized builds. The installed executable locates resources
 beside itself, independently of its working directory.
 
+A separate Linux x64 application consuming `0.1.0-alpha.19` from JitPack used
+only `commonMain` application source. It passed visible rendering, pointer/text
+input, resize/state retention, awaited close, QR encoding/recognition, ZIP
+write/read/CRC and application storage checks. Its installed executable ran from
+another directory without `LD_LIBRARY_PATH`, local SDK sources or application
+system adapters. Execution used an X11 virtual desktop and a software GPU.
+
 Linux requires a system SDL2 runtime version 2.26 or newer, plus the selected
 GPU/display drivers. SDL2 development headers are not needed to build consumers.
 The host handles X11 and Wayland surface descriptors. Native swapchain dimensions
