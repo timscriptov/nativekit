@@ -6,6 +6,27 @@ class AndroidEditSessionTest {
     private fun snapshot(text: String, a: Int = text.length, c: Int = a, from: Int = -1, to: Int = -1) =
         NativeKitEditSession.Snapshot(text, a, c, from, to)
 
+    @Test fun anEditorActionWaitsForItsLastBatchedEditAndIsDeliveredOnce() {
+        val session = NativeKitEditSession()
+        session.open("field"); session.accept("field", 7, 0)
+        session.last = snapshot("before")
+        session.changed(snapshot("final text"))
+        session.requestSubmit()
+        assertFalse(session.takeSubmit())
+        assertTrue(session.accept("field", 7, 1))
+        assertTrue(session.takeSubmit())
+        assertFalse(session.takeSubmit())
+    }
+
+    @Test fun aPendingEditorActionCannotSubmitAnotherFieldOrANewEpoch() {
+        val session = NativeKitEditSession()
+        session.open("first"); session.accept("first", 8, 0); session.requestSubmit()
+        session.open("second"); session.accept("second", 8, 0)
+        assertFalse(session.takeSubmit())
+        session.requestSubmit(); session.accept("second", 9, 0)
+        assertFalse(session.takeSubmit())
+    }
+
     @Test fun anUnacknowledgedBatchCannotBeOverwrittenByAnOlderNativeFrame() {
         val session = NativeKitEditSession()
         session.open("field"); assertTrue(session.accept("field", 7, 0))

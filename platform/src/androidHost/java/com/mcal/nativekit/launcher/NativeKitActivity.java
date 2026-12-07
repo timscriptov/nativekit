@@ -256,8 +256,11 @@ public final class NativeKitActivity extends NativeActivity {
             nativeEdited(owner, session.epoch, sequence, snapshot.text, snapshot.anchor, snapshot.caret, from, to);
         }
         if (owner != 0) updateSelection();
+        // Editor actions can arrive inside a batch or a hardware key operation.
+        // Submit only after its final snapshot reached the shared field model.
+        if (session.takeSubmit() && usable() && !readOnly) nativeSubmitted(owner, session.epoch);
     }
-    private void submit() { publish(); if (usable() && !readOnly) nativeSubmitted(owner, session.epoch); }
+    private void submit() { if (usable() && !readOnly) { session.requestSubmit(); publish(); } }
     private interface EditOperation { boolean run(); }
     private boolean mutate(EditOperation action) {
         operationDepth++;

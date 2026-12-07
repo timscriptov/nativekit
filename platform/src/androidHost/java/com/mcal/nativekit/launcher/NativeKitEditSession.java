@@ -8,6 +8,8 @@ final class NativeKitEditSession {
     long epoch, sequence, delivered, generation;
     boolean active = true;
     Snapshot last;
+    private boolean submitPending;
+    private long submitEpoch, submitGeneration;
 
     boolean open(String next) {
         if (Objects.equals(key, next)) return false;
@@ -31,7 +33,19 @@ final class NativeKitEditSession {
         return active && key != null && epoch == capturedEpoch && generation == capturedGeneration;
     }
 
-    void clear() { key = null; epoch = sequence = delivered = 0; generation++; last = null; }
+    void requestSubmit() {
+        if (!active || key == null) return;
+        submitPending = true; submitEpoch = epoch; submitGeneration = generation;
+    }
+
+    boolean takeSubmit() {
+        if (!submitPending) return false;
+        if (!valid(submitEpoch, submitGeneration)) { submitPending = false; return false; }
+        if (sequence != delivered) return false;
+        submitPending = false; return true;
+    }
+
+    void clear() { key = null; epoch = sequence = delivered = 0; generation++; last = null; submitPending = false; }
 
     static final class Snapshot {
         final String text;
