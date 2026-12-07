@@ -116,6 +116,7 @@ impl WebSocketRequest {
             has_body: false,
             content_length: None,
             raw_response: true,
+            reject_redirects: true,
         }
         .prepare()?;
         Ok(PreparedSocket {

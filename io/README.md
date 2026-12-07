@@ -78,6 +78,11 @@ archive reader can fetch its directory without materializing the file. `source()
 and `sink()` add independent cursors; closing an adapter closes its owner unless
 `closeUnderlying = false` is explicit.
 
+`source(start, closeUnderlying, length)` optionally limits a cursor to a byte
+region without copying it. Reads stop at the bound or earlier underlying EOF.
+Each cursor keeps its own position; disposing a borrowed cursor leaves the file
+open. Offset/length overflow is rejected before reading.
+
 ```kotlin
 files.openRead("media/source.bin").use { file ->
     file.source(closeUnderlying = false).use { input ->

@@ -36,6 +36,7 @@ fn request(url: String) -> Request {
         has_body: false,
         content_length: None,
         raw_response: false,
+        reject_redirects: false,
     }
 }
 fn read_head<S: IoRead>(stream: S) -> (String, Vec<(String, String)>, BufReader<S>) {

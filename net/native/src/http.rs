@@ -258,6 +258,8 @@ pub struct Request {
     pub content_length: Option<u64>,
     #[serde(default)]
     pub raw_response: bool,
+    #[serde(default)]
+    pub reject_redirects: bool,
 }
 pub(crate) struct PreparedRequest {
     method: Method,
@@ -265,6 +267,7 @@ pub(crate) struct PreparedRequest {
     pub(crate) headers: HeaderMap,
     has_body: bool,
     raw: bool,
+    reject_redirects: bool,
 }
 impl Request {
     pub(crate) fn prepare(self) -> Result<PreparedRequest> {
@@ -327,6 +330,7 @@ impl Request {
             headers,
             has_body: self.has_body,
             raw: self.raw_response,
+            reject_redirects: self.reject_redirects,
         })
     }
 }
@@ -629,6 +633,7 @@ fn run_worker(
         socket_config.maximum_redirects = 0;
         socket_config.call_timeout_ms = None;
         let sockets = socket_config.transport(true)?;
+        let decoded_no_redirects = socket_config.transport(false)?;
         let header_timeout = config.header_timeout_ms.map(Duration::from_millis);
         let read_timeout = Duration::from_millis(config.read_timeout_ms);
         if shared.cancel.is_cancelled() { return Ok(()); }
@@ -644,7 +649,12 @@ fn run_worker(
                     None => break,
                     Some(Command::Start(completion, request, upload, output)) => {
                         let call = completion.0.clone();
-                        let transport = if request.raw { raw.clone() } else { decoded.clone() };
+                        let transport = match (request.raw, request.reject_redirects) {
+                            (true, false) => raw.clone(),
+                            (false, false) => decoded.clone(),
+                            (true, true) => sockets.clone(),
+                            (false, true) => decoded_no_redirects.clone(),
+                        };
                         tasks.spawn(async move {
                             let result = tokio::select! {
                                 biased;
@@ -857,6 +867,13 @@ async fn exchange(
         None => sending.await,
     }
     .map_err(NetError::from)?;
+    if request.reject_redirects && matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308)
+    {
+        return Err(NetError::new(
+            ErrorKind::Redirect,
+            "HTTP redirect was rejected",
+        ));
+    }
     let headers: Vec<_> = response
         .headers()
         .iter()

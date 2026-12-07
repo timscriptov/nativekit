@@ -32,7 +32,7 @@ internal class BrowserHttpClient(val options: HttpClientOptions) : HttpClient {
             val payload = request.body?.prepare()?.let { prepared ->
                 prepared.source.use {
                     val blob = prepared.file?.let { BrowserFiles.snapshotBlob(it) }
-                    if (blob != null) blob.unsafeCast<JsAny>() else {
+                    if (blob != null) uploadBlobRange(blob, prepared.fileOffset.toDouble(), checkNotNull(prepared.length).toDouble()) else {
                         if (prepared.length?.let { it > options.maximumBufferedUploadBytes } == true)
                             throw NetworkException(NetworkFailure.Limit, "Upload exceeds the browser buffering limit; use HttpBody.file for large files")
                         val bytes = it.readByteArray(options.maximumBufferedUploadBytes)
@@ -45,7 +45,7 @@ internal class BrowserHttpClient(val options: HttpClientOptions) : HttpClient {
             currentCoroutineContext().ensureActive()
             val headers = buildJsonArray { request.headers.entries.forEach { (k, v) -> add(buildJsonArray { add(k); add(v) }) } }.toString()
             call = lifetime.create {
-                BrowserCall(this, fetchExchange(request.url, request.method, headers, payload,
+                BrowserCall(this, fetchExchange(request.url, request.method, headers, payload, request.redirectPolicy == HttpRedirectPolicy.Reject,
                     options.headersTimeoutMillis?.toDouble() ?: 0.0, options.readTimeoutMillis.toDouble(),
                     options.callTimeoutMillis?.toDouble() ?: 0.0), lease)
             }
@@ -74,6 +74,10 @@ internal class BrowserHttpClient(val options: HttpClientOptions) : HttpClient {
     }
     override suspend fun closeAndJoin() = lifetime.close(before = { scope.cancel() }) { scope.coroutineContext[Job]?.join() }
 }
+
+// The generated DOM declaration narrows Blob.slice to Int. JavaScript Blob offsets are
+// doubles; keep SDK file regions above 2 GiB intact without going through that declaration.
+private fun uploadBlobRange(blob: JsAny, offset: Double, length: Double): JsAny = js("blob.slice(offset,offset+length)")
 
 private class BrowserCall(private val client: BrowserHttpClient, private val exchange: FetchExchange,
     private val lease: ResponseLease) : Source, HttpCallResource {

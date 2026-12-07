@@ -66,6 +66,7 @@ internal class NativeNetAbi(val library: NetLibrary) {
         val encoded = buildJsonObject {
             put("method", request.method); put("url", request.url); put("hasBody", request.body != null)
             put("contentLength", length?.let(::JsonPrimitive) ?: JsonNull); put("rawResponse", request.rawResponse)
+            put("rejectRedirects", request.redirectPolicy == HttpRedirectPolicy.Reject)
             putJsonArray("headers") { request.headers.entries.forEach { (k, v) -> add(buildJsonArray { add(k); add(v) }) } }
         }.toString().encodeToByteArray()
         return encoded.usePinned { checked(startFn(id, it.addressOf(0), encoded.size.toULong())) }.also { check(it > 0) }.toULong()

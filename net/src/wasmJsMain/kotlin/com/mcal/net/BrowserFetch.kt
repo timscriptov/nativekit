@@ -16,7 +16,7 @@ internal external interface FetchExchange : JsAny {
     fun close(): Promise<JsAny?>
 }
 internal fun fetchAvailable(): Boolean = js("typeof globalThis.fetch === 'function' && typeof globalThis.AbortController === 'function'")
-internal fun fetchExchange(url: String, method: String, headers: String, payload: JsAny?,
+internal fun fetchExchange(url: String, method: String, headers: String, payload: JsAny?, rejectRedirects: Boolean,
     headersTimeout: Double, readTimeout: Double, callTimeout: Double): FetchExchange = js("""{
     const controller=new AbortController();
     let reader=null,closed=false,failure=null,cleanup=null,ended=false;
@@ -34,11 +34,14 @@ internal fun fetchExchange(url: String, method: String, headers: String, payload
     const badChunk=()=>({bytes:null,done:false,error:failure.message,kind:failure.kind});
     const head=Promise.resolve().then(()=>fetch(url,{
         method,headers:JSON.parse(headers),body:payload===null?undefined:payload,signal:controller.signal,
-        credentials:'same-origin',redirect:'follow',cache:'no-store',
+        credentials:'same-origin',redirect:rejectRedirects?'manual':'follow',cache:'no-store',
     })).then(async response=>{
         cancelHeaders();
         if(closed||failure){await response.body?.cancel().catch(()=>{});return badHead();}
-        if(response.type==='opaque'||response.type==='opaqueredirect'){
+        if(response.type==='opaqueredirect'||rejectRedirects&&[301,302,303,307,308].includes(response.status)){
+            fail('Redirect','HTTP redirect was rejected');await response.body?.cancel().catch(()=>{});return badHead();
+        }
+        if(response.type==='opaque'){
             fail('Unsupported','Browser policy hides this HTTP response');await response.body?.cancel().catch(()=>{});return badHead();
         }
         reader=response.body?.getReader()||null;

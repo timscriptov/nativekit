@@ -84,9 +84,27 @@ public abstract class HttpBody internal constructor() {
                 }
             }
         }
+        /**
+         * A bounded region of a borrowed file. Each execution has its own cursor; the caller
+         * keeps [source] open and its contents stable until all executions finish.
+         * Neither success, failure nor cancellation closes the borrowed file.
+         */
+        public fun range(source: RandomAccessSource, offset: Long, length: Long): HttpBody {
+            require(offset >= 0 && length >= 0 && length <= Long.MAX_VALUE - offset)
+            return object : HttpBody() {
+                override suspend fun prepare(): PreparedBody {
+                    val size = source.size()
+                    require(offset <= size && length <= size - offset) { "Upload range exceeds the source size" }
+                    return PreparedBody(source.source(offset, closeUnderlying = false, length = length), length, source, offset)
+                }
+            }
+        }
     }
 }
-internal class PreparedBody(val source: Source, val length: Long?, val file: RandomAccessSource? = null)
+internal class PreparedBody(val source: Source, val length: Long?, val file: RandomAccessSource? = null, val fileOffset: Long = 0)
+
+/** Reject never forwards a request to a redirect target, on Native and in browsers. */
+public enum class HttpRedirectPolicy { Follow, Reject }
 
 public data class HttpRequest(
     public val url: String,
@@ -94,6 +112,7 @@ public data class HttpRequest(
     public val headers: HttpHeaders = HttpHeaders(),
     public val body: HttpBody? = null,
     public val rawResponse: Boolean = false,
+    public val redirectPolicy: HttpRedirectPolicy = HttpRedirectPolicy.Follow,
 ) {
     init {
         require(httpToken(method)) { "Invalid HTTP method" }

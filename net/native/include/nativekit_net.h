@@ -27,6 +27,8 @@ int64_t nk_net_client_error_copy_json(uint64_t client, uint8_t *destination, uin
  * Release requires a stopped worker and released child calls. */
 int64_t nk_net_client_close(uint64_t client);
 int64_t nk_net_client_release(uint64_t client);
+/* Optional rejectRedirects=true rejects 301/302/303/307/308 without contacting
+ * the target. Default false retains the client's configured redirect policy. */
 int64_t nk_net_http_start(uint64_t client, const uint8_t *json, uint64_t length);
 int64_t nk_net_http_head_copy_json(uint64_t call, uint8_t *destination, uint64_t capacity);
 /* Read returns bytes, zero at EOF, -1 pending, -2 failure.

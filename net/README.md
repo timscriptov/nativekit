@@ -44,6 +44,17 @@ file into Wasm memory. Other browser sources are buffered up to
 `maximumBufferedUploadBytes` (32 MiB by default). Reading cancellation may close
 the response; callers should always dispose it before retrying.
 
+`HttpBody.range(file, offset, length)` sends a bounded region of an already open
+`RandomAccessSource`. It borrows the file, creates an independent cursor per
+execution and never closes the borrowed owner. Keep its contents stable until
+the requests finish. The browser sends the corresponding Blob slice, bypassing
+the Wasm buffer budget just like full-file uploads.
+
+Set `HttpRequest.redirectPolicy = HttpRedirectPolicy.Reject` when a request must
+not be forwarded. Both drivers reject 301/302/303/307/308 before contacting the
+target; 304 remains an ordinary response. The default retains automatic redirect
+handling and the native client's configured limit.
+
 Connection, response-header, body-read and whole-call deadlines are separate.
 Header and whole-call deadlines default to disabled; the body-read deadline is
 60 seconds. Header waiting includes network upload. The whole-call deadline
@@ -70,8 +81,7 @@ This module is under development and is not included in the published SDK yet.
 The shared Rust runtime contains its network ABI; the common client has been
 tested against that binary on Linux and against Fetch in Chrome. The Android
 launcher declares internet access. All nine Native KLIB variants compile;
-execution on other OSes, updated host archives and resumable
-uploads remain unfinished.
+execution on other OSes and updated host archives remain unfinished.
 
 ## TCP and UDP
 
@@ -221,3 +231,51 @@ explicitly deletes a target and its checkpoint, including corrupt state. One
 downloader rejects concurrent use of the same target; separate instances or
 processes must coordinate exclusive ownership. Normal writer closing persists
 the prefix; this API does not add filesystem power-loss guarantees.
+
+## Resumable uploads
+
+```kotlin
+val uploads = TusUploads(client, files)
+val result = uploads.upload(
+    "https://example.com/uploads/",
+    "outbox/video.mp4",
+    progress = { updateProgress(it.uploadedBytes, it.totalBytes) },
+)
+// result.url identifies the completed remote upload.
+```
+
+The endpoint must support [tus 1.0 core and creation](https://tus.io/protocols/resumable-upload).
+An ordinary POST service cannot resume a partial upload without a corresponding
+server protocol. The helper discovers tus support, creates a resource, persists
+its URL and streams bounded PATCH regions. A retry, including with a new client,
+reads the server's authoritative HEAD offset. That offset can be inside an
+unacknowledged chunk. A 409 triggers HEAD resynchronization within the request
+budget; an expired 404/410 starts a new resource. Progress counts confirmed bytes.
+No connection failure is retried implicitly and no remote resource is implicitly
+deleted. Optional checksum, concatenation and termination extensions are not used.
+
+The source is opened once and remains unchanged by the SDK. Keep it immutable
+while a call is active. Each call computes SHA-256 incrementally with
+[KotlinCrypto SHA-2 0.8.0](https://github.com/KotlinCrypto/hash) (Apache-2.0),
+using a 64 KiB buffer. A different length or digest on a later call creates a new
+upload; it cannot append a different file to a previous prefix. This fingerprint
+identifies source contents; TLS and server authorization provide transport and
+access security. HEAD must expose the original SDK fingerprint metadata.
+
+Creation Location references can be relative; they must remain on the same
+HTTP(S) origin. URL credentials, fragments and ambiguous authorities are rejected;
+international hostnames must use ASCII/Punycode. All upload requests reject HTTP
+redirects, preventing forwarding of a file or authorization headers. Browser
+servers must permit OPTIONS/HEAD/POST/PATCH and tus request headers through CORS,
+and expose Location, Tus-Version, Tus-Extension, Tus-Max-Size, Tus-Resumable,
+Upload-Offset, Upload-Length and Upload-Metadata. Authentication uses the supplied
+headers or same-origin Fetch cookies.
+
+Private checkpoints under `.nativekit-http-uploads` contain the resource URL,
+source path, length and digest. They never store authentication headers. Use
+application-private storage because an upload URL may itself be a capability.
+Corrupt checkpoints require explicit `reset(creationUrl, path)`. Reset removes
+only local resume state, preserving the original file and remote resource.
+One helper rejects concurrent use of the same endpoint/path; separate helpers
+or processes must coordinate. Normal closing persists metadata without adding
+filesystem power-loss guarantees. Browser storage remains subject to eviction.

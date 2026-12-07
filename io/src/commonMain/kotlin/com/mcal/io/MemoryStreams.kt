@@ -68,21 +68,29 @@ public class ByteArraySink(public val maximumBytes: Int) : Sink, RandomAccessSin
     override suspend fun close() { lock.withLock { closed = true; data = ByteArray(0); used = 0 } }
 }
 
-/** A cursor owned by this adapter. Closing it closes its underlying reader by default. */
-public fun RandomAccessSource.source(start: Long = 0, closeUnderlying: Boolean = true): Source {
-    require(start >= 0)
+/**
+ * An independent cursor, optionally bounded to [length] bytes. A short underlying file still
+ * reports EOF; consumers needing exactly [length] bytes must check for premature EOF.
+ * Closing the cursor closes its underlying reader by default.
+ */
+public fun RandomAccessSource.source(start: Long = 0, closeUnderlying: Boolean = true, length: Long? = null): Source {
+    require(start >= 0 && (length == null || length >= 0 && length <= Long.MAX_VALUE - start))
     val owner = this
     return object : Source {
         private val lock = Mutex()
         private var position = start
+        private var remaining = length
         private var closed = false
         override suspend fun read(destination: ByteArray, offset: Int, length: Int): Int = lock.withLock {
             check(!closed)
-            checkRange(destination.size, offset, length); checkPosition(position, length)
-            val count = owner.readAt(position, destination, offset, length)
-            if (length == 0) { if (count != 0) throw IoException("Nonzero result for an empty read") }
-            else if (count != -1) checkReadCount(count, length)
-            if (count > 0) position += count
+            checkRange(destination.size, offset, length)
+            if (length == 0) return@withLock 0
+            if (remaining == 0L) return@withLock -1
+            val requested = minOf(length.toLong(), remaining ?: length.toLong()).toInt()
+            checkPosition(position, requested)
+            val count = owner.readAt(position, destination, offset, requested)
+            if (count != -1) checkReadCount(count, requested)
+            if (count > 0) { position += count; remaining = remaining?.minus(count) }
             count
         }
         override suspend fun close() { lock.withLock { if (!closed) { closed = true; if (closeUnderlying) owner.close() } } }

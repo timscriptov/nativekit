@@ -5,6 +5,7 @@ kotlin {
     sourceSets.commonMain.dependencies {
         api(project(":io")); api(libs.coroutines)
         implementation(libs.serialization.json); implementation(libs.atomicfu)
+        implementation(libs.kotlincrypto.sha2)
     }
     sourceSets.commonTest.dependencies { implementation(libs.coroutines.test) }
     sourceSets.matching { it.name == "wasmJsMain" }.configureEach { dependencies { implementation(libs.kotlinx.browser) } }

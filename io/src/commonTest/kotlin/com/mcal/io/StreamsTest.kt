@@ -5,6 +5,23 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class StreamsTest {
+    @Test fun boundedCursorsRespectTheirRegionIncludingEmptyReadsAndOverflow() = runTest {
+        ByteArraySource(byteArrayOf(1, 2, 3, 4, 5)).use { owner ->
+            owner.source(1, closeUnderlying = false, length = 2).use { cursor ->
+                val data = ByteArray(9) { -1 }
+                assertEquals(2, cursor.read(data, 3, 6))
+                assertContentEquals(byteArrayOf(-1, -1, -1, 2, 3, -1, -1, -1, -1), data)
+                assertEquals(-1, cursor.read(data))
+                assertEquals(0, cursor.read(data, 9, 0))
+                assertFailsWith<IllegalArgumentException> { cursor.read(data, 9, 1) }
+            }
+            owner.source(5, closeUnderlying = false, length = 0).use { assertEquals(-1, it.read(ByteArray(1))) }
+            owner.source(4, closeUnderlying = false, length = 3).use { assertContentEquals(byteArrayOf(5), it.readByteArray(10)) }
+            assertFailsWith<IllegalArgumentException> { owner.source(Long.MAX_VALUE, length = 1) }
+            assertFailsWith<IllegalArgumentException> { owner.source(length = -1) }
+            assertEquals(5L, owner.size())
+        }
+    }
     @Test fun partialReadsAndOffsetsArePreservedWithoutBorrowingInput() = runTest {
         val original = ByteArray(9) { it.toByte() }
         val source = ByteArraySource(original)
