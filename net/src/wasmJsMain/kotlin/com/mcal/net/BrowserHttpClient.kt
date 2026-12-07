@@ -20,10 +20,11 @@ internal actual suspend fun openPlatformHttpClient(options: HttpClientOptions): 
     return BrowserHttpClient(options)
 }
 
-private class BrowserHttpClient(val options: HttpClientOptions) : HttpClient {
+internal class BrowserHttpClient(val options: HttpClientOptions) : HttpClient {
     override val capabilities = HttpCapabilities(false, false, false, false, false, false)
+    override val webSocketCapabilities = WebSocketCapabilities(false, false, false, false)
     val lifetime = ClientLifetime(options.maximumOpenResponses)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     override suspend fun execute(request: HttpRequest): HttpResponse = runRequest(lifetime, scope) { lease ->
         validateBrowserRequest(request)
         var call: BrowserCall? = null
@@ -52,6 +53,21 @@ private class BrowserHttpClient(val options: HttpClientOptions) : HttpClient {
         } catch (error: Throwable) {
             withContext(NonCancellable) {
                 try { call?.close() } catch (close: Throwable) { if (close !== error) error.addSuppressed(close) }
+            }
+            throw error
+        }
+    }
+    override suspend fun webSocket(request: WebSocketRequest, options: WebSocketOptions): WebSocket = runRequest(lifetime, scope) { lease ->
+        if (request.headers.entries.isNotEmpty()) throw NetworkException(NetworkFailure.Unsupported, "Browsers do not permit custom WebSocket headers")
+        if (!browserWebSocketAvailable()) throw NetworkException(NetworkFailure.Unsupported, "Browser WebSocket is unavailable")
+        var socket: BrowserWebSocket? = null
+        try {
+            socket = lifetime.create { BrowserWebSocket(this, request, options, lease) }
+            socket.awaitOpen()
+            socket
+        } catch (error: Throwable) {
+            withContext(NonCancellable) {
+                try { socket?.abortAndJoin() } catch (close: Throwable) { if (close !== error) error.addSuppressed(close) }
             }
             throw error
         }

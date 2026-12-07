@@ -4,3 +4,7 @@
 mod http;
 pub use http::*;
 pub mod ffi;
+mod websocket;
+pub use websocket::{
+    WebSocketCall, WebSocketClose, WebSocketHead, WebSocketMessage, WebSocketRead, WebSocketRequest,
+};

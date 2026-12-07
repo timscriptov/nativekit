@@ -42,6 +42,39 @@ int64_t nk_net_http_finished(uint64_t call);
  * is idempotent. Cancel and await finished before releasing an active call. */
 int64_t nk_net_http_release(uint64_t call);
 
+/* WebSocket requests use ws/wss URLs and optional protocols/headers. Headers
+ * controlling the upgrade are SDK-owned. TLS/proxy configuration comes from
+ * the parent client. HTTP whole-call/read timeouts do not limit socket lifetime;
+ * openTimeoutMs/writeTimeoutMs/closeTimeoutMs are per WebSocket request.
+ */
+int64_t nk_net_ws_start(uint64_t client, const uint8_t *json, uint64_t length);
+/* 0 connecting, 1 open, 2 closing, 3 closed, 4 failed. */
+int64_t nk_net_ws_state(uint64_t socket);
+int64_t nk_net_ws_head_copy_json(uint64_t socket, uint8_t *destination, uint64_t capacity);
+/* Peek: JSON {kind:1 text/2 binary,length:N}, or zero while no message exists.
+ * A single logical consumer must pair peek/read. Empty messages have length 0.
+ * Read consumes a whole message; undersized buffers fail without consuming it.
+ * -1: no message. Check finished/close info to distinguish pending from EOS.
+ */
+int64_t nk_net_ws_message_info_copy_json(uint64_t socket, uint8_t *destination, uint64_t capacity);
+int64_t nk_net_ws_message_read(uint64_t socket, uint8_t *destination, uint64_t capacity);
+/* Start returns 0 accepted or -1 busy; accepted input is copied. Poll finished
+ * until 1 (flushed) or -2 (failed). One send at a time; don't retry an accepted
+ * message. Cancellation can occur after some/all frame bytes have been sent.
+ */
+int64_t nk_net_ws_send_start(uint64_t socket, uint32_t kind, const uint8_t *source, uint64_t length);
+int64_t nk_net_ws_send_finished(uint64_t socket);
+/* Portable application close codes: 1000 or 3000..4999. Reason <=123 UTF-8 bytes.
+ * Close starts a bounded handshake. Abort drops transport without handshaking.
+ */
+int64_t nk_net_ws_close(uint64_t socket, uint32_t code, const uint8_t *reason, uint64_t length);
+int64_t nk_net_ws_abort(uint64_t socket);
+/* wasClean becomes final when finished=1. */
+int64_t nk_net_ws_close_info_copy_json(uint64_t socket, uint8_t *destination, uint64_t capacity);
+int64_t nk_net_ws_finished(uint64_t socket);
+/* Release only after finished. Parent release waits for socket handles too. */
+int64_t nk_net_ws_release(uint64_t socket);
+
 #ifdef __cplusplus
 }
 #endif

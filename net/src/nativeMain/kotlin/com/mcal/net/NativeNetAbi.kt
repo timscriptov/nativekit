@@ -6,7 +6,8 @@ import kotlinx.serialization.json.*
 
 internal typealias NetWake = CPointer<CFunction<(COpaquePointer?) -> Unit>>
 internal class NativeNetAbi(val library: NetLibrary) {
-    private inline fun <reified T : CPointed> symbol(name: String): CPointer<T> = library.symbol(name).reinterpret()
+    internal inline fun <reified T : CPointed> symbol(name: String): CPointer<T> = library.symbol(name).reinterpret()
+    val sockets: NativeWebSocketAbi by lazy { NativeWebSocketAbi(this) }
     private val versionFn = symbol<CFunction<() -> UInt>>("nk_net_abi_version")
     private val errorCopyFn = symbol<CFunction<(CPointer<ByteVar>?, ULong) -> Long>>("nk_net_error_copy_json")
     private val createFn = symbol<CFunction<(CPointer<ByteVar>, ULong) -> Long>>("nk_net_client_create")
@@ -24,8 +25,8 @@ internal class NativeNetAbi(val library: NetLibrary) {
     private val finishedFn = symbol<CFunction<(ULong) -> Long>>("nk_net_http_finished")
     private val dropFn = symbol<CFunction<(ULong) -> Long>>("nk_net_http_release")
     init { check(versionFn() == 1u) { "Unsupported network ABI" } }
-    private fun checked(value: Long): Long { if (value == -2L) throw failure(); check(value >= -1); return value }
-    private fun json(copy: (CPointer<ByteVar>?, ULong) -> Long): String? {
+    internal fun checked(value: Long): Long { if (value == -2L) throw failure(); check(value >= -1); return value }
+    internal fun json(copy: (CPointer<ByteVar>?, ULong) -> Long): String? {
         val length = checked(copy(null, 0u))
         if (length == 0L) return null
         check(length in 1..64L * 1024) { "Invalid network metadata size" }
@@ -90,6 +91,6 @@ private fun nativeFailure(text: String): NetworkException {
         val value = Json.parseToJsonElement(text).jsonObject
         val code = value.getValue("kind").jsonPrimitive.content
         NetworkException(NetworkFailure.entries.firstOrNull { it.name.equals(code, true) } ?: NetworkFailure.Internal,
-            value.getValue("message").jsonPrimitive.content)
+            value.getValue("message").jsonPrimitive.content, httpStatus = value["httpStatus"]?.jsonPrimitive?.intOrNull)
     } catch (error: Exception) { NetworkException(NetworkFailure.Internal, "Invalid native network error", error) }
 }

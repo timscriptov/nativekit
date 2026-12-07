@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private class NativePulse {
+internal class NativePulse {
     private val generation = MutableStateFlow(0L)
     val value: Long get() = generation.value
     fun signal() { generation.update { it + 1 } }
@@ -35,8 +35,9 @@ internal actual suspend fun openPlatformHttpClient(options: HttpClientOptions): 
     }
 }
 
-private class NativeHttpClient(val abi: NativeNetAbi, val id: ULong, options: HttpClientOptions) : HttpClient {
+internal class NativeHttpClient(val abi: NativeNetAbi, val id: ULong, options: HttpClientOptions) : HttpClient {
     override val capabilities = HttpCapabilities(true, true, true, true, true, true)
+    override val webSocketCapabilities = WebSocketCapabilities(true, true, true, true)
     val lifetime = ClientLifetime(options.maximumOpenResponses)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val pulse = NativePulse()
@@ -74,7 +75,20 @@ private class NativeHttpClient(val abi: NativeNetAbi, val id: ULong, options: Ht
             throw error
         }
     }
-    override suspend fun closeAndJoin() = lifetime.close(before = { scope.cancel(); pulse.signal() }) {
+    override suspend fun webSocket(request: WebSocketRequest, options: WebSocketOptions): WebSocket = runRequest(lifetime, scope) { lease ->
+        var socket: NativeWebSocket? = null
+        try {
+            socket = lifetime.create { NativeWebSocket(this, abi.sockets.start(id, request, options), options.maximumMessageBytes, lease) }
+            socket.awaitOpen()
+            socket
+        } catch (error: Throwable) {
+            withContext(NonCancellable) {
+                try { socket?.abortAndJoin() } catch (close: Throwable) { if (close !== error) error.addSuppressed(close) }
+            }
+            throw error
+        }
+    }
+    override suspend fun closeAndJoin() = lifetime.close(before = { scope.cancel(); abi.close(id); pulse.signal() }) {
         scope.coroutineContext[Job]?.join()
         while (true) {
             val generation = pulse.value

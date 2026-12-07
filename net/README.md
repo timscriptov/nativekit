@@ -1,7 +1,7 @@
 # Network
 
-HTTP/HTTPS uses one `commonMain` API. `HttpClient.open()` selects the SDK's
-native Rust transport or browser Fetch implementation. Application code supplies
+HTTP/HTTPS and WebSocket use one `commonMain` API. `HttpClient.open()` selects the SDK's
+native Rust transport or browser implementation. Application code supplies
 no transport adapter.
 
 ```kotlin
@@ -29,7 +29,8 @@ Import the streaming helpers from `com.mcal.io`. `destination` is an owned
 memory limit. Requests validate URLs and headers before network I/O. URL
 credentials and caller-controlled body framing are rejected.
 
-Each response owns its body and a slot in `maximumOpenResponses`. Close it even
+Responses and WebSocket connections share the `maximumOpenResponses` budget.
+Each response owns its body and a slot. Close it even
 after EOF. Completed, closed responses retire from the client rather than
 accumulating for the client's entire lifetime. Closing a client cancels pending
 requests and body reads, awaits their cleanup and joins the native worker.
@@ -69,8 +70,58 @@ This module is under development and is not included in the published SDK yet.
 The shared Rust runtime contains its network ABI; the common client has been
 tested against that binary on Linux and against Fetch in Chrome. The Android
 launcher declares internet access. All nine Native KLIB variants compile;
-execution on other OSes, updated host archives, WebSocket, TCP/UDP and resumable
+execution on other OSes, updated host archives, TCP/UDP and resumable
 uploads remain unfinished.
+
+## WebSocket
+
+```kotlin
+client.webSocket(WebSocketRequest(
+    "wss://example.com/events",
+    protocols = listOf("chat"),
+)).use { socket ->
+    socket.send(WebSocketMessage.Text("hello"))
+    when (val message = socket.receive()) {
+        is WebSocketMessage.Text -> showText(message.text)
+        is WebSocketMessage.Binary -> consumeBytes(message.bytes)
+        null -> handlePeerClosed(socket.closeInfo)
+    }
+}
+```
+
+Messages keep frame boundaries, including empty text and binary messages.
+Binary messages own a copy of their input. One sender and one receiver can run
+concurrently; calls within each direction are serialized. `send` awaits transport
+flush, not acknowledgement by the recipient. Queued messages are delivered before
+a terminal error. A clean peer close returns `null`. Close the resource after
+either result. Cancellation of a send or receive aborts the connection, avoiding
+an abandoned operation consuming a later message. There is no implicit reconnect
+or replay; applications decide whether replay is safe.
+
+`WebSocketOptions` sets separate open, write and close deadlines, a maximum message
+size, and an incoming queue limit. The default queue holds four messages of at most
+1 MiB each; the total configured queue budget cannot exceed 64 MiB. The native
+transport pauses input when the queue is full. The
+[browser WebSocket API cannot pause incoming messages](https://developer.mozilla.org/en-US/docs/Web/API/WebSocket),
+so its driver closes with `NetworkFailure.Limit` on overflow rather than growing
+the SDK queue. The browser may allocate incoming frames before the SDK validates
+their size. Native replies to protocol pings independently of application reads,
+subject to incoming backpressure.
+
+Custom request headers, handshake response headers and upgrade rejection status
+are exposed through `webSocketCapabilities`. Browsers hide all three and reject
+custom request headers with `NetworkFailure.Unsupported`. TLS roots, hostname
+verification and proxies use the same client configuration as HTTP. Native does
+not follow WebSocket upgrade redirects. Browsers apply their own network policy.
+An exposed rejection status is available as `NetworkException.httpStatus`.
+
+Observe `socket.state` for connection state and `closeInfo` for the final peer
+code/reason. Portable caller-supplied close codes are `1000` or `3000..4999`, with
+a [reason of at most 123 UTF-8 bytes](https://developer.mozilla.org/en-US/docs/Web/API/WebSocket/close).
+Closing awaits the configured handshake deadline and releases SDK operations,
+timers, callbacks and client capacity. Parent closing aborts children immediately
+and joins the native worker. Browser cleanup detaches SDK handlers and initiates
+browser closing; the browser owns the actual TCP/TLS connection lifetime.
 
 ## Resumable downloads
 

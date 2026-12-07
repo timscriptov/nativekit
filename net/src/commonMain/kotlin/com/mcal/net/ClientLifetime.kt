@@ -19,7 +19,7 @@ internal class ClientLifetime(private val maximum: Int) {
         block().also { children += it }
     }
     fun reserve(): ResponseLease {
-        if (!slots.tryAcquire()) throw NetworkException(NetworkFailure.Limit, "Too many open HTTP responses")
+        if (!slots.tryAcquire()) throw NetworkException(NetworkFailure.Limit, "Too many open network resources")
         return ResponseLease(slots)
     }
     fun retire(child: AsyncCloseable) { synchronized(lock) { children.removeAll { it === child } } }
@@ -46,13 +46,13 @@ internal class ResponseLease(private val slots: Semaphore) {
     private val released = atomic(false)
     fun release() { if (released.compareAndSet(false, true)) slots.release() }
 }
-internal class PendingResponse(val task: Deferred<HttpResponse>, val lease: ResponseLease) : AsyncCloseable {
+internal class PendingResponse<T : AsyncCloseable>(val task: Deferred<T>, val lease: ResponseLease) : AsyncCloseable {
     override suspend fun closeAndJoin() = withContext(NonCancellable) {
-        try { task.cancel(); task.join(); if (!task.isCancelled) task.await().close() }
+        try { task.cancel(); task.join(); if (!task.isCancelled) task.await().closeAndJoin() }
         finally { lease.release() }
     }
 }
-internal suspend fun runRequest(lifetime: ClientLifetime, scope: CoroutineScope, block: suspend (ResponseLease) -> HttpResponse): HttpResponse {
+internal suspend fun <T : AsyncCloseable> runRequest(lifetime: ClientLifetime, scope: CoroutineScope, block: suspend (ResponseLease) -> T): T {
     val pending = lifetime.create {
         val lease = lifetime.reserve()
         try { PendingResponse(scope.async(start = CoroutineStart.LAZY) { block(lease) }, lease) }

@@ -1,10 +1,13 @@
 """Loopback fixture for native and browser net conformance tests."""
 import argparse
+import base64
+import hashlib
 import http.server
 import json
 import pathlib
 import signal
 import ssl
+import struct
 import subprocess
 import threading
 import time
@@ -51,6 +54,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.record_request()
         try:
+            if self.path.startswith("/ws/"):
+                self.websocket()
+                return
             if self.path.startswith("/download/"):
                 self.download()
                 return
@@ -77,8 +83,80 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("X-Repeat", "two")
             self.end_headers()
             self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
+        except (BrokenPipeError, ConnectionResetError, ssl.SSLError, EOFError, TimeoutError):
             pass
+
+    def websocket(self):
+        mode = urllib.parse.urlsplit(self.path).path.removeprefix("/ws/")
+        self.close_connection = True
+        self.connection.settimeout(4)
+        if mode == "slow-open":
+            time.sleep(0.5)
+        if mode == "denied":
+            self.headers_for(403, 0)
+            self.end_headers()
+            return
+        key = self.headers["Sec-WebSocket-Key"]
+        accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+        self.send_response(101)
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Sec-WebSocket-Accept", accept)
+        protocols = self.headers.get("Sec-WebSocket-Protocol", "").split(",")
+        if "chat" in [p.strip() for p in protocols]:
+            self.send_header("Sec-WebSocket-Protocol", "chat")
+        self.send_header("X-Fixture-Header", self.headers.get("X-Custom", "none"))
+        self.end_headers()
+        self.wfile.flush()
+
+        def exact(count):
+            data = self.rfile.read(count)
+            if len(data) != count:
+                raise EOFError()
+            return data
+
+        def frame(opcode, payload):
+            length = len(payload)
+            head = bytes([0x80 | opcode])
+            head += bytes([length]) if length < 126 else bytes([126]) + struct.pack("!H", length) if length < 65536 else bytes([127]) + struct.pack("!Q", length)
+            self.wfile.write(head + payload)
+            self.wfile.flush()
+
+        if mode in {"peer-close", "fail"}:
+            frame(1, "prefix 🌸".encode())
+            if mode == "fail":
+                return
+            frame(2, b"")
+            frame(8, struct.pack("!H", 1000) + b"bye")
+        elif mode == "big":
+            frame(2, b"x" * 512)
+        elif mode == "flood":
+            for _ in range(20):
+                frame(1, b"queued")
+        while True:
+            first, second = exact(2)
+            if not first & 0x80 or not second & 0x80:
+                raise ValueError("Fixture expects masked, complete client frames")
+            size = second & 127
+            if size == 126:
+                size = struct.unpack("!H", exact(2))[0]
+            elif size == 127:
+                size = struct.unpack("!Q", exact(8))[0]
+            if size > 1024 * 1024:
+                raise ValueError("Fixture frame exceeds budget")
+            mask = exact(4)
+            payload = bytes(byte ^ mask[i % 4] for i, byte in enumerate(exact(size)))
+            opcode = first & 15
+            if opcode == 8:
+                if mode == "no-close":
+                    time.sleep(0.5)
+                elif mode != "peer-close":
+                    frame(8, payload)
+                return
+            if opcode in {1, 2}:
+                frame(opcode, payload)
+            elif opcode == 9:
+                frame(10, payload)
 
     def download(self):
         parsed = urllib.parse.urlsplit(self.path)

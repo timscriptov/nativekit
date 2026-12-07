@@ -6,7 +6,13 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 public enum class NetworkFailure { InvalidRequest, Timeout, Tls, Redirect, Connection, Transport, Cancelled, Closed, Limit, Internal, Unsupported }
-public class NetworkException(public val kind: NetworkFailure, message: String, cause: Throwable? = null) : IoException(message, cause)
+public class NetworkException(
+    public val kind: NetworkFailure,
+    message: String,
+    cause: Throwable? = null,
+    /** Upgrade rejection status when the transport exposes it; browsers hide this value. */
+    public val httpStatus: Int? = null,
+) : IoException(message, cause)
 
 public class HttpHeaders(entries: List<Pair<String, String>> = emptyList()) {
     public val entries: List<Pair<String, String>> = entries.toList()
@@ -113,7 +119,9 @@ public class HttpResponse internal constructor(
 /** Owns active requests and responses. closeAndJoin cancels them and awaits driver cleanup. */
 public interface HttpClient : AsyncCloseable {
     public val capabilities: HttpCapabilities
+    public val webSocketCapabilities: WebSocketCapabilities
     public suspend fun execute(request: HttpRequest): HttpResponse
+    public suspend fun webSocket(request: WebSocketRequest, options: WebSocketOptions = WebSocketOptions()): WebSocket
     public companion object {
         public suspend fun open(options: HttpClientOptions = HttpClientOptions()): HttpClient =
             openPlatformHttpClient(options.copy(additionalTlsRootsPem = options.additionalTlsRootsPem.toList()))

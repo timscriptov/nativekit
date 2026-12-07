@@ -1,5 +1,8 @@
 //! Stable byte-oriented ABI. SDK bindings never pass Rust objects across FFI.
-use crate::{CHUNK_BYTES, Client, ClientConfig, ErrorKind, HttpCall, NetError, Read, Request};
+use crate::{
+    CHUNK_BYTES, Client, ClientConfig, ErrorKind, HttpCall, NetError, Read, Request, WebSocketCall,
+    WebSocketMessage, WebSocketRequest,
+};
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -17,10 +20,15 @@ struct Call {
     client: u64,
     transport: Arc<HttpCall>,
 }
+struct Socket {
+    client: u64,
+    transport: Arc<WebSocketCall>,
+}
 struct Tables {
     next: u64,
     clients: HashMap<u64, Arc<Client>>,
     calls: HashMap<u64, Call>,
+    sockets: HashMap<u64, Socket>,
 }
 impl Default for Tables {
     fn default() -> Self {
@@ -28,6 +36,7 @@ impl Default for Tables {
             next: 1,
             clients: HashMap::new(),
             calls: HashMap::new(),
+            sockets: HashMap::new(),
         }
     }
 }
@@ -90,6 +99,13 @@ fn call(id: u64) -> Result<Arc<HttpCall>> {
         .get(&id)
         .map(|call| call.transport.clone())
         .ok_or_else(|| NetError::new(ErrorKind::Closed, "HTTP call handle is closed"))
+}
+fn socket(id: u64) -> Result<Arc<WebSocketCall>> {
+    tables()
+        .sockets
+        .get(&id)
+        .map(|s| s.transport.clone())
+        .ok_or_else(|| NetError::new(ErrorKind::Closed, "WebSocket handle is closed"))
 }
 unsafe fn input<'a>(pointer: *const u8, length: u64, maximum: usize) -> Result<&'a [u8]> {
     if length > maximum as u64 {
@@ -209,7 +225,10 @@ pub extern "C" fn nk_net_client_release(id: u64) -> i64 {
         let Some(client) = tables.clients.get(&id) else {
             return Ok(0);
         };
-        if !client.finish_close() || tables.calls.values().any(|call| call.client == id) {
+        if !client.finish_close()
+            || tables.calls.values().any(|call| call.client == id)
+            || tables.sockets.values().any(|socket| socket.client == id)
+        {
             return Ok(PENDING);
         }
         tables.clients.remove(&id);
@@ -223,7 +242,7 @@ pub unsafe extern "C" fn nk_net_http_start(id: u64, data: *const u8, length: u64
         let request: Request = serde_json::from_slice(bytes)
             .map_err(|_| NetError::invalid("Invalid HTTP request JSON"))?;
         let mut tables = tables();
-        if tables.calls.len() >= MAX_CALLS {
+        if tables.calls.len() + tables.sockets.len() >= MAX_CALLS {
             return Err(NetError::new(ErrorKind::Limit, "Too many HTTP handles"));
         }
         // Keep lookup/start/registration atomic against client release.
@@ -324,6 +343,174 @@ pub extern "C" fn nk_net_http_release(id: u64) -> i64 {
         call.transport.cancel();
         call.transport.release_slot();
         tables.calls.remove(&id);
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_ws_start(id: u64, data: *const u8, length: u64) -> i64 {
+    boundary(|| {
+        let bytes = unsafe { input(data, length, 256 * 1024)? };
+        let request: WebSocketRequest = serde_json::from_slice(bytes)
+            .map_err(|_| NetError::invalid("Invalid WebSocket request JSON"))?;
+        let mut tables = tables();
+        if tables.calls.len() + tables.sockets.len() >= MAX_CALLS {
+            return Err(NetError::new(ErrorKind::Limit, "Too many network handles"));
+        }
+        let parent =
+            tables.clients.get(&id).cloned().ok_or_else(|| {
+                NetError::new(ErrorKind::Closed, "Network client handle is closed")
+            })?;
+        let handle = tables.id()?;
+        let transport = parent.start_websocket(request)?;
+        tables.sockets.insert(
+            handle,
+            Socket {
+                client: id,
+                transport,
+            },
+        );
+        Ok(handle as i64)
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn nk_net_ws_state(id: u64) -> i64 {
+    boundary(|| Ok(socket(id)?.state() as i64))
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_ws_head_copy_json(
+    id: u64,
+    destination: *mut u8,
+    capacity: u64,
+) -> i64 {
+    boundary(|| {
+        let socket = socket(id)?;
+        if let Some(head) = socket.head() {
+            return unsafe { json(Some(head), destination, capacity) };
+        }
+        if let Some(error) = socket.error() {
+            return Err(error);
+        }
+        Ok(0)
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_ws_message_info_copy_json(
+    id: u64,
+    destination: *mut u8,
+    capacity: u64,
+) -> i64 {
+    boundary(|| {
+        let info = socket(id)?
+            .message_info()?
+            .map(|(kind, length)| serde_json::json!({"kind":kind,"length":length}));
+        unsafe { json(info, destination, capacity) }
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_ws_message_read(
+    id: u64,
+    destination: *mut u8,
+    capacity: u64,
+) -> i64 {
+    boundary(|| {
+        if capacity > 16 * 1024 * 1024 || capacity != 0 && destination.is_null() {
+            return Err(NetError::invalid("Invalid WebSocket read buffer"));
+        }
+        let bytes = if capacity == 0 {
+            &mut []
+        } else {
+            unsafe { std::slice::from_raw_parts_mut(destination, capacity as usize) }
+        };
+        Ok(socket(id)?
+            .copy_message(bytes)?
+            .map_or(PENDING, |length| length as i64))
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_ws_send_start(
+    id: u64,
+    kind: u32,
+    source: *const u8,
+    length: u64,
+) -> i64 {
+    boundary(|| {
+        let bytes = unsafe { input(source, length, 16 * 1024 * 1024)? };
+        let message = match kind {
+            1 => WebSocketMessage::Text(
+                std::str::from_utf8(bytes)
+                    .map_err(|_| NetError::invalid("Invalid WebSocket text UTF-8"))?
+                    .into(),
+            ),
+            2 => WebSocketMessage::Binary(bytes.to_vec()),
+            _ => return Err(NetError::invalid("Invalid WebSocket message kind")),
+        };
+        Ok(if socket(id)?.try_send(&message)? {
+            0
+        } else {
+            PENDING
+        })
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn nk_net_ws_send_finished(id: u64) -> i64 {
+    boundary(|| {
+        Ok(if socket(id)?.send_finished()? {
+            1
+        } else {
+            PENDING
+        })
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_ws_close(
+    id: u64,
+    code: u32,
+    reason: *const u8,
+    length: u64,
+) -> i64 {
+    boundary(|| {
+        let bytes = unsafe { input(reason, length, 123)? };
+        let text = std::str::from_utf8(bytes)
+            .map_err(|_| NetError::invalid("Invalid WebSocket close reason UTF-8"))?;
+        let code =
+            u16::try_from(code).map_err(|_| NetError::invalid("Invalid WebSocket close code"))?;
+        socket(id)?.request_close(code, text)?;
+        Ok(0)
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn nk_net_ws_abort(id: u64) -> i64 {
+    boundary(|| {
+        socket(id)?.abort();
+        Ok(0)
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_net_ws_close_info_copy_json(
+    id: u64,
+    destination: *mut u8,
+    capacity: u64,
+) -> i64 {
+    boundary(|| unsafe { json(socket(id)?.close_info(), destination, capacity) })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn nk_net_ws_finished(id: u64) -> i64 {
+    boundary(|| Ok(if socket(id)?.is_finished() { 1 } else { 0 }))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn nk_net_ws_release(id: u64) -> i64 {
+    boundary(|| {
+        let mut tables = tables();
+        let Some(socket) = tables.sockets.get(&id) else {
+            return Ok(0);
+        };
+        if !socket.transport.is_finished() {
+            return Ok(PENDING);
+        }
+        socket.transport.abort();
+        socket.transport.release_slot();
+        tables.sockets.remove(&id);
         Ok(0)
     })
 }

@@ -48,22 +48,33 @@ pub enum ErrorKind {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NetError {
     pub kind: ErrorKind,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub http_status: Option<u16>,
 }
 impl NetError {
     pub(crate) fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
         Self {
             kind,
             message: message.into(),
+            http_status: None,
         }
     }
-    fn cancelled() -> Self {
+    pub(crate) fn cancelled() -> Self {
         Self::new(ErrorKind::Cancelled, "Network operation was cancelled")
     }
     pub(crate) fn invalid(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::InvalidRequest, message)
+    }
+    pub(crate) fn status(status: u16) -> Self {
+        Self {
+            kind: ErrorKind::Transport,
+            message: format!("WebSocket upgrade returned HTTP {status}"),
+            http_status: Some(status),
+        }
     }
 }
 impl From<reqwest::Error> for NetError {
@@ -103,11 +114,16 @@ impl From<reqwest::Error> for NetError {
         } else {
             ErrorKind::Transport
         };
-        Self::new(kind, error.without_url().to_string())
+        let http_status = error.status().map(|status| status.as_u16());
+        Self {
+            kind,
+            message: error.without_url().to_string(),
+            http_status,
+        }
     }
 }
-type Result<T> = std::result::Result<T, NetError>;
-fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) type Result<T> = std::result::Result<T, NetError>;
+pub(crate) fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -243,15 +259,15 @@ pub struct Request {
     #[serde(default)]
     pub raw_response: bool,
 }
-struct PreparedRequest {
+pub(crate) struct PreparedRequest {
     method: Method,
-    url: Url,
-    headers: HeaderMap,
+    pub(crate) url: Url,
+    pub(crate) headers: HeaderMap,
     has_body: bool,
     raw: bool,
 }
 impl Request {
-    fn prepare(self) -> Result<PreparedRequest> {
+    pub(crate) fn prepare(self) -> Result<PreparedRequest> {
         if self.url.len() > 32 * 1024
             || self
                 .headers
@@ -268,6 +284,14 @@ impl Request {
         let method = Method::from_bytes(self.method.as_bytes())
             .map_err(|_| NetError::invalid("Invalid HTTP method"))?;
         let url = Url::parse(&self.url).map_err(|_| NetError::invalid("Invalid HTTP URL"))?;
+        if self.url.bytes().any(|b| b <= 32 || b == 127)
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return Err(NetError::invalid(
+                "HTTP URL must not contain credentials or control characters",
+            ));
+        }
         if !matches!(url.scheme(), "http" | "https") {
             return Err(NetError::invalid("HTTP requires an http or https URL"));
         }
@@ -315,17 +339,17 @@ pub struct ResponseHead {
     pub headers: Vec<(String, String)>,
 }
 
-struct Shared {
+pub(crate) struct Shared {
     state: AtomicU32,
     error: Mutex<Option<NetError>>,
-    cancel: CancellationToken,
-    calls: AtomicUsize,
+    pub(crate) cancel: CancellationToken,
+    pub(crate) calls: AtomicUsize,
     maximum_calls: usize,
     call_timeout: Option<Duration>,
     wake: Mutex<Option<Wake>>,
 }
 impl Shared {
-    fn notify(&self) {
+    pub(crate) fn notify(&self) {
         // Never hold a Rust lock while the managed runtime processes a wakeup.
         let callback = *lock(&self.wake);
         if let Some(wake) = callback {
@@ -341,6 +365,12 @@ enum Command {
         PreparedRequest,
         mpsc::Receiver<Vec<u8>>,
         mpsc::Sender<Vec<u8>>,
+    ),
+    WebSocket(
+        crate::websocket::SocketCompletion,
+        crate::websocket::PreparedSocket,
+        mpsc::Receiver<crate::WebSocketMessage>,
+        mpsc::Sender<crate::websocket::QueuedMessage>,
     ),
 }
 
@@ -461,6 +491,36 @@ impl Client {
             .compare_exchange(1, 2, Ordering::AcqRel, Ordering::Acquire)
             .ok();
     }
+    pub fn start_websocket(
+        &self,
+        request: crate::WebSocketRequest,
+    ) -> Result<Arc<crate::WebSocketCall>> {
+        if self.state() != 1 {
+            return Err(self.error().unwrap_or_else(|| {
+                NetError::new(ErrorKind::Closed, "Network client is not ready")
+            }));
+        }
+        let request = request.prepare()?;
+        self.shared
+            .calls
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < self.shared.maximum_calls).then_some(n + 1)
+            })
+            .map_err(|_| NetError::new(ErrorKind::Limit, "Too many open network calls"))?;
+        let (call, outgoing, incoming) =
+            crate::WebSocketCall::create(self.shared.clone(), &request);
+        self.commands
+            .try_send(Command::WebSocket(
+                crate::websocket::SocketCompletion(call.clone()),
+                request,
+                outgoing,
+                incoming,
+            ))
+            .map_err(|_| {
+                NetError::new(ErrorKind::Closed, "Network worker stopped accepting calls")
+            })?;
+        Ok(call)
+    }
     /// Nonblocking close polling: true guarantees that the runtime and its thread stopped.
     pub fn finish_close(&self) -> bool {
         self.cancel();
@@ -493,6 +553,10 @@ fn run_worker(
     runtime.block_on(async {
         let decoded = config.transport(false)?;
         let raw = config.transport(true)?;
+        let mut socket_config = config.clone();
+        socket_config.maximum_redirects = 0;
+        socket_config.call_timeout_ms = None;
+        let sockets = socket_config.transport(true)?;
         let header_timeout = config.header_timeout_ms.map(Duration::from_millis);
         let read_timeout = Duration::from_millis(config.read_timeout_ms);
         if shared.cancel.is_cancelled() { return Ok(()); }
@@ -503,7 +567,7 @@ fn run_worker(
             tokio::select! {
                 biased;
                 _ = shared.cancel.cancelled() => break,
-                _ = tasks.join_next(), if !tasks.is_empty() => {},
+                _ = tasks.join_next(), if !tasks.is_empty() => { shared.notify(); },
                 command = receive.recv() => match command {
                     None => break,
                     Some(Command::Start(completion, request, upload, output)) => {
@@ -527,12 +591,31 @@ fn run_worker(
                             drop(completion);
                         });
                     }
+                    Some(Command::WebSocket(completion, request, outgoing, incoming)) => {
+                        let call = completion.0.clone();
+                        let transport = sockets.clone();
+                        tasks.spawn(async move {
+                            let result = tokio::select! {
+                                biased;
+                                _ = call.cancelled() => Err(NetError::cancelled()),
+                                result = crate::websocket::exchange(&call, transport, request, outgoing, incoming) => result,
+                            };
+                            call.finish(result);
+                            call.notify();
+                            drop(completion);
+                        });
+                    }
                 }
             }
         }
         shared.cancel.cancel();
         receive.close();
-        while let Ok(Command::Start(completion, _, _, _)) = receive.try_recv() { completion.0.finish(Err(NetError::cancelled())); }
+        while let Ok(command) = receive.try_recv() {
+            match command {
+                Command::Start(completion, _, _, _) => completion.0.finish(Err(NetError::cancelled())),
+                Command::WebSocket(completion, _, _, _) => completion.0.finish(Err(NetError::cancelled())),
+            }
+        }
         while tasks.join_next().await.is_some() {}
         Ok(())
     })
