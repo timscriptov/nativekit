@@ -1,0 +1,48 @@
+#ifndef NATIVEKIT_NET_H
+#define NATIVEKIT_NET_H
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* No caller pointer is retained. Buffers must remain valid for the duration
+ * of the call. Handles are process-local, never reused, and thread-safe.
+ * -1: pending/backpressure; -2: failure (copy thread-local error immediately).
+ * JSON copy: returns required byte length; zero means not available yet.
+ * A null destination with zero capacity queries the byte length.
+ */
+uint32_t nk_net_abi_version(void);
+int64_t nk_net_error_copy_json(uint8_t *destination, uint64_t capacity);
+int64_t nk_net_client_create(const uint8_t *json, uint64_t length);
+/* 0 booting, 1 ready, 2 closing, 3 closed, 4 failed; -2 invalid handle. */
+int64_t nk_net_client_state(uint64_t client);
+/* Wakeups arrive from the network worker, without SDK locks held. Callback
+ * must be thread-safe/nonblocking; userdata remains live until close finishes.
+ * Registration does not emit a wakeup. Recheck state after registration.
+ */
+typedef void (*NkNetWake)(void *userdata);
+int64_t nk_net_client_set_waker(uint64_t client, NkNetWake callback, void *userdata);
+int64_t nk_net_client_error_copy_json(uint64_t client, uint8_t *destination, uint64_t capacity);
+/* Close cancels operations. Poll until zero; -1 means runtime still stopping.
+ * Release requires a stopped worker and released child calls. */
+int64_t nk_net_client_close(uint64_t client);
+int64_t nk_net_client_release(uint64_t client);
+int64_t nk_net_http_start(uint64_t client, const uint8_t *json, uint64_t length);
+int64_t nk_net_http_head_copy_json(uint64_t call, uint8_t *destination, uint64_t capacity);
+/* Read returns bytes, zero at EOF, -1 pending, -2 failure.
+ * Write returns accepted bytes, -1 backpressure, -2 failure. Maximum 64 KiB.
+ */
+int64_t nk_net_http_read(uint64_t call, uint8_t *destination, uint64_t capacity);
+int64_t nk_net_http_write(uint64_t call, const uint8_t *source, uint64_t length);
+int64_t nk_net_http_finish_upload(uint64_t call);
+int64_t nk_net_http_cancel(uint64_t call);
+/* 1 finished, 0 running, -2 invalid handle. */
+int64_t nk_net_http_finished(uint64_t call);
+/* Release returns -1 until the task has finished. Releasing an absent handle
+ * is idempotent. Cancel and await finished before releasing an active call. */
+int64_t nk_net_http_release(uint64_t call);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
