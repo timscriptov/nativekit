@@ -1222,6 +1222,7 @@ name = "nativekit-net"
 version = "0.1.0"
 dependencies = [
  "futures-util",
+ "libc",
  "reqwest",
  "rustls",
  "rustls-pemfile",

@@ -36,6 +36,11 @@ accumulating for the client's entire lifetime. Closing a client cancels pending
 requests and body reads, awaits their cleanup and joins the native worker.
 Closing is idempotent; an earlier cleanup failure remains observable.
 
+On Unix the SDK blocks `SIGPIPE` on its own network worker and inherited helper
+threads, so a peer closing during a write produces a network error rather than
+terminating a foreign host. The application's process signal handlers and caller
+thread mask are preserved. No application signal setup is required.
+
 `HttpBody.bytes` owns a copy. `HttpBody.stream` opens a fresh `Source` for each
 execution, and the client closes it. A known length must match the source's
 actual length. File uploads use the shared `FileSystem` API: bounded native

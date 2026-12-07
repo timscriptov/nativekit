@@ -23,6 +23,9 @@ tokio-stream = "0.1"
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 futures-util = { version = "=0.3.34", features = ["sink"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
+
 [dev-dependencies]
 rcgen = { version = "=0.14.11", default-features = false, features = ["aws_lc_rs", "pem", "crypto"] }
 flate2 = "=1.1.11"

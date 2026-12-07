@@ -118,4 +118,18 @@ class HttpUploadConformance(private val base: String, private val clientFactory:
         client.execute(HttpRequest("$base/redirect/followed?case=$nonce")).use { assertEquals(200, it.status) }
         client.execute(HttpRequest("$base/not-modified?case=$nonce", redirectPolicy = HttpRedirectPolicy.Reject)).use { assertEquals(304, it.status) }
     }
+    suspend fun earlyPeerCloseDuringUploadDoesNotKillTheHostOrLeakTheOnlySlot() = scenario { client, files, _ ->
+        files.openWrite("broken.bin").use { output ->
+            val chunk = ByteArray(64 * 1024) { (it % 239).toByte() }
+            repeat(32) { output.writeAt(it * chunk.size.toLong(), chunk) }
+        }
+        repeat(8) {
+            assertFailsWith<NetworkException> {
+                client.execute(HttpRequest("$base/early-upload-close?case=$nonce", "POST", body = HttpBody.file(files, "broken.bin")))
+            }
+            client.execute(HttpRequest("$base/bytes")).use { response ->
+                assertEquals(300017, response.body.readByteArray(400000).size)
+            }
+        }
+    }
 }

@@ -621,6 +621,7 @@ fn run_worker(
     mut receive: mpsc::Receiver<Command>,
     config: ClientConfig,
 ) -> Result<()> {
+    block_worker_sigpipe()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .max_blocking_threads(1)
@@ -713,6 +714,39 @@ fn run_worker(
         while tasks.join_next().await.is_some() {}
         Ok(())
     })
+}
+
+/// Rust executables normally ignore SIGPIPE, but a foreign host need not. Unix
+/// vectored socket writes may raise it before reporting EPIPE. Block only this
+/// SDK-owned worker (and its subsequently created helper threads), preserving
+/// the application's signal handlers and the caller's mask. Keep it blocked
+/// until thread exit: restoring the mask could deliver a pending SIGPIPE.
+#[cfg(unix)]
+fn block_worker_sigpipe() -> Result<()> {
+    let mut signals = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+    unsafe {
+        if libc::sigemptyset(signals.as_mut_ptr()) != 0
+            || libc::sigaddset(signals.as_mut_ptr(), libc::SIGPIPE) != 0
+        {
+            return Err(NetError::new(
+                ErrorKind::Internal,
+                "Cannot configure network worker signals",
+            ));
+        }
+        let code = libc::pthread_sigmask(libc::SIG_BLOCK, signals.as_ptr(), std::ptr::null_mut());
+        if code != 0 {
+            return Err(NetError::new(
+                ErrorKind::Internal,
+                format!("Cannot block network worker SIGPIPE: {code}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn block_worker_sigpipe() -> Result<()> {
+    Ok(())
 }
 
 struct Output {

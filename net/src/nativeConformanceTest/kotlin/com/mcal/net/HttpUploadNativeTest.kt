@@ -9,7 +9,7 @@ import kotlin.test.Test
 class HttpUploadNativeTest {
     private suspend fun scenario(block: suspend HttpUploadConformance.() -> Unit) = withTimeout(20_000) {
         HttpUploadConformance(checkNotNull(getenv("NATIVEKIT_NET_TEST_URL")?.toKString())) {
-            HttpClient.open(HttpClientOptions(systemProxy = false))
+            HttpClient.open(HttpClientOptions(systemProxy = false, maximumOpenResponses = 1))
         }.block()
     }
     @Test fun resume() = runBlocking { scenario { resumesAnIntraChunkPrefixAcrossNewFactories() } }
@@ -21,4 +21,5 @@ class HttpUploadNativeTest {
     @Test fun reset() = runBlocking { scenario { resetAndDamagedJournalsNeverDeleteOrModifyTheSource() } }
     @Test fun bodyRanges() = runBlocking { scenario { bodyRangesAreRepeatableBorrowedAndBounded() } }
     @Test fun redirectPolicy() = runBlocking { scenario { rejectRedirectsNeverContactTheTargetAndStillAllow304() } }
+    @Test fun earlyPeerClose() = runBlocking { scenario { earlyPeerCloseDuringUploadDoesNotKillTheHostOrLeakTheOnlySlot() } }
 }

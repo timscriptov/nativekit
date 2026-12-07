@@ -242,6 +242,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self.record_request()
         try:
+            if self.path.startswith("/early-upload-close"):
+                # Deliberately leave the upload unread and send no response. This may
+                # produce EPIPE/SIGPIPE in a writer; it must remain a transport error.
+                self.close_connection = True
+                return
             if self.path.startswith("/upload/"):
                 self.create_upload()
                 return
@@ -323,6 +328,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 resource["patches"] += 1
                 ordinal = resource["patches"]
                 if int(self.headers["Upload-Offset"]) != len(resource["data"]) or resource["mode"] == "conflict" and ordinal == 1:
+                    # Preserve the 409 response on TCP: closing with unread request bytes
+                    # can reset the connection and discard the response before the peer
+                    # sees it. Abrupt transport failure is tested separately.
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if not 0 <= length <= 16 * 1024 * 1024:
+                        raise ValueError("fixture upload exceeds budget")
+                    self.rfile.read(length)
                     self.headers_for(409, 0); self.end_headers(); return
                 length = int(self.headers.get("Content-Length", "0"))
                 if length > 16 * 1024 * 1024 or len(resource["data"]) + length > resource["length"]:

@@ -11,7 +11,7 @@ private fun recordUploadCompleted(base: String): Promise<JsAny?> = js("fetch(bas
 class HttpUploadBrowserTest {
     private suspend fun scenario(block: suspend HttpUploadConformance.() -> Unit) = withContext(Dispatchers.Default) {
         withTimeout(20_000) {
-            HttpUploadConformance(uploadFixtureUrl()) { HttpClient.open(HttpClientOptions(maximumBufferedUploadBytes = 1)) }.block()
+            HttpUploadConformance(uploadFixtureUrl()) { HttpClient.open(HttpClientOptions(maximumBufferedUploadBytes = 1, maximumOpenResponses = 1)) }.block()
             recordUploadCompleted(uploadFixtureUrl()).await()
         }
     }
@@ -24,4 +24,5 @@ class HttpUploadBrowserTest {
     @Test fun reset() = runTest { scenario { resetAndDamagedJournalsNeverDeleteOrModifyTheSource() } }
     @Test fun bodyRanges() = runTest { scenario { bodyRangesAreRepeatableBorrowedAndBounded() } }
     @Test fun redirectPolicy() = runTest { scenario { rejectRedirectsNeverContactTheTargetAndStillAllow304() } }
+    @Test fun earlyPeerClose() = runTest { scenario { earlyPeerCloseDuringUploadDoesNotKillTheHostOrLeakTheOnlySlot() } }
 }
