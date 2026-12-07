@@ -97,6 +97,29 @@ targets.forEach { target ->
     }
 }
 
+// Device capture is independently versioned from the graphics/text runtime.
+targets.filter { it.startsWith("androidNative") }.forEach { target ->
+    val componentRelease = requireNotNull(manifest.getProperty("capture.release"))
+    val name = requireNotNull(manifest.getProperty("capture.$target.archive"))
+    val sha256 = requireNotNull(manifest.getProperty("capture.$target.sha256"))
+    require(componentRelease.matches(Regex("[A-Za-z0-9._-]+")))
+    require(name.matches(Regex("[A-Za-z0-9._-]+\\.zip")))
+    require(sha256.matches(Regex("[a-f0-9]{64}")))
+    val archive = tasks.register<FetchRuntimeArchive>("fetch${target.replaceFirstChar(Char::uppercaseChar)}CaptureRuntime") {
+        downloadUrl.set("https://github.com/timscriptov/nativekit/releases/download/$componentRelease/$name")
+        expectedSha256.set(sha256)
+        this.archive.set(layout.buildDirectory.file("downloads/$name"))
+    }
+    publishing.publications.create<MavenPublication>("capture${target.replaceFirstChar(Char::uppercaseChar)}") {
+        artifactId = "capture-runtime-${target.lowercase()}"
+        artifact(archive.flatMap { it.archive }) { extension = "zip"; builtBy(archive) }
+        pom {
+            this.name.set("NativeKit capture runtime for $target")
+            description.set("Native Android Camera2, JPEG and AAudio/AAC capture, ABI 1, for $target")
+        }
+    }
+}
+
 // Browser engines have separate archives and may use independent release tags.
 // Keep providers lazy: Kotlin compilation does not need downloaded runtime assets.
 fun wasmAsset(component: String, key: String, pattern: Regex): Provider<String> = providers.provider {

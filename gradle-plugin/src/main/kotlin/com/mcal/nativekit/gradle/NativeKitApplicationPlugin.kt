@@ -140,9 +140,16 @@ public abstract class PrepareAndroidRuntime : DefaultTask() {
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) public abstract val archive: RegularFileProperty
     @get:Input public abstract val sha256: Property<String>
     @get:Input public abstract val abi: Property<String>
+    @get:Input public abstract val component: Property<String>
     @get:OutputDirectory public abstract val directory: DirectoryProperty
 
+    init { component.convention("runtime") }
+
     @TaskAction public fun unpack() {
+        require(component.get() in setOf("runtime", "capture")) { "Invalid NativeKit runtime component" }
+        require(abi.get() in setOf("arm64-v8a", "x86_64")) { "Invalid NativeKit Android ABI" }
+        val libraryName = "libnativekit_${component.get()}.so"
+        val noticePath = if (component.get() == "runtime") "" else "/${component.get()}"
         val digest = MessageDigest.getInstance("SHA-256")
         archive.get().asFile.inputStream().buffered().use { input ->
             val buffer = ByteArray(64 * 1024)
@@ -155,9 +162,9 @@ public abstract class PrepareAndroidRuntime : DefaultTask() {
         ZipFile(archive.get().asFile).use { zip ->
             zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
                 val destination = when {
-                    entry.name == "lib/libnativekit_runtime.so" -> File(output, "jni/${abi.get()}/libnativekit_runtime.so").also { library = true }
+                    entry.name == "lib/$libraryName" -> File(output, "jni/${abi.get()}/$libraryName").also { library = true }
                     entry.name.startsWith("licenses/") || entry.name in setOf("LICENSE.txt", "runtime.properties") ->
-                        File(output, "assets/licenses/nativekit/${abi.get()}/${entry.name}")
+                        File(output, "assets/licenses/nativekit/${abi.get()}$noticePath/${entry.name}")
                     else -> return@forEach
                 }
                 check(destination.toPath().normalize().startsWith(output.toPath())) { "Invalid runtime archive path" }
@@ -227,18 +234,24 @@ public class NativeKitApplicationPlugin : Plugin<Project> {
             it.into(layout.buildDirectory.dir("generated/nativekit/fonts"))
         }
         android.sourceSets.getByName("main").assets.srcDir(prepareFonts)
-        val runtimeTasks = targets.map { (abi, target) ->
+        val runtimeTasks = targets.flatMap { (abi, target) ->
             val capital = target.name.replaceFirstChar(Char::uppercaseChar)
-            val runtime = configurations.create("nativeKit${capital}Runtime") { it.isCanBeConsumed = false; it.isTransitive = false }
-            dependencies.add(runtime.name, "com.github.timscriptov.nativekit:runtime-${target.name.lowercase()}:$version@zip")
-            tasks.register("prepareNativeKit${capital}Runtime", PrepareAndroidRuntime::class.java) {
+            listOf("runtime", "capture").map { component ->
+            val suffix = component.replaceFirstChar(Char::uppercaseChar)
+            val runtime = configurations.create("nativeKit${capital}$suffix") { it.isCanBeConsumed = false; it.isTransitive = false }
+            val artifact = if (component == "runtime") "runtime" else "capture-runtime"
+            dependencies.add(runtime.name, "com.github.timscriptov.nativekit:$artifact-${target.name.lowercase()}:$version@zip")
+            tasks.register("prepareNativeKit${capital}$suffix", PrepareAndroidRuntime::class.java) {
                 it.archive.set(layout.file(provider { runtime.singleFile }))
-                it.sha256.set(manifest.getProperty("${target.name}.sha256"))
+                val key = if (component == "runtime") target.name else "$component.${target.name}"
+                it.sha256.set(manifest.getProperty("$key.sha256"))
                 it.abi.set(abi)
-                it.directory.set(layout.buildDirectory.dir("generated/nativekit/runtime/${target.name}"))
+                it.component.set(component)
+                it.directory.set(layout.buildDirectory.dir("generated/nativekit/$component/${target.name}"))
             }.also { task ->
                 android.sourceSets.getByName("main").jniLibs.srcDir(task.flatMap { it.directory.dir("jni") })
                 android.sourceSets.getByName("main").assets.srcDir(task.flatMap { it.directory.dir("assets") })
+            }
             }
         }
         for (type in listOf(NativeBuildType.DEBUG, NativeBuildType.RELEASE)) {

@@ -9,6 +9,22 @@ import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.test.*
 
 class PackagingTest {
+    @Test fun captureRuntimePackagesItsDriverAndSeparateNotices() {
+        val project = ProjectBuilder.builder().build()
+        val file = File(project.projectDir, "capture.zip")
+        val task = project.tasks.create("captureRuntime", PrepareAndroidRuntime::class.java)
+        task.archive.set(file); task.abi.set("x86_64"); task.component.set("capture")
+        task.directory.set(File(project.projectDir, "capture"))
+        task.sha256.set(archive(file, mapOf("lib/libnativekit_capture.so" to byteArrayOf(3, 4),
+            "licenses/jpeg/LICENSE" to "MIT".encodeToByteArray(), "runtime.properties" to "capture.abi=1".encodeToByteArray())))
+        task.unpack()
+        val output = task.directory.get().asFile
+        assertContentEquals(byteArrayOf(3, 4), File(output, "jni/x86_64/libnativekit_capture.so").readBytes())
+        assertEquals("MIT", File(output, "assets/licenses/nativekit/x86_64/capture/licenses/jpeg/LICENSE").readText())
+        assertTrue(File(output, "assets/licenses/nativekit/x86_64/capture/runtime.properties").isFile)
+        task.component.set("../capture")
+        assertFailsWith<IllegalArgumentException> { task.unpack() }
+    }
     @Test fun captureAccessDeclarationsAreExplicitAndDoNotMakeHardwareMandatory() {
         val project = ProjectBuilder.builder().build()
         val task = project.tasks.create("captureLauncher", GenerateAndroidLauncher::class.java)
