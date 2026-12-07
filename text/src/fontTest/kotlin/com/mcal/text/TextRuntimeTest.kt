@@ -21,7 +21,7 @@ class TextRuntimeTest {
     @Test fun shaping()=runBlocking{TextRuntimeContract(fonts()).unicodeShapingCaretsRtlAndOwnedPixelsUseOneApi()}
     @Test fun creationFailure()=runBlocking{TextRuntimeContract(fonts()).failedCreationDoesNotDisposeTheFactoryOrAnotherEngine()}
     @Test fun siblingEngines()=runBlocking{TextRuntimeContract(fonts()).convenienceFactoriesAndSiblingEnginesHaveIndependentLifetimes()}
-    @Test fun editorWorkerRetainsCodeAfterTheUiOwnerClosesTheFactory()=runBlocking {
+    @Test fun editorWorkerRetainsCodeAfterTheUiOwnerClosesTheFactory()=runBlocking<Unit> {
         val runtime=TextRuntime.open();val data=fonts()
         val ready=CompletableDeferred<Unit>();val proceed=CompletableDeferred<Unit>()
         val dispatcher=newSingleThreadContext("nativekit-font-test")
