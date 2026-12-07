@@ -571,7 +571,7 @@ fn waiting_for_headers_obeys_its_own_deadline() {
                 || matches!(result, Err(ref e) if e.kind() == std::io::ErrorKind::ConnectionReset)
         );
     });
-    let client = client(|c| c.header_timeout_ms = 40);
+    let client = client(|c| c.header_timeout_ms = Some(40));
     let call = client.start(request(server.url.clone())).unwrap();
     let (received, error) = body(&call);
     assert!(received.is_empty());
@@ -603,6 +603,41 @@ fn total_deadline_stops_a_response_even_while_the_reader_is_idle() {
     let (received, error) = body(&call);
     assert!(received.len() <= CHUNK_BYTES * 4);
     assert_eq!(error, Some(ErrorKind::Timeout));
+    wait(|| client.finish_close());
+    server.finish();
+}
+
+#[test]
+fn slow_upload_is_not_mistaken_for_a_stalled_response_body() {
+    let server = Server::new(|stream| {
+        let (_, headers, mut stream) = read_head(stream);
+        let length: usize = headers
+            .iter()
+            .find(|(k, _)| k == "content-length")
+            .unwrap()
+            .1
+            .parse()
+            .unwrap();
+        let mut bytes = vec![0; length];
+        stream.read_exact(&mut bytes).unwrap();
+        assert_eq!(bytes, vec![31; 12]);
+        stream
+            .get_mut()
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+            .unwrap();
+    });
+    let client = client(|c| c.read_timeout_ms = 25);
+    let mut req = request(server.url.clone());
+    req.method = "POST".into();
+    req.has_body = true;
+    req.content_length = Some(12);
+    let call = client.start(req).unwrap();
+    for _ in 0..12 {
+        wait(|| call.try_write(&[31]).unwrap());
+        thread::sleep(Duration::from_millis(12));
+    }
+    call.finish_upload();
+    assert_eq!(body(&call), (b"ok".to_vec(), None));
     wait(|| client.finish_close());
     server.finish();
 }

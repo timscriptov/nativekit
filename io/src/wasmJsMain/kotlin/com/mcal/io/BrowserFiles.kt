@@ -25,6 +25,8 @@ public external interface BrowserFileWriter : JsAny {
 public object BrowserFiles {
     public fun openRead(blob: Blob): RandomAccessSource = BlobSource(blob)
     public suspend fun openRead(handle: BrowserFileHandle): RandomAccessSource = openRead(handle.getFile().await())
+    /** SDK interop: an immutable Blob snapshot, without copying a file into Wasm memory. */
+    public suspend fun snapshotBlob(source: RandomAccessSource): Blob? = (source as? BlobSource)?.snapshot()
     /** Closing commits the writer. OpenExisting preserves bytes outside explicitly changed ranges. */
     public suspend fun openWrite(handle: BrowserFileHandle, mode: FileWriteMode = FileWriteMode.CreateOrTruncate): RandomAccessSink {
         val size = if (mode == FileWriteMode.OpenExisting) checkedSize(handle.getFile().await().size.toDouble()) else 0L
@@ -40,6 +42,7 @@ private external interface BlobBytes : JsAny {
 private class BlobSource(blob: Blob) : RandomAccessSource {
     private val lock = Mutex()
     private var blob: BlobBytes? = blob.unsafeCast<BlobBytes>()
+    suspend fun snapshot(): Blob = lock.withLock { checkNotNull(blob) { "Blob source is closed" }.unsafeCast<Blob>() }
     override suspend fun size(): Long = lock.withLock { checkedSize(checkNotNull(blob).size) }
     override suspend fun readAt(position: Long, destination: ByteArray, offset: Int, length: Int): Int = lock.withLock {
         val source = checkNotNull(blob) { "Blob source is closed" }

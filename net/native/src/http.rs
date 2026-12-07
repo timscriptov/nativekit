@@ -115,7 +115,7 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct ClientConfig {
     pub connect_timeout_ms: u64,
-    pub header_timeout_ms: u64,
+    pub header_timeout_ms: Option<u64>,
     pub read_timeout_ms: u64,
     pub call_timeout_ms: Option<u64>,
     pub maximum_redirects: usize,
@@ -128,7 +128,7 @@ impl Default for ClientConfig {
     fn default() -> Self {
         Self {
             connect_timeout_ms: 15_000,
-            header_timeout_ms: 15_000,
+            header_timeout_ms: None,
             read_timeout_ms: 60_000,
             call_timeout_ms: None,
             maximum_redirects: 10,
@@ -144,7 +144,7 @@ impl ClientConfig {
         if !(1..=256).contains(&self.maximum_calls)
             || self.maximum_redirects > 32
             || self.connect_timeout_ms == 0
-            || self.header_timeout_ms == 0
+            || self.header_timeout_ms == Some(0)
             || self.read_timeout_ms == 0
             || self.call_timeout_ms == Some(0)
         {
@@ -210,7 +210,6 @@ impl ClientConfig {
         let mut builder = reqwest::Client::builder()
             .tls_backend_preconfigured(tls)
             .connect_timeout(Duration::from_millis(self.connect_timeout_ms))
-            .read_timeout(Duration::from_millis(self.read_timeout_ms))
             .pool_max_idle_per_host(4)
             .pool_idle_timeout(Duration::from_secs(30))
             .redirect(redirects);
@@ -494,7 +493,8 @@ fn run_worker(
     runtime.block_on(async {
         let decoded = config.transport(false)?;
         let raw = config.transport(true)?;
-        let header_timeout = Duration::from_millis(config.header_timeout_ms);
+        let header_timeout = config.header_timeout_ms.map(Duration::from_millis);
+        let read_timeout = Duration::from_millis(config.read_timeout_ms);
         if shared.cancel.is_cancelled() { return Ok(()); }
         shared.state.store(1, Ordering::Release);
         shared.notify();
@@ -514,7 +514,7 @@ fn run_worker(
                                 biased;
                                 _ = call.cancel.cancelled() => Err(NetError::cancelled()),
                                 result = async {
-                                    let exchange = exchange(&call, transport, request, upload, output, header_timeout);
+                                    let exchange = exchange(&call, transport, request, upload, output, header_timeout, read_timeout);
                                     match call.shared.call_timeout {
                                         Some(timeout) => tokio::time::timeout(timeout.saturating_sub(call.started.elapsed()), exchange).await
                                             .unwrap_or_else(|_| Err(NetError::new(ErrorKind::Timeout, "HTTP call deadline exceeded"))),
@@ -668,7 +668,8 @@ async fn exchange(
     request: PreparedRequest,
     upload: mpsc::Receiver<Vec<u8>>,
     output: mpsc::Sender<Vec<u8>>,
-    header_timeout: Duration,
+    header_timeout: Option<Duration>,
+    read_timeout: Duration,
 ) -> Result<()> {
     let mut builder = client
         .request(request.method, request.url)
@@ -681,10 +682,14 @@ async fn exchange(
         });
         builder = builder.body(reqwest::Body::wrap_stream(stream));
     }
-    let mut response = tokio::time::timeout(header_timeout, builder.send())
-        .await
-        .map_err(|_| NetError::new(ErrorKind::Timeout, "HTTP response headers timed out"))?
-        .map_err(NetError::from)?;
+    let sending = builder.send();
+    let mut response = match header_timeout {
+        Some(timeout) => tokio::time::timeout(timeout, sending)
+            .await
+            .map_err(|_| NetError::new(ErrorKind::Timeout, "HTTP response headers timed out"))?,
+        None => sending.await,
+    }
+    .map_err(NetError::from)?;
     let headers: Vec<_> = response
         .headers()
         .iter()
@@ -716,7 +721,11 @@ async fn exchange(
     }
     *lock(&call.head) = Some(head);
     call.shared.notify();
-    while let Some(bytes) = response.chunk().await.map_err(NetError::from)? {
+    while let Some(bytes) = tokio::time::timeout(read_timeout, response.chunk())
+        .await
+        .map_err(|_| NetError::new(ErrorKind::Timeout, "HTTP response body read timed out"))?
+        .map_err(NetError::from)?
+    {
         if bytes.len() > 32 * 1024 * 1024 {
             return Err(NetError::new(
                 ErrorKind::Limit,
