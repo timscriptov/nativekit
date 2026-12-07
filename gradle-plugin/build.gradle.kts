@@ -10,6 +10,10 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 kotlin { jvmToolchain(17) }
+sourceSets.test {
+    java.srcDir(rootProject.file("platform/src/androidHost/java"))
+    java.include("**/NativeKitEditSession.java")
+}
 gradlePlugin {
     plugins.create("nativeKitApplication") {
         id = "com.mcal.nativekit.application"
@@ -31,4 +35,6 @@ val pluginVersion = tasks.register<WriteProperties>("writeNativeKitVersion") {
 tasks.processResources {
     from(rootProject.file("runtime/native-artifacts.properties")) { rename { "nativekit-runtime.properties" } }
     from(pluginVersion.flatMap { it.destinationFile })
+    from(rootProject.file("platform/src/androidHost/java")) { into("nativekit/android") }
 }
+tasks.test { systemProperty("nativekit.sourceRoot", rootProject.projectDir.absolutePath) }

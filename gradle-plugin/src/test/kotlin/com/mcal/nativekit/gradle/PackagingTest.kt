@@ -19,6 +19,13 @@ class PackagingTest {
         val xml = DocumentBuilderFactory.newInstance().newDocumentBuilder()
             .parse(File(task.directory.get().asFile, "AndroidManifest.xml"))
         assertEquals("My & your <app> \"test\"", xml.getElementsByTagName("application").item(0).attributes.getNamedItem("android:label").nodeValue)
+        assertEquals("true", xml.getElementsByTagName("application").item(0).attributes.getNamedItem("android:hasCode").nodeValue)
+        assertEquals("com.mcal.nativekit.launcher.NativeKitActivity", xml.getElementsByTagName("activity").item(0).attributes.getNamedItem("android:name").nodeValue)
+        for (name in listOf("NativeKitActivity", "NativeKitEditSession")) {
+            assertTrue(File(task.directory.get().asFile, "java/com/mcal/nativekit/launcher/$name.java").isFile)
+        }
+        assertTrue("-keep class com.mcal.nativekit.launcher.NativeKitActivity" in
+            File(task.directory.get().asFile, "nativekit-android.pro").readText())
         val source = File(task.directory.get().asFile, "kotlin/NativeKitAndroidEntry.kt").readText()
         assertTrue("example.DemoApplication()" in source)
         task.applicationFactory.set("example.DemoApplication(); error(\"injected\")")

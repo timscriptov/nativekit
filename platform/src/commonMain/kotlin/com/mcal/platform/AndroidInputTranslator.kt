@@ -28,7 +28,8 @@ internal class AndroidInputTranslator(private val input: InputDispatcher) {
         mouseButtons.remove(id); contacts.keys.removeAll { it.first == id }
         if (devices.remove(id)) input.dispatch(InputEvent.Disconnected(id))
     }
-    fun key(native: Int, source: Int, code: Int, action: Int, meta: Int, scanCode: Int, repeat: Int): Boolean {
+    fun key(native: Int, source: Int, code: Int, action: Int, meta: Int, scanCode: Int, repeat: Int,
+        textInputOwnsEditing: Boolean = false): Boolean {
         if (action !in 0..1) return false
         val gamepad = source and 0x401 == 0x401 || source and 0x201 == 0x201
         val id = device(native, if (gamepad) DeviceKind.Gamepad else DeviceKind.Keyboard)
@@ -51,7 +52,7 @@ internal class AndroidInputTranslator(private val input: InputDispatcher) {
         if (key == Key.Unknown) return false
         return input.dispatch(InputEvent.Keyboard(id, key,
             if (action == 1) KeyAction.Up else if (repeat > 0) KeyAction.Repeat else KeyAction.Down,
-            KeyMaps.androidModifiers(meta), scanCode))
+            KeyMaps.androidModifiers(meta), scanCode, textInputOwnsEditing = textInputOwnsEditing))
     }
     fun motion(value: AndroidMotion): Boolean {
         var handled = false

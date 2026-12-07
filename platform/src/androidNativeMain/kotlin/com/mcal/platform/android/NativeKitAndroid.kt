@@ -33,7 +33,7 @@ public object NativeKitAndroid {
     }
 }
 
-private class AndroidWindowHost(activity: COpaquePointer, private val application: NativeKitApplication) {
+private class AndroidWindowHost(private val activity: COpaquePointer, private val application: NativeKitApplication) {
     private val host: AndroidActivity
     private val input = InputDispatcher()
     private val translator = AndroidInputTranslator(input)
@@ -43,9 +43,11 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
     private var scene: UiScene? = null
     private var controller: UiInputController? = null
     private var text: TextEngine? = null
+    private var textInput: AndroidTextInput? = null
     private var device: WgpuGraphicsDevice? = null
     private var surface: COpaquePointer? = null
     private var resumed = false
+    private var focused = false
     private var destroyed = false
     private var created = false
     private var forceDraw = true
@@ -68,11 +70,14 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
             }
             val fontEngine = NativeTextEngine.open(fonts, libraryPath = "libnativekit_runtime.so")
             text = fontEngine
+            val editing = AndroidTextInput(activity) { forceDraw = true; schedule() }
+            textInput = editing
+            editing.setActive(false)
             val ui = UiScene(UiTextMeasurer { value, style ->
                 val layout = fontEngine.layout(value, TextStyle(size = style.size,
                     family = style.fontFamily ?: "sans", weight = if (style.emphasized) 700 else 400, italic = style.italic))
                 try { layout.metrics.width } finally { layout.close() }
-            })
+            }, editing)
             scene = ui
             val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle) {
                 dispatcher.dispatch(EmptyCoroutineContext, Runnable { if (!destroyed) host.finish() })
@@ -115,12 +120,12 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
         try {
             when (kind) {
                 1 -> lifecycle.moveTo(LifecycleState.Started)
-                2 -> { resumed = true; lastFrame = 0L; forceDraw = true
+                2 -> { resumed = true; textInput?.setActive(focused); lastFrame = 0L; forceDraw = true
                     lifecycle.moveTo(LifecycleState.Resumed); schedule() }
-                3 -> { resumed = false; translator.focus(false); lifecycle.moveTo(LifecycleState.Started) }
+                3 -> { textInput?.setActive(false); resumed = false; translator.focus(false); lifecycle.moveTo(LifecycleState.Started) }
                 4 -> lifecycle.moveTo(LifecycleState.Created)
                 5 -> close()
-                6 -> { translator.focus(code != 0); forceDraw = true; schedule() }
+                6 -> { focused = code != 0; textInput?.setActive(focused && resumed); translator.focus(focused); forceDraw = true; schedule() }
                 7 -> value?.let(::attach)
                 8 -> { forceDraw = true; schedule() }
                 9 -> detach()
@@ -135,14 +140,14 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
         }
     }
     fun nativeInput(raw: COpaquePointer): Int {
-        if (destroyed || !resumed || scene == null) return 0
+        if (destroyed || !resumed || !focused || scene == null) return 0
         return try {
             val event = raw.reinterpret<cnames.structs.AInputEvent>()
             val device = AInputEvent_getDeviceId(event)
             val source = AInputEvent_getSource(event)
             val handled = when (AInputEvent_getType(event)) {
-                1 -> translator.key(device, source, AKeyEvent_getKeyCode(event), AKeyEvent_getAction(event),
-                    AKeyEvent_getMetaState(event), AKeyEvent_getScanCode(event), AKeyEvent_getRepeatCount(event))
+                1 -> textInput?.key(event) == true || translator.key(device, source, AKeyEvent_getKeyCode(event), AKeyEvent_getAction(event),
+                    AKeyEvent_getMetaState(event), AKeyEvent_getScanCode(event), AKeyEvent_getRepeatCount(event), textInput?.ownsEditing == true)
                 2 -> {
                     val pointers = (0 until AMotionEvent_getPointerCount(event).toInt()).map { i ->
                         AndroidPointer(AMotionEvent_getPointerId(event, i.toULong()).toLong(),
@@ -172,6 +177,7 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
                 val graphics = device ?: return
                 val ui = scene ?: return
                 val density = host.density()
+                textInput?.scale = density
                 translator.scale = density
                 if (size != Triple(width, height, density)) {
                     graphics.resize(width, height, density); size = Triple(width, height, density); forceDraw = true
@@ -203,6 +209,7 @@ private class AndroidWindowHost(activity: COpaquePointer, private val applicatio
         release { lifecycle.moveTo(LifecycleState.Destroyed) }
         release { scope?.cancel() }
         release { scene?.focus(null) }
+        release { textInput?.dispose() }; textInput = null
         release { controller?.close() }; controller = null
         release { detach() }
         release { input.close() }

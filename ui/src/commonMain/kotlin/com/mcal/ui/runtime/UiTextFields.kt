@@ -50,6 +50,8 @@ internal class UiTextFields(
     private var popup: Popup? = null
     private var lastSnapshot: UiTextEditingState? = null
     private var lastBounds: UiRect? = null
+    private data class HostOptions(val sensitive: Boolean, val singleLine: Boolean, val readOnly: Boolean)
+    private var lastOptions: HostOptions? = null
     private var lastHandlesVisible = false
     private var lastPopupBounds: UiRect? = null
     private var menuRequested = false
@@ -155,6 +157,7 @@ internal class UiTextFields(
         focused = key
         lastSnapshot = null
         lastBounds = null
+        lastOptions = null
         val pair = active()
         if (pair == null || !(pair.first.node as UiNode.TextField).enabled) input?.close()
         else {
@@ -196,7 +199,8 @@ internal class UiTextFields(
         val (p, e) = active() ?: return
         val node = p.node as UiNode.TextField
         if (!node.enabled) return
-        if (lastSnapshot != null && lastSnapshot?.readOnly != node.readOnly) e.newSession()
+        val options = HostOptions(node.visualTransformation.sensitive, node.singleLine, node.readOnly)
+        if (lastOptions != null && lastOptions != options) e.newSession()
         notifyEditing(node, e)
         val snapshot = e.snapshot.copy(readOnly = node.readOnly)
         val handlesVisible = hasTouchHandles()
@@ -207,7 +211,7 @@ internal class UiTextFields(
         )
             layoutChanged()
         lastHandlesVisible = handlesVisible
-        if (snapshot != lastSnapshot || p.bounds != lastBounds) {
+        if (snapshot != lastSnapshot || p.bounds != lastBounds || lastOptions != options) {
             input?.open(
                 node.key,
                 e.text,
@@ -262,6 +266,7 @@ internal class UiTextFields(
             }
             lastSnapshot = snapshot
             lastBounds = p.bounds
+            lastOptions = options
         }
         if (menuRequested && popup == null) {
             val b = selectionBounds(p, e)

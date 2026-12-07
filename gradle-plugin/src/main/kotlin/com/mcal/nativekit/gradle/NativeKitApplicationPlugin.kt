@@ -76,14 +76,26 @@ public abstract class GenerateAndroidLauncher : DefaultTask() {
                 }
             """.trimIndent() + "\n")
         }
+        for (name in listOf("NativeKitActivity", "NativeKitEditSession")) {
+            val resource = "/nativekit/android/com/mcal/nativekit/launcher/$name.java"
+            val source = checkNotNull(GenerateAndroidLauncher::class.java.getResourceAsStream(resource)) { "Missing NativeKit Android system host" }
+                .use { it.reader(Charsets.UTF_8).readText() }
+            File(root, "java/com/mcal/nativekit/launcher/$name.java").apply {
+                parentFile.mkdirs(); writeText(source)
+            }
+        }
+        File(root, "nativekit-android.pro").writeText("""
+            # Called through JNI from the native application library.
+            -keep class com.mcal.nativekit.launcher.NativeKitActivity { *; }
+        """.trimIndent() + "\n")
         val escaped = label.get().replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
         File(root, "AndroidManifest.xml").writeText("""
             <manifest xmlns:android="http://schemas.android.com/apk/res/android">
                 <uses-feature android:glEsVersion="0x00030000" android:required="false" />
-                <application android:label="$escaped" android:hasCode="false" android:allowBackup="false"
+                <application android:label="$escaped" android:hasCode="true" android:allowBackup="false"
                     android:theme="@android:style/Theme.Material.NoActionBar">
-                    <activity android:name="android.app.NativeActivity" android:exported="true"
+                    <activity android:name="com.mcal.nativekit.launcher.NativeKitActivity" android:exported="true"
                         android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|density|uiMode"
                         android:enableOnBackInvokedCallback="false">
                         <meta-data android:name="android.app.lib_name" android:value="nativekit_app" />
@@ -163,6 +175,10 @@ public class NativeKitApplicationPlugin : Plugin<Project> {
         android.namespace = "com.example.nativekit"
         android.buildFeatures.buildConfig = false
         android.sourceSets.getByName("main").manifest.srcFile(launcher.flatMap { it.directory.file("AndroidManifest.xml") })
+        android.sourceSets.getByName("main").java.srcDir(launcher.flatMap { it.directory.dir("java") })
+        android.buildTypes.configureEach {
+            it.proguardFiles(launcher.flatMap { generated -> generated.directory.file("nativekit-android.pro") })
+        }
         val components = extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
         components.finalizeDsl {
             val appId = extension.applicationId.get()
