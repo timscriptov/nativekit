@@ -155,12 +155,12 @@ impl Context {
     ) -> Result<Self, JsValue> {
         let candidates: &[wgpu::Backends] = match backend {
             0 => &[wgpu::Backends::BROWSER_WEBGPU, wgpu::Backends::GL],
-            4 => &[wgpu::Backends::GL],
+            6 => &[wgpu::Backends::GL],
             5 => &[wgpu::Backends::BROWSER_WEBGPU],
             _ => {
                 return Err(error(
                     INVALID,
-                    "Browser backend must be Auto, WebGPU or OpenGL",
+                    "Browser backend must be Auto, WebGPU or WebGL2",
                 ));
             }
         };
@@ -346,6 +346,11 @@ impl Context {
 }
 
 /// Internal Wasm binding. The Kotlin host owns the canvas and this renderer together.
+#[wasm_bindgen(js_name = browserAbiVersion)]
+pub fn browser_abi_version() -> u32 {
+    1
+}
+
 #[wasm_bindgen]
 pub struct WebRenderer {
     context: RefCell<Option<Context>>,
@@ -393,7 +398,7 @@ impl WebRenderer {
         self.access(|context| {
             Ok(match context.renderer.adapter_info.backend {
                 wgpu::Backend::BrowserWebGpu => 5,
-                wgpu::Backend::Gl => 4,
+                wgpu::Backend::Gl => 6,
                 _ => 0,
             })
         })
@@ -405,14 +410,15 @@ impl WebRenderer {
     }
 
     #[wasm_bindgen(getter, js_name = hardwareAccelerated)]
-    pub fn hardware_accelerated(&self) -> Result<bool, JsValue> {
+    pub fn hardware_accelerated(&self) -> Result<Option<bool>, JsValue> {
         self.access(|context| {
-            Ok(matches!(
-                context.renderer.adapter_info.device_type,
+            Ok(match context.renderer.adapter_info.device_type {
                 wgpu::DeviceType::IntegratedGpu
-                    | wgpu::DeviceType::DiscreteGpu
-                    | wgpu::DeviceType::VirtualGpu
-            ))
+                | wgpu::DeviceType::DiscreteGpu
+                | wgpu::DeviceType::VirtualGpu => Some(true),
+                wgpu::DeviceType::Cpu => Some(false),
+                wgpu::DeviceType::Other => None,
+            })
         })
     }
 

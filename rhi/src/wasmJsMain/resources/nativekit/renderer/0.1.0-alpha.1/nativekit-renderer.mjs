@@ -1,3 +1,4 @@
+export const abiVersion = 1;
 let loaded = null;
 const empty = new Int8Array(0);
 const reply = (value = {}) => ({status: 0, message: "", frame: 0, closed: false,
@@ -30,6 +31,8 @@ async function load() {
             const bytes = new Uint8Array(size); let offset = 0;
             for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
             await module.default({module_or_path: bytes});
+            if (typeof module.browserAbiVersion !== "function" || module.browserAbiVersion() !== abiVersion)
+                throw {status: -6, message: "Unsupported browser renderer ABI"};
             return module;
         })()]);
     } finally { clearTimeout(timer); }
@@ -52,7 +55,7 @@ function bridge(owner) {
     return Object.freeze({
         info() { return access(value => ({capabilities: {backend: value.backend,
             renderer: value.adapterName || (value.backend === 5 ? "WebGPU" : "WebGL2"),
-            hardwareAccelerated: value.hardwareAccelerated, maxTextureSize: value.maxTextureSize}})); },
+            hardwareAccelerated: value.hardwareAccelerated ?? null, maxTextureSize: value.maxTextureSize}})); },
         resize(width, height, scale) { return access(value => { value.resize(width, height, scale); }); },
         upload(low, high, width, height, mask, pixels) { return access(value => {
             value.upload(low >>> 0, high >>> 0, width, height, mask,

@@ -1,4 +1,4 @@
-import init, {WebRenderer} from '/assets/renderer.js';
+import init, {WebRenderer, browserAbiVersion} from '/assets/renderer.js';
 const result = window.nativekitResult = {done:false, tests:[], errors:[]};
 window.addEventListener('unhandledrejection', event => result.errors.push(String(event.reason?.stack || event.reason)));
 window.addEventListener('error', event => result.errors.push(event.message));
@@ -28,6 +28,7 @@ function draw(renderer, clear, ...quads) {
 const pixel = (bytes, x, y, width=64) => Array.from(bytes.slice((y*width+x)*4,(y*width+x+1)*4));
 try {
   await init();
+  assert(browserAbiVersion() === 1, 'browser renderer ABI');
   const backend = Number(new URL(location.href).searchParams.get('backend') || 0);
   let renderer;
   await test('invalid initialization releases canvas reservation', async () => {
@@ -35,6 +36,7 @@ try {
     await rejects(()=>WebRenderer.open('not-canvas',64,64,1,backend,false),-6);
     await rejects(()=>WebRenderer.open('missing',64,64,1,backend,false),-6);
     await rejects(()=>WebRenderer.open('target',64,64,1,99,false),-6);
+    await rejects(()=>WebRenderer.open('target',64,64,1,4,false),-6);
     if (!navigator.gpu) await rejects(()=>WebRenderer.open('target',64,64,1,5,false),-4);
     const attempts=await Promise.allSettled([
       WebRenderer.open('target',64,64,1,backend,false),WebRenderer.open('target',64,64,1,backend,false)]);
@@ -42,10 +44,11 @@ try {
     assert(opened.length===1,'concurrent canvas opens must have one owner');
     assert(attempts.find(attempt=>attempt.status==='rejected')?.reason.status===-6,'concurrent open rejection');
     renderer = opened[0].value;
-    result.capabilities = {backend:renderer.backend,name:renderer.adapterName,hardware:renderer.hardwareAccelerated,maxTextureSize:renderer.maxTextureSize};
-    assert([4,5].includes(renderer.backend),'actual browser backend');
+    result.capabilities = {backend:renderer.backend,name:renderer.adapterName,hardware:renderer.hardwareAccelerated??null,maxTextureSize:renderer.maxTextureSize};
+    assert([5,6].includes(renderer.backend),'actual browser backend');
+    assert(renderer.hardwareAccelerated == null || typeof renderer.hardwareAccelerated === 'boolean','nullable GPU acceleration');
     if (backend) assert(renderer.backend === backend, 'explicit backend must be respected');
-    if (!navigator.gpu) assert(renderer.backend === 4, 'automatic WebGL2 fallback');
+    if (!navigator.gpu) assert(renderer.backend === 6, 'automatic WebGL2 fallback');
     await rejects(()=>WebRenderer.open('target',64,64,1,backend,false),-6);
   });
   await test('shared primitives, alpha, image, glyph atlas and clipping', async () => {
@@ -150,9 +153,9 @@ try {
     try {draw(reopened,0xff556677);near(pixel(await reopened.readPixels(),32,32),[0x55,0x66,0x77,255],'reopened canvas')}
     finally {reopened.close();reopened.free()}
   });
-  if (result.capabilities.backend === 4) await test('WebGL context loss produces a typed failure', async () => {
+  if (result.capabilities.backend === 6) await test('WebGL context loss produces a typed failure', async () => {
     const canvas=document.createElement('canvas');canvas.id='loss-test';document.body.appendChild(canvas);
-    const lost=await WebRenderer.open(canvas.id,64,64,1,4,false);
+    const lost=await WebRenderer.open(canvas.id,64,64,1,6,false);
     try {
       draw(lost,0xff123456);
       const extension=canvas.getContext('webgl2').getExtension('WEBGL_lose_context');

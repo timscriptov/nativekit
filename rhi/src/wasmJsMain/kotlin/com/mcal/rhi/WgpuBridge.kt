@@ -16,7 +16,7 @@ internal external interface WgpuReply : JsAny {
 internal external interface WgpuCapabilitiesValue : JsAny {
     val backend: Int
     val renderer: String
-    val hardwareAccelerated: Boolean
+    val hardwareAccelerated: JsBoolean?
     val maxTextureSize: Int
 }
 internal external interface WgpuReadOperation : JsAny {
@@ -33,10 +33,11 @@ internal external interface WgpuBridge : JsAny {
     fun close(): WgpuReply
 }
 internal external interface WgpuModule : JsAny {
+    val abiVersion: Int
     fun openRenderer(canvasId: String?, width: Int, height: Int, scale: Float, backend: Int, software: Boolean): Promise<WgpuReply>
 }
 internal fun importWgpuModule(): Promise<WgpuModule> = js("""{
-    return import(/* webpackIgnore: true */ new URL('nativekit/renderer/nativekit-renderer.mjs', document.baseURI).href);
+    return import(/* webpackIgnore: true */ new URL('nativekit/renderer/0.1.0-alpha.1/nativekit-renderer.mjs', document.baseURI).href);
 }""")
 internal fun closeLateWgpu(pending: Promise<WgpuReply>): Unit = js("""{
     pending.then(reply => reply.bridge?.close(), () => {}).catch(() => {});

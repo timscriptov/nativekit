@@ -17,6 +17,22 @@ private class DeferredClipboard : UiTextInput {
     override fun close() {}
 }
 class AsyncClipboardTest {
+    @Test fun anUnavailableClipboardCannotMakeCutDiscardText() {
+        val clipboard = object : UiTextInput {
+            override fun open(key: String, text: String, bounds: UiRect) {}
+            override fun close() {}
+        }
+        val value = mutableStateOf("keep this")
+        val scene = UiScene(UiTextMeasurer { text, _ -> text.length * 10f }, clipboard)
+        scene.setContent { TextField(value.value, { value.value = it }, Modifier.width(240f).height(60f).testTag("field")) }
+        scene.prepare(300f, 100f); scene.focus("field"); scene.selectText(0, value.value.length)
+        assertTrue(scene.performTextAction(UiTextAction.Cut))
+        assertEquals("keep this", value.value)
+        var copied: Boolean? = null
+        clipboard.copyText("value") { copied = it }
+        assertEquals(false, copied)
+    }
+
     @Test fun deniedCutRetainsTextAndLatePasteCannotEditAnotherSession() {
         val clipboard = DeferredClipboard(); val value = mutableStateOf("hello")
         val scene = UiScene(UiTextMeasurer { text, _ -> text.length * 10f }, clipboard)

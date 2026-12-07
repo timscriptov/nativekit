@@ -4,7 +4,7 @@ enum class Backend { VULKAN, OPENGL, METAL, DIRECTX12, WEBGL2, WEBGPU }
 data class Rect(val x: Float,val y: Float,val width: Float,val height: Float) {
     fun intersect(other: Rect): Rect {val left=maxOf(x,other.x);val top=maxOf(y,other.y);return Rect(left,top,(minOf(x+width,other.x+other.width)-left).coerceAtLeast(0f),(minOf(y+height,other.y+other.height)-top).coerceAtLeast(0f))}
 }
-data class Capabilities(val backend: Backend,val renderer: String,val hardwareAccelerated: Boolean,val maxTextureSize: Int)
+data class Capabilities(val backend: Backend,val renderer: String,val hardwareAccelerated: Boolean?,val maxTextureSize: Int)
 interface Texture : AutoCloseable {val width: Int;val height: Int}
 interface Shader : AutoCloseable
 interface Pipeline : AutoCloseable

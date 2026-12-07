@@ -1,7 +1,7 @@
 package com.mcal.rhi
 
-/** Values are the versioned native renderer ABI identifiers. */
-public enum class WgpuBackend(public val id: Int) { Auto(0), Vulkan(1), Metal(2), DirectX12(3), OpenGL(4), WebGPU(5) }
+/** Stable backend identifiers; a platform rejects backends it cannot provide. */
+public enum class WgpuBackend(public val id: Int) { Auto(0), Vulkan(1), Metal(2), DirectX12(3), OpenGL(4), WebGPU(5), WebGL2(6) }
 public enum class WgpuBrush { Solid, Stroke, Glyph, Glass, Image }
 public enum class WgpuFrame { Presented, Retry, Suspended }
 
@@ -16,7 +16,8 @@ public data class WgpuQuad(
     public val image: ULong = 0u,
     public val clip: Rect? = null,
 )
-public data class WgpuCapabilities(public val backend: WgpuBackend, public val renderer: String, public val hardwareAccelerated: Boolean, public val maxTextureSize: Int)
+/** Null acceleration means the driver cannot distinguish hardware from software. */
+public data class WgpuCapabilities(public val backend: WgpuBackend, public val renderer: String, public val hardwareAccelerated: Boolean?, public val maxTextureSize: Int)
 /** A frame could not fit its visible resources; the owner may reduce media quality and retry. */
 public class WgpuResourceLimitException(message: String) : IllegalStateException(message)
 

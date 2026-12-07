@@ -171,7 +171,7 @@ class BrowserWindowTest {
 
     @Test fun lostWebGlSurfaceReopensWithoutRecreatingApplicationState() = runTest {
         val mount = mount(); val application = Demo(); val errors = mutableListOf<Throwable>()
-        val running = NativeKitBrowser.open(application, BrowserWindowOptions(mount, backend = WgpuBackend.OpenGL, onError = errors::add))
+        val running = NativeKitBrowser.open(application, BrowserWindowOptions(mount, backend = WgpuBackend.WebGL2, onError = errors::add))
         try {
             val button = assertNotNull(running.window.scene.bounds("increase"))
             tap(mount, button.x + 20f, button.y + 20f)

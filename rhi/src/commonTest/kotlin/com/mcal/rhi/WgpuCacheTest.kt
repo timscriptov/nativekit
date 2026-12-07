@@ -36,6 +36,16 @@ private class RecordingKernel : WgpuKernel {
 }
 
 class WgpuCacheTest {
+    @Test fun graphicsCapabilitiesPreserveWebGlAndUnknownAcceleration() {
+        val kernel = object : WgpuKernel by RecordingKernel() {
+            override val capabilities = WgpuCapabilities(WgpuBackend.WebGL2, "private browser adapter", null, 1024)
+        }
+        WgpuGraphicsDevice(kernel, NoText).use { device ->
+            assertEquals(Backend.WEBGL2, device.capabilities.backend)
+            assertNull(device.capabilities.hardwareAccelerated)
+        }
+    }
+
     @Test fun differentlyTintedInstancesShareOneTextureWithoutLosingTheirColors() {
         val kernel = RecordingKernel()
         val device = WgpuGraphicsDevice(kernel, NoText)

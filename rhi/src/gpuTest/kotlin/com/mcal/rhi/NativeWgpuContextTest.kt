@@ -14,7 +14,7 @@ class NativeWgpuContextTest {
         val context=open()
         try {
             assertEquals(WgpuBackend.Vulkan,context.capabilities.backend)
-            assertFalse(context.capabilities.hardwareAccelerated)
+            assertNotEquals(true, context.capabilities.hardwareAccelerated)
             val source=byteArrayOf(0,-1,0,-1)
             context.upload(7u,1,1,source);source.fill(0)
             val red=WgpuQuad(Rect(0f,0f,37f,19f),0xffff0000.toInt(),clip=Rect(0f,0f,18f,19f))

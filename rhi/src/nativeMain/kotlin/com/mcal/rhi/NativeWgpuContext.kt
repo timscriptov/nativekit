@@ -111,7 +111,9 @@ public class NativeWgpuContext private constructor(private val api: Api, private
     }
     public companion object {
         public fun open(width: Int,height: Int,scale: Float = 1f,surface: WgpuSurface = WgpuSurface(WgpuSurface.Kind.Offscreen),backend: WgpuBackend = WgpuBackend.Auto,software: Boolean = false,libraryPath: String? = null): NativeWgpuContext {
-            require(width > 0 && height > 0 && scale.isFinite() && scale > 0f && backend != WgpuBackend.WebGPU)
+            require(width > 0 && height > 0 && scale.isFinite() && scale > 0f)
+            if (backend == WgpuBackend.WebGPU || backend == WgpuBackend.WebGL2)
+                throw WgpuException(-6, "Browser GPU backends are unavailable on native platforms")
             check(sizeOf<COpaquePointerVar>() == 8L) { "NativeKit currently targets 64-bit native platforms" }
             val library=openWgpuLibrary(libraryPath)
             var api:Api?=null;var handle=0uL
@@ -129,7 +131,7 @@ public class NativeWgpuContext private constructor(private val api: Api, private
                     require(info[3] in 1u..1_048_576u)
                     val name=allocArray<ByteVar>(info[3].toInt())
                     calls.check(calls.info(handle,info,name,info[3].toULong()))
-                    WgpuCapabilities(WgpuBackend.entries.first { it.id==info[0].toInt() },name.readBytes(info[3].toInt()-1).decodeToString(),info[1]!=0u,info[2].toInt())
+                    WgpuCapabilities(WgpuBackend.entries.first { it.id==info[0].toInt() },name.readBytes(info[3].toInt()-1).decodeToString(),if (info[1] == 1u) true else null,info[2].toInt())
                 }
                 return NativeWgpuContext(calls,handle,capabilities)
             } catch(error: Throwable) {

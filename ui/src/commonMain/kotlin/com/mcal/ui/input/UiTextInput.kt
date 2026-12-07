@@ -62,7 +62,9 @@ public interface UiTextInput {
 
     public fun clipboard(): String? = null
 
-    public fun setClipboard(text: String) {}
+    public fun setClipboard(text: String) {
+        throw UnsupportedOperationException("Clipboard writing is unavailable")
+    }
 
     public fun canPaste(): Boolean = clipboard()?.isNotEmpty() == true
 

@@ -286,8 +286,16 @@ try {
 Context creation, drawing and close stay on the GPU owner thread/event loop.
 Native readback runs synchronously on that owner; browser readback suspends and
 allows subsequent rendering or resize while the snapshot is pending. The snapshot
-and image upload limit is 64 MiB per operation. Browser runtime resources must be
-served from `nativekit/renderer/` relative to the document base URL.
+and image upload limit is 64 MiB per operation.
+
+Acceleration is nullable: `true` means known hardware, `false` means known software,
+and `null` means the driver cannot classify the device. Native ABI 1 provides only
+a known-hardware bit, so a clear bit is reported as unknown. WebGL2 and desktop
+OpenGL have distinct backend identifiers.
+
+Browser runtime resources must be served from
+`nativekit/renderer/0.1.0-alpha.1/` relative to the document base URL. The bridge
+and Wasm engine verify browser ABI 1 before opening a GPU context.
 
 Automatic native selection tries hardware adapters in platform order before
 trying unclassified devices and then known software adapters. An explicit backend

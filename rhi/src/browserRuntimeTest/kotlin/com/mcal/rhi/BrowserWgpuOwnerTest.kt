@@ -28,7 +28,27 @@ private fun gpuGate(kind: String): GpuGate = js("""{
 }""")
 private fun realPause(): Promise<JsBoolean> = js("new Promise(resolve=>setTimeout(()=>resolve(true),20))")
 
+private external interface GpuClassificationFixture : JsAny { fun restore() }
+private fun unknownGpuClassification(): Promise<GpuClassificationFixture> = js("""(async()=>{
+    const module=await import(/* webpackIgnore: true */ new URL('nativekit/renderer/0.1.0-alpha.1/renderer.js',document.baseURI).href);
+    const prototype=module.WebRenderer.prototype,descriptor=Object.getOwnPropertyDescriptor(prototype,'hardwareAccelerated');
+    Object.defineProperty(prototype,'hardwareAccelerated',{configurable:true,get(){return undefined;}});
+    return {restore(){Object.defineProperty(prototype,'hardwareAccelerated',descriptor);}};
+})()""")
+
 class BrowserWgpuOwnerTest {
+    @Test fun unavailableAdapterClassificationStaysUnknownAcrossTheBrowserBridge() = runTest {
+        val privacy = unknownGpuClassification().await()
+        try {
+            WgpuContext.open(17, 19, backend = WgpuBackend.WebGL2).use { context ->
+                assertEquals(WgpuBackend.WebGL2, context.capabilities.backend)
+                assertNull(context.capabilities.hardwareAccelerated)
+                context.render(0xff123456.toInt(), emptyList())
+                near(context.readSnapshot(), 8, 8, 18, 52, 86, 255)
+            }
+        } finally { privacy.restore() }
+    }
+
     @Test fun cancelledReadbackReleasesItsSlotWithoutClosingTheRenderer() = runTest {
         val context = WgpuContext.open(17, 19, backend = WgpuBackend.WebGPU)
         val gate = gpuGate("map")

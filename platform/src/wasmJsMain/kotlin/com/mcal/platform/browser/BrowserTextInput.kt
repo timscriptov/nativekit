@@ -93,7 +93,22 @@ private fun textBinding(rootId: String, edit: (String, Int, Int, String, String,
         copy(text,callback){if(closed){callback(false);return;}const session=epoch,field=key;
             const finish=success=>{if(!closed&&field===key&&session===epoch){if(success)localClipboard=text;callback(success);}};
             if(navigator.clipboard?.writeText){navigator.clipboard.writeText(text).then(()=>finish(true),()=>finish(false));}
-            else{let success=false;try{success=document.execCommand('copy');}catch(_){}finish(success);}},
+            else{
+                const previous=document.activeElement,selection=document.getSelection();
+                const ranges=selection?Array.from({length:selection.rangeCount},(_,i)=>selection.getRangeAt(i).cloneRange()):[];
+                const start=previous?.selectionStart,end=previous?.selectionEnd,direction=previous?.selectionDirection;
+                const temporary=document.createElement('textarea');temporary.value=text;temporary.readOnly=true;
+                temporary.setAttribute('data-nativekit-editor','');temporary.setAttribute('data-nativekit-clipboard','');
+                temporary.style.cssText='position:fixed;left:0;top:0;opacity:0;pointer-events:none;font-size:16px;';
+                let success=false;mutating=true;
+                try{root.appendChild(temporary);temporary.focus({preventScroll:true});temporary.select();success=document.execCommand('copy');}
+                catch(_){}
+                finally{temporary.remove();
+                    if(!closed&&previous?.isConnected){previous.focus({preventScroll:true});
+                        if(typeof start==='number'&&typeof end==='number'&&previous.setSelectionRange)previous.setSelectionRange(start,end,direction);}
+                    if(selection&&typeof start!=='number'){selection.removeAllRanges();for(const range of ranges)if(range.commonAncestorContainer.isConnected)selection.addRange(range);}
+                    mutating=false;}
+                finish(success);}},
         clear,close(){if(closed)return;clear();closed=true;localClipboard=null;listeners.forEach(remove=>remove());area.remove();}
     };
 }""")

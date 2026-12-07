@@ -5,7 +5,7 @@ import kotlin.math.*
 
 /** Owns its kernel. The injected text engine belongs to the surrounding font/window scope. */
 public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:TextEngine,private val textCacheLimit:Int=512,private val imageCacheLimit:Int=128,private val imageBytesLimit:Long=64L*1024*1024,private val atlasBytesLimit:Long=16L*1024*1024):GraphicsDevice {
- override val capabilities:Capabilities=kernel.capabilities.let{Capabilities(when(it.backend){WgpuBackend.Vulkan->Backend.VULKAN;WgpuBackend.Metal->Backend.METAL;WgpuBackend.DirectX12->Backend.DIRECTX12;WgpuBackend.OpenGL->Backend.OPENGL;WgpuBackend.WebGPU->Backend.WEBGPU;WgpuBackend.Auto->error("Kernel must report its actual backend")},it.renderer,it.hardwareAccelerated,it.maxTextureSize)}
+ override val capabilities:Capabilities=kernel.capabilities.let{Capabilities(when(it.backend){WgpuBackend.Vulkan->Backend.VULKAN;WgpuBackend.Metal->Backend.METAL;WgpuBackend.DirectX12->Backend.DIRECTX12;WgpuBackend.OpenGL->Backend.OPENGL;WgpuBackend.WebGPU->Backend.WEBGPU;WgpuBackend.WebGL2->Backend.WEBGL2;WgpuBackend.Auto->error("Kernel must report its actual backend")},it.renderer,it.hardwareAccelerated,it.maxTextureSize)}
  private var width=1;private var height=1;private var scale=1f;private var closed=false;private var frameOpen=false;private var frame=0L;private var nextImage=1uL;private var clear=0
  private val commands=ArrayList<DrawCommand>()
  private data class TextKey(val text:String,val style:TextStyle)
