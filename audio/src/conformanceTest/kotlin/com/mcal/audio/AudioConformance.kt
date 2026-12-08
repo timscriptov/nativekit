@@ -10,6 +10,29 @@ import kotlinx.atomicfu.atomic
 internal class AudioConformance(private val outputId: String?, private val inputId: String?) {
     private fun output(queue: Int = 1024, channels: Int = 2) = AudioStreamOptions(outputId,48000,channels,2048,queue)
     private fun input(queue: Int = 128) = AudioStreamOptions(inputId,48000,1,2048,queue)
+    suspend fun ownedEffectsFlushThroughTheBackend() = withTimeout(20000) {
+        val runtime = AudioRuntime.open(AudioRuntimeOptions(maximumStreams = 1))
+        try {
+            val mixer = runtime.openMixer(AudioMixerOptions(output = output(128), blockFrames = 128, effects = listOf(
+                PcmEffectSpec.Gain(20 * log10(.5)), PcmEffectSpec.Echo(16, dryGain = 1.0, wetGain = .25),
+            )))
+            val source = mixer.openChannel(PcmFormat(24000, 1), AudioMixerChannelOptions(paused = true,
+                effects = listOf(PcmEffectSpec.Echo(32, dryGain = 1.0, wetGain = .5))))
+            source.writeFully(FloatArray(64) { (.05 * sin(it * 2 * PI * 440 / 24000)).toFloat() })
+            runtime.activate(); mixer.finish(); source.setPaused(false); mixer.drain()
+            val sourceStats = source.stats(); val outputStats = mixer.stats()
+            assertEquals(128, sourceStats.convertedOutputFrames); assertEquals(32, sourceStats.effectOutputFrames)
+            assertEquals(160, sourceStats.submittedOutputFrames); assertEquals(176, outputStats.submittedFrames)
+            assertTrue(outputStats.processedFrames >= 176)
+            assertFalse(sourceStats.tailTruncated); assertFalse(mixer.tailTruncated)
+            assertEquals(AudioMixerPhase.Finished, mixer.phase.value); assertEquals(AudioMixerChannelState.Finished, source.state.value)
+            assertEquals(160, source.levels().frames); assertEquals(176, mixer.levels().frames)
+            assertTrue(mixer.levels().peak.all { it > .01f && it < .1f })
+            runtime.closeAndJoin()
+            assertEquals(AudioMixerPhase.Closed, mixer.phase.value); assertEquals(0, mixer.bufferBytes)
+            println("NATIVEKIT_OWNED_EFFECTS_DONE converted=128 source=160 output=176 phase=Finished closed=true")
+        } finally { runtime.closeAndJoin() }
+    }
     suspend fun mixedSourcesConvertAndDrainThroughTheBackend() = withTimeout(20000) {
         val runtime = AudioRuntime.open(AudioRuntimeOptions(maximumStreams = 1))
         try {

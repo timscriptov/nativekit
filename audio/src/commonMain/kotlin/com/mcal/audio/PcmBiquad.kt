@@ -62,7 +62,7 @@ public class PcmBiquad(format: PcmFormat, settings: PcmBiquadSettings) : PcmEffe
     override fun reset() { first.fill(0.0); second.fill(0.0); target.copyInto(coefficients); remaining = 0 }
 }
 
-private fun biquadCoefficients(rate: Int, settings: PcmBiquadSettings): DoubleArray {
+internal fun biquadCoefficients(rate: Int, settings: PcmBiquadSettings): DoubleArray {
     require(settings.frequencyHz.isFinite() && settings.frequencyHz > 0.0 && settings.frequencyHz < rate * 0.5)
     require(settings.q.isFinite() && settings.q in 0.01..100.0)
     require(settings.gainDb.isFinite() && settings.gainDb in -60.0..60.0)

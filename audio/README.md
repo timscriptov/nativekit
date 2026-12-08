@@ -107,20 +107,71 @@ runs outside mixer/runtime registry locks.
 The master has gain ramps, a linked-channel peak limiter (enabled by default) and
 metering. Accumulation uses Double precision before converting to Float32. No
 application callback or managed DSP runs on the hardware audio callback. DSP time
-advances with processed source/output frames. General effect insertion and more
-advanced bus routing remain separate higher-level work; the standalone processors
-above can also process source PCM before it is queued.
+advances with processed source/output frames.
+
+Both `AudioMixerOptions.effects` and `AudioMixerChannelOptions.effects` accept
+up to 32 ordered `PcmEffectSpec` descriptions: gain, stereo balance, biquad, echo
+and limiter. Descriptions are immutable values; lists are snapshotted at opening.
+Each source/master receives independent processor state. Validation and retained
+storage accounting happen before large allocation. Processor construction runs
+outside mixer/runtime registry locks, and no caller-owned mutable processor is
+shared with the worker.
+
+The signal order is conversion → source effect chain → source gain/balance/mute
+→ sum → master effect chain → master gain/limiter → meter → device output.
+Source effects therefore use the mixer's negotiated output format. Source faders
+also control their audible effect tails. For example:
+
+```kotlin
+val track = mixer.openChannel(sourceFormat, AudioMixerChannelOptions(
+    effects = listOf(
+        PcmEffectSpec.Biquad(PcmBiquadSettings(PcmBiquadType.LowPass, 3000.0)),
+        PcmEffectSpec.Echo(mixer.format.sampleRate / 10, feedback = .25),
+    ),
+    maximumTailMillis = 5000,
+))
+track.writeFully(sourcePcm)
+mixer.finish()
+mixer.drain()
+```
+
+Chains are fixed for the resource lifetime. Gain, balance, mute and pause remain
+live controls. Replacing chains and more advanced bus routing remain separate
+higher-level work; the standalone processors above also support custom source DSP.
 
 `finish()` ends a source without discarding buffered samples. Its `Finished` state
-means the entire converted source reached the output queue. `source.drain()` waits
-for the accepted source prefix to be submitted and then reach the OS render
-callback. Resampling requires future source frames for lookahead, or `finish()`
-to flush the last frames. `mixer.drain()` snapshots output already rendered; it
-does not flush unfinished sources. Neither operation promises physical speaker
-completion. Closing a source also cancels its pending OS-drain wait while keeping
-other sources alive. Submitted data may still play after source close.
+means the converted source and its effect tail reached the output queue.
+`source.drain()` snapshots the accepted input prefix; if input was already ended,
+it also waits for the entire source effect tail. Extra effect/gap frames cannot
+satisfy a later input fence. Resampling requires future source frames for lookahead,
+or `finish()` to flush the last frames.
 
-Source queues, conversion tables/history, processing buffers and meters count
+`mixer.finish()` ends accepted input in every source and rejects new sources and
+writes. Await producers first; unaccepted caller data is not retained. Resume
+paused sources to drain them. Calling `mixer.drain()` after `mixer.finish()` waits
+for all sources, source tails, master tails and then the OS render callback.
+Without `finish()`, it snapshots output already submitted. `mixer.phase` reports
+the processing phase independently from the device's `mixer.state`.
+
+`maximumTailMillis` limits extra silent frames inserted when input runs out, not
+normal input PCM. Its default is ten seconds, configurable from zero to one minute.
+Natural tails stop per frame, independently of block size. At the cap, the tail
+fades over up to five milliseconds, processor history resets, and truncation is
+reported by channel statistics or `mixer.tailTruncated`. Channel statistics separate
+converted frames, inserted effect frames and total rendered/submitted frames.
+While another source advances the mix, a starved source's effect tail may continue;
+pausing freezes it and muting advances it silently. With no advancing source,
+live chains retain history until more input or explicit source completion. Short
+producer writes do not insert artificial tail/gap frames. Master tails flush when
+all current sources have completed; `mixer.finish()` also prevents new input.
+
+Neither drain operation promises physical speaker
+completion. Closing a source also cancels its pending OS-drain wait while keeping
+other sources alive. Rendered/submitted data and signals already accumulated in
+shared master effects may still play after source close. Closing the mixer discards
+remaining queues/tails and joins teardown.
+
+Source queues, conversion tables/history, effect state, processing buffers and meters count
 against both mixer and runtime storage budgets. Logical channels do not consume
 extra physical stream slots. Pending resource opens are bounded separately.
 Closing a source retires it, releases its storage lease and drops its large array

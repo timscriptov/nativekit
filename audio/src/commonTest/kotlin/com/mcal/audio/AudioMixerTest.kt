@@ -331,4 +331,247 @@ class AudioMixerTest {
             val mixer = driver.openMixer(options()); mixer.closeAndJoin()
         } finally { driver.closeAndJoin() }
     }
+
+    @Test fun effectSpecificationsCreateIndependentStateAndAreSnapshotted() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), stereo)
+        try {
+            val mixer = driver.openMixer(options())
+            val specs = mutableListOf<PcmEffectSpec>(PcmEffectSpec.Echo(20, dryGain = 0.0, wetGain = 1.0))
+            val a = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true, effects = specs))
+            val b = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true, effects = specs))
+            specs.clear(); specs += PcmEffectSpec.Gain(-20.0)
+            a.writeFully(floatArrayOf(.25f)); b.writeFully(floatArrayOf(0f))
+            a.finish(); b.finish(); a.setPaused(false); b.setPaused(false); a.drain(); b.drain()
+            val expected = FloatArray(42); expected[40] = .25f; expected[41] = .25f
+            assertContentEquals(expected, driver.outputs.single().pcm.toFloatArray())
+            assertEquals(1, a.stats().convertedOutputFrames); assertEquals(20, a.stats().effectOutputFrames)
+            assertEquals(21, a.stats().submittedOutputFrames); assertEquals(0, b.stats().effectOutputFrames)
+            assertFalse(a.stats().tailTruncated)
+            mixer.finish(); mixer.drain(); assertEquals(AudioMixerPhase.Finished, mixer.phase.value)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun channelFadersApplyToFutureEffectTailBlocks() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono).also { it.allowWrites = false }
+        try {
+            val mixer = driver.openMixer(options())
+            val source = mixer.openChannel(mono, AudioMixerChannelOptions(effects = listOf(
+                PcmEffectSpec.Echo(20, dryGain = 1.0, wetGain = 1.0), PcmEffectSpec.Gain(20 * log10(.5)),
+            )))
+            source.writeFully(floatArrayOf(.8f)); source.finish(); runCurrent()
+            assertEquals(16, source.stats().renderedOutputFrames)
+            source.setGainDb(20 * log10(.5))
+            driver.outputs.single().permit.value = true; source.drain()
+            val expected = FloatArray(21); expected[0] = .4f; expected[20] = .2f
+            assertContentEquals(expected, driver.outputs.single().pcm.toFloatArray())
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun aFinishedSourceDrainsItsTailAndThenTheOsQueue() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono).also { it.allowWrites = false; it.autoProcess = false }
+        try {
+            val mixer = driver.openMixer(options())
+            val source = mixer.openChannel(mono, AudioMixerChannelOptions(effects = listOf(PcmEffectSpec.Echo(8, dryGain = 0.0, wetGain = 1.0))))
+            source.writeFully(floatArrayOf(.3f)); source.finish()
+            val draining = async { source.drain() }; runCurrent()
+            assertEquals(1, source.stats().convertedOutputFrames); assertEquals(9, source.stats().renderedOutputFrames)
+            assertEquals(0, source.stats().submittedOutputFrames); assertFalse(draining.isCompleted)
+            val output = driver.outputs.single(); output.permit.value = true; runCurrent()
+            assertEquals(AudioMixerChannelState.Finished, source.state.value); assertFalse(draining.isCompleted)
+            output.advance(1); runCurrent(); assertFalse(draining.isCompleted)
+            output.advance(); draining.await()
+            assertEquals(8, source.stats().effectOutputFrames); assertEquals(.3f, output.pcm.last())
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun liveDrainUsesConvertedInputFencesAfterEarlierEffectGaps() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono)
+        try {
+            val mixer = driver.openMixer(options())
+            val source = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true, effects = listOf(PcmEffectSpec.Echo(8, dryGain = 0.0, wetGain = 1.0))))
+            val advancing = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true))
+            source.writeFully(floatArrayOf(.2f)); advancing.writeFully(FloatArray(16))
+            source.setPaused(false); advancing.setPaused(false); runCurrent(); advancing.finish()
+            assertEquals(9, source.stats().submittedOutputFrames); assertEquals(1, source.stats().convertedOutputFrames)
+            source.setPaused(true); source.writeFully(floatArrayOf(.3f))
+            val draining = async { source.drain() }; runCurrent()
+            assertFalse(draining.isCompleted, "Old tail frames must not satisfy a newer input fence")
+            source.setPaused(false); draining.await(); source.finish(); source.drain()
+            assertEquals(2, source.stats().convertedOutputFrames); assertEquals(16, source.stats().effectOutputFrames)
+            assertEquals(18, source.stats().submittedOutputFrames)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun mixerFinishIncludesSourceAndMasterTailsBeforeOsDrain() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono).also { it.autoProcess = false }
+        try {
+            val mixer = driver.openMixer(options().copy(effects = listOf(PcmEffectSpec.Echo(5, dryGain = 0.0, wetGain = 1.0))))
+            val source = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true, effects = listOf(PcmEffectSpec.Echo(3, dryGain = 0.0, wetGain = 1.0))))
+            source.writeFully(floatArrayOf(.5f)); source.setPaused(false); mixer.finish()
+            assertEquals(AudioMixerPhase.Finishing, mixer.phase.value)
+            val draining = async { mixer.drain() }; runCurrent()
+            assertEquals(AudioMixerPhase.Finished, mixer.phase.value); assertFalse(draining.isCompleted)
+            assertEquals(4, source.stats().submittedOutputFrames); assertEquals(9, driver.outputs.single().submitted)
+            val expected = FloatArray(9); expected[8] = .5f
+            assertContentEquals(expected, driver.outputs.single().pcm.toFloatArray())
+            driver.outputs.single().advance(); draining.await(); mixer.finish()
+            assertEquals(AudioFailure.InvalidInput, assertFailsWith<AudioException> { mixer.openChannel(mono) }.kind)
+            assertEquals(AudioFailure.InvalidInput, assertFailsWith<AudioException> { source.write(floatArrayOf(.1f)) }.kind)
+            mixer.closeAndJoin(); assertEquals(AudioMixerPhase.Closed, mixer.phase.value)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun effectTailLengthAndSignalDoNotDependOnBlockSize() = runTest {
+        suspend fun render(block: Int): FloatArray {
+            val driver = Driver(StandardTestDispatcher(testScheduler), mono)
+            try {
+                val mixer = driver.openMixer(options().copy(blockFrames = block))
+                val source = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true, effects = listOf(
+                    PcmEffectSpec.Echo(11, feedback = .5, dryGain = 0.0, wetGain = 1.0),
+                    PcmEffectSpec.Biquad(PcmBiquadSettings(PcmBiquadType.LowPass, 8000.0)),
+                )))
+                source.writeFully(floatArrayOf(.25f, 0f, 0f, 0f, 0f, -.1f, 0f)); source.finish(); source.setPaused(false); source.drain()
+                assertFalse(source.stats().tailTruncated); assertTrue(source.stats().effectOutputFrames > 11)
+                return driver.outputs.single().pcm.toFloatArray()
+            } finally { driver.closeAndJoin() }
+        }
+        assertContentEquals(render(16), render(256))
+    }
+
+    @Test fun boundedTailFadesToSilenceAndReportsTruncation() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono)
+        try {
+            val mixer = driver.openMixer(options())
+            val source = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true, maximumTailMillis = 1,
+                effects = listOf(PcmEffectSpec.Echo(1, feedback = .99, dryGain = 0.0, wetGain = 1.0))))
+            source.writeFully(floatArrayOf(1f)); source.finish(); source.setPaused(false); source.drain()
+            assertEquals(48, source.stats().effectOutputFrames); assertEquals(49, source.stats().submittedOutputFrames)
+            assertTrue(source.stats().tailTruncated); assertFalse(mixer.tailTruncated)
+            val signal = driver.outputs.single().pcm
+            assertEquals(0f, signal.last()); assertTrue(signal.all { it.isFinite() && abs(it) <= 1 })
+            assertTrue(signal[1] > .9f)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun aZeroTailBudgetPreservesNormalInputAcrossBlocks() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono)
+        try {
+            val mixer = driver.openMixer(options())
+            val source = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true, maximumTailMillis = 0,
+                effects = listOf(PcmEffectSpec.Echo(2, dryGain = 1.0, wetGain = 1.0))))
+            source.writeFully(FloatArray(100) { .2f }); source.finish(); source.setPaused(false); source.drain()
+            val signal = driver.outputs.single().pcm
+            assertEquals(100, signal.size); assertEquals(.2f, signal[0]); assertEquals(.2f, signal[1])
+            for (index in 2 until 100) assertEquals(.4f, signal[index])
+            assertEquals(0, source.stats().effectOutputFrames); assertTrue(source.stats().tailTruncated)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun effectStorageAndInvalidFormatsDoNotLeakQuotas() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono, AudioRuntimeOptions(maximumStreams = 1, maximumBufferBytes = 65536))
+        try {
+            assertEquals(AudioFailure.Limit, assertFailsWith<AudioException> {
+                driver.openMixer(options().copy(effects = listOf(PcmEffectSpec.Echo(20000))))
+            }.kind)
+            assertTrue(driver.outputs.single().isClosed)
+            val mixer = driver.openMixer(options(maximumChannels = 1)); val baseline = mixer.bufferBytes
+            assertEquals(AudioFailure.Limit, assertFailsWith<AudioException> { mixer.openChannel(mono, AudioMixerChannelOptions(effects = listOf(PcmEffectSpec.Echo(20000)))) }.kind)
+            assertEquals(AudioFailure.Unsupported, assertFailsWith<AudioException> { mixer.openChannel(mono, AudioMixerChannelOptions(effects = listOf(PcmEffectSpec.StereoBalance(0.0)))) }.kind)
+            assertFailsWith<IllegalArgumentException> { mixer.openChannel(mono, AudioMixerChannelOptions(effects = listOf(PcmEffectSpec.Biquad(PcmBiquadSettings(PcmBiquadType.LowPass, 24000.0))))) }
+            val expanded = mutableListOf<PcmEffectSpec>()
+            val request = AudioMixerChannelOptions(effects = expanded)
+            repeat(33) { expanded += PcmEffectSpec.Gain(0.0) }
+            assertFailsWith<IllegalArgumentException> { mixer.openChannel(mono, request) }
+            assertEquals(baseline, mixer.bufferBytes); assertEquals(0, mixer.channelCount)
+            repeat(10) {
+                val source = mixer.openChannel(mono, AudioMixerChannelOptions(effects = listOf(PcmEffectSpec.Echo(4))))
+                assertTrue(mixer.bufferBytes > baseline); source.closeAndJoin(); assertEquals(baseline, mixer.bufferBytes)
+            }
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun mixerFinishRejectsInputButAllowsPausedSourcesToResume() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono)
+        try {
+            val mixer = driver.openMixer(options())
+            val source = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true, effects = listOf(PcmEffectSpec.Echo(2, dryGain = 0.0, wetGain = 1.0))))
+            source.writeFully(floatArrayOf(.1f, .2f, .3f)); mixer.finish()
+            val draining = async { mixer.drain() }; runCurrent()
+            assertFalse(draining.isCompleted); assertEquals(AudioMixerPhase.Finishing, mixer.phase.value)
+            assertEquals(AudioFailure.InvalidInput, assertFailsWith<AudioException> { source.write(floatArrayOf(.1f)) }.kind)
+            source.setPaused(false); draining.await()
+            assertContentEquals(floatArrayOf(0f, 0f, .1f, .2f, .3f), driver.outputs.single().pcm.toFloatArray())
+            assertEquals(AudioMixerPhase.Finished, mixer.phase.value)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun emptyMixerCanFinishWithoutSubmittingSilence() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono)
+        try {
+            val mixer = driver.openMixer(options().copy(effects = listOf(PcmEffectSpec.Echo(10))))
+            mixer.finish(); mixer.drain()
+            assertEquals(AudioMixerPhase.Finished, mixer.phase.value)
+            assertEquals(0, driver.outputs.single().submitted); assertFalse(mixer.tailTruncated)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun closeDuringAnEffectTailWakesBothDrainsAndReclaimsStorage() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono, AudioRuntimeOptions(maximumStreams = 1)).also { it.allowWrites = false }
+        try {
+            val mixer = driver.openMixer(options().copy(effects = listOf(PcmEffectSpec.Echo(200))))
+            val source = mixer.openChannel(mono, AudioMixerChannelOptions(effects = listOf(PcmEffectSpec.Echo(200))))
+            source.writeFully(floatArrayOf(.2f)); mixer.finish()
+            val a = async { runCatching { source.drain() } }; val b = async { runCatching { mixer.drain() } }; runCurrent()
+            assertFalse(a.isCompleted); assertFalse(b.isCompleted)
+            mixer.closeAndJoin(); runCurrent()
+            assertEquals(AudioFailure.Closed, (a.await().exceptionOrNull() as AudioException).kind)
+            assertEquals(AudioFailure.Closed, (b.await().exceptionOrNull() as AudioException).kind)
+            assertEquals(0, mixer.bufferBytes); assertEquals(AudioMixerPhase.Closed, mixer.phase.value)
+            driver.openMixer(options()).closeAndJoin()
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun balanceAndLimiterSpecificationsFollowTheirDeclaredOrder() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), stereo)
+        try {
+            val master = mutableListOf<PcmEffectSpec>(PcmEffectSpec.Gain(20 * log10(.5)))
+            val mixer = driver.openMixer(options().copy(effects = master))
+            master.clear(); master += PcmEffectSpec.Gain(20.0)
+            val source = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true, effects = listOf(
+                PcmEffectSpec.Gain(20 * log10(2.0)), PcmEffectSpec.StereoBalance(.5), PcmEffectSpec.Limiter(.4f),
+            )))
+            source.writeFully(floatArrayOf(.8f)); mixer.finish(); source.setPaused(false); mixer.drain()
+            assertContentEquals(floatArrayOf(.1f, .2f), driver.outputs.single().pcm.toFloatArray())
+            assertEquals(0, source.stats().effectOutputFrames)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun effectDescriptionsRejectInvalidParameters() {
+        assertFailsWith<IllegalArgumentException> { PcmEffectSpec.Gain(Double.NaN) }
+        assertFailsWith<IllegalArgumentException> { PcmEffectSpec.StereoBalance(2.0) }
+        assertFailsWith<IllegalArgumentException> { PcmEffectSpec.Echo(0) }
+        assertFailsWith<IllegalArgumentException> { PcmEffectSpec.Echo(1, feedback = 1.0) }
+        assertFailsWith<IllegalArgumentException> { PcmEffectSpec.Echo(1, wetGain = Double.POSITIVE_INFINITY) }
+        assertFailsWith<IllegalArgumentException> { PcmEffectSpec.Limiter(0f) }
+        assertFailsWith<IllegalArgumentException> { PcmEffectSpec.Limiter(releaseMillis = Double.NaN) }
+        assertFailsWith<IllegalArgumentException> { options().copy(maximumTailMillis = -1) }
+        assertFailsWith<IllegalArgumentException> { AudioMixerChannelOptions(maximumTailMillis = 60001) }
+    }
+
+    @Test fun producerChunkSizesDoNotInsertGapsIntoLiveEffectChains() = runTest {
+        suspend fun render(queue: Int): FloatArray {
+            val driver = Driver(StandardTestDispatcher(testScheduler), mono)
+            try {
+                val mixer = driver.openMixer(options().copy(effects = listOf(PcmEffectSpec.Echo(5, dryGain = 1.0, wetGain = .5))))
+                val source = mixer.openChannel(mono, AudioMixerChannelOptions(queueFrames = queue, maximumTailMillis = 0,
+                    effects = listOf(PcmEffectSpec.Echo(2, dryGain = 1.0, wetGain = 1.0))))
+                source.writeFully(FloatArray(100) { .2f }); mixer.finish(); mixer.drain()
+                assertEquals(100, source.stats().convertedOutputFrames)
+                assertEquals(100, source.stats().submittedOutputFrames)
+                assertEquals(105, driver.outputs.single().submitted)
+                return driver.outputs.single().pcm.toFloatArray()
+            } finally { driver.closeAndJoin() }
+        }
+        assertContentEquals(render(128), render(1))
+    }
 }
