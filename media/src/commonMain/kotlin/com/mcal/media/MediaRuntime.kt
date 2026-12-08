@@ -1,6 +1,8 @@
 package com.mcal.media
 
 import com.mcal.io.RandomAccessSource
+import com.mcal.audio.AudioRuntime
+import com.mcal.audio.AudioOwner
 import com.mcal.runtime.AsyncCloseable
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.SynchronizedObject
@@ -66,8 +68,10 @@ public class MediaRuntime internal constructor(internal val factory: MediaFactor
     private val children = mutableListOf<AsyncCloseable>()
     private var completion: CompletableDeferred<Unit>? = null
     private var count = 0
+    private var players = 0
     private var bytes = factory.bufferBytes
     public val decoderCount: Int get() = synchronized(lock) { count }
+    public val playerCount: Int get() = synchronized(lock) { players }
     public val bufferBytesReserved: Int get() = synchronized(lock) { bytes }
     internal val isClosing: Boolean get() = synchronized(lock) { completion != null }
     internal fun alive() { if (isClosing) throw mediaClosed() }
@@ -79,6 +83,22 @@ public class MediaRuntime internal constructor(internal val factory: MediaFactor
         MediaLease { synchronized(lock) { count--; bytes -= request.reservedBytes } }
     }
     internal fun retire(resource: AsyncCloseable) { synchronized(lock) { children.removeAll { it === resource } } }
+    internal fun <T : AsyncCloseable> createPlayer(amount: Int, block: (MediaLease) -> T): T = synchronized(lock) {
+        alive()
+        if (players >= options.maximumPlayers || amount > options.maximumBufferBytes - bytes)
+            throw MediaException(MediaFailure.Limit, "Media players exceed their count or storage budget")
+        players++; bytes += amount
+        val lease = MediaLease { synchronized(lock) { players--; bytes -= amount } }
+        try { block(lease).also { children += it } } catch (error: Throwable) { lease.release(); throw error }
+    }
+    /** Owns the source, decoder, PCM queue and dedicated device output. A supplied AudioRuntime
+     * is borrowed; otherwise the SDK creates one, inheriting the caller's window AudioOwner.
+     */
+    public suspend fun openAudioPlayer(source: RandomAccessSource, options: MediaAudioPlayerOptions = MediaAudioPlayerOptions(),
+        decode: MediaDecodeOptions = MediaDecodeOptions(), audio: AudioRuntime? = null, closeSource: Boolean = true): MediaAudioPlayer {
+        val owner = currentCoroutineContext()[AudioOwner]
+        return openMediaAudioPlayer(this, source, options, decode, closeSource) { sdkPlayerAudio(audio, owner, options.audioRuntime) }
+    }
     /** Transfers source ownership, including on failure/cancellation, unless closeSource=false.
      * The source's size and contents must remain stable until its decoder closes.
      */

@@ -17,8 +17,9 @@ public data class MediaRuntimeOptions(
     public val maximumDecoders: Int = 8,
     /** Conservative reservations for SDK PCM/IO storage; excludes caller arrays and codec internals. */
     public val maximumBufferBytes: Int = 64 * 1024 * 1024,
+    public val maximumPlayers: Int = 8,
 ) {
-    init { require(maximumDecoders in 1..64 && maximumBufferBytes in 65536..64 * 1024 * 1024) }
+    init { require(maximumDecoders in 1..64 && maximumPlayers in 1..64 && maximumBufferBytes in 65536..64 * 1024 * 1024) }
 }
 public data class MediaDecodeOptions(
     public val trackId: UInt? = null,

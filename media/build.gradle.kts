@@ -29,4 +29,20 @@ kotlin {
             useKarma { useChromeHeadless() }
         } } }
     }
+    if (providers.gradleProperty("mediaPlayerNativeTests").orNull == "true") {
+        check(providers.gradleProperty("mediaNativeTests").orNull == "true")
+        sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/playerNativeConformanceTest/kotlin")
+        tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
+            for (name in listOf("ALSA_CONFIG_PATH", "PULSE_SERVER", "NATIVEKIT_AUDIO_TEST_OUTPUT", "NATIVEKIT_AUDIO_TEST_INPUT"))
+                providers.environmentVariable(name).orNull?.let { environment(name,it) }
+        }
+    }
+    if (providers.gradleProperty("mediaPlayerBrowserTests").orNull == "true") {
+        check(providers.gradleProperty("mediaBrowserTests").orNull == "true")
+        sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/playerBrowserTest/kotlin")
+    }
+    if (providers.gradleProperty("mediaPlayerAutoplayTests").orNull == "true") {
+        check(providers.gradleProperty("mediaPlayerBrowserTests").orNull == "true")
+        sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/playerAutoplayTest/kotlin")
+    }
 }

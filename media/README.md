@@ -5,8 +5,8 @@ normalized, interleaved Float32 audio. Applications do not implement a decoder
 adapter. Kotlin/Native loads the SDK driver; Kotlin/Wasm uses the SDK module worker.
 The current engine supports WAV, FLAC, MP3, AAC/ALAC in MP4, Vorbis in Ogg,
 AIFF, CAF, WebM audio and MPEG audio. See [the engine contract](native/README.md)
-for codec, timestamp and seek limitations. Opus, video, recording, hardware
-decoding and a high-level audio player are not implemented by this module yet.
+for codec, timestamp and seek limitations. Opus, video, recording and hardware
+decoding are not implemented by this module yet.
 
 ```kotlin
 val media = openMediaRuntime()
@@ -86,3 +86,65 @@ Conformance tests use `-PmediaNativeTests=true` (Linux driver on
 Wasm). `node media/native/tests/worker-engine.mjs <instrumented.wasm> <fixtures>`
 also exercises all ten codec fixtures from the native engine tests with genuinely
 asynchronous short input reads and seeks through the instrumented decoder.
+
+## Audio player
+
+`MediaRuntime.openAudioPlayer(source)` supplies the decoding and Audio drivers:
+
+```kotlin
+val media = openMediaRuntime()
+try {
+    val player = media.openAudioPlayer(source)
+    player.play()
+    // Observe player.state/outputState; position() queries the OS processing clock.
+    player.pause()
+    player.seek(10L * player.info.format.sampleRate)
+    player.play()
+    player.closeAndJoin()
+} finally {
+    media.closeAndJoin()
+}
+```
+
+The player starts paused by default. `MediaAudioPlayerOptions.source` configures
+its initial gain, effects, channel matrix and pause intent. `output` configures
+its dedicated mixer/device output. A supplied `audio` runtime is borrowed;
+otherwise the player owns an SDK runtime, inheriting the caller's `AudioOwner`
+when present. The Media runtime must still be closed by its resource owner;
+inheriting audio alone does not bind pending decoder opens to a window lifecycle.
+
+Seek cancels and joins the old decoder and output before reprobe/seek of the
+stable input. This clears queued source audio, converter history and effects.
+The source stays open across seeks and replay. `play()` after `Ended` restarts
+at the track's first available frame. Count/storage limits cover players and
+pending opens; player PCM/timeline reservations share the Media budget. Audio
+output/conversion/effect storage additionally uses Audio's own budgets. Timestamp
+mapping uses a fixed-size segment ring and applies backpressure when full.
+
+`Playing` describes intent; a browser output can remain `Suspended` until user
+activation. Call `play()` or `activate()` directly from a browser user action.
+Activation begins before queued controls and is still joined on close. Pause
+returns without waiting for a blocked source read, retaining at most the current
+decoded block plus bounded Audio/codec queues. Cancelling a control closes the
+player because its partially replaced epoch cannot be safely resumed.
+
+`position()` stays available during reads, a full output queue and seek. Its
+generation changes on seek/replay; source frames/nanoseconds use the track's
+timeline. `decodedFrames` counts PCM delivered to the player in this generation;
+`pendingFrames` excludes codec lookahead. Converted/output counts describe the
+source channel, excluding master tails. `complete` additionally waits for master
+tails to reach the OS callback. Physical speaker time and deliberate effect delay
+compensation remain outside this contract.
+
+EOF releases the decoder and retains the output/observer, allowing queued OS
+audio to finish naturally. Replay, seek or close releases that output. Decode
+or output failure stops the epoch and is retained in `state`; close the player
+to release its stable source and Audio runtime. Closing the Media runtime cancels
+and joins all pending opens, controls, activations, reads and epoch disposal.
+
+Actual player conformance uses `-PmediaPlayerNativeTests=true` together with
+`mediaNativeTests`, or `-PmediaPlayerBrowserTests=true` together with
+`mediaBrowserTests`. Linux audio tests also require SDK Audio driver lookup and
+`NATIVEKIT_AUDIO_TEST_OUTPUT`/`NATIVEKIT_AUDIO_TEST_INPUT` loopback device IDs.
+The separate `mediaPlayerAutoplayTests` browser test needs a fresh Chrome instance
+requiring document user activation; run only `BrowserMediaPlayerAutoplayTest`.
