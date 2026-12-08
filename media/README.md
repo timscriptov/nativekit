@@ -30,7 +30,8 @@ borrows it instead. Accepted opens own their input even on failure, cancellation
 or quota rejection. Reentrant calls from this runtime's source callbacks are
 rejected before accepting another resource. Source callbacks may suspend and must
 honor cancellation; they cannot invoke this same runtime or its decoders, including
-from an inherited child coroutine.
+from an inherited child coroutine. An owner also rejects entry into sibling
+runtimes from its source callbacks, preventing mutual close/read dependency cycles.
 
 The runtime owns pending opens, decoder operations and sources. `closeAndJoin`
 cancels and joins them before unloading the driver or terminating its worker.
@@ -88,6 +89,41 @@ Wasm). `node media/native/tests/worker-engine.mjs <instrumented.wasm> <fixtures>
 also exercises all ten codec fixtures from the native engine tests with genuinely
 asynchronous short input reads and seeks through the instrumented decoder.
 
+## Window lifetime
+
+`ApplicationWindow.media` is a lazy `MediaOwner`. The common API inherits it from
+`window.scope`, without application platform adapters or manual teardown hooks:
+
+```kotlin
+window.scope.launch {
+    val media = MediaRuntime.open()
+    val player = media.openAudioPlayer(source)
+    player.play()
+}
+```
+
+The owner reserves a runtime slot before driver creation and owns pending opens,
+reads, seeks and players. Window destruction or parent-scope cancellation cancels
+operations immediately; `closeAndJoin()` waits for callback finalizers, source
+cleanup and driver disposal. Hosts await these finalizers before
+`application.closed()`. Media closes before the window Audio owner, so pending IO
+can unwind while its output still exists. Cleanup failures are shared with
+concurrent closers and do not skip disposal of other resources.
+
+Backgrounding preserves decoders and players; OS audio policy still applies.
+Manual runtime close releases its owner slot immediately, and repeated use does
+not accumulate closed runtimes. `MediaOwnerOptions.maximumRuntimes` defaults to 8
+(1–64). `openMediaRuntime(owner = window.media)` explicitly binds a runtime when
+the calling scope does not inherit the window context. Without any owner, callers
+must close the runtime themselves. Source callbacks cannot open/close their owner
+or close its dependent Audio owner; these calls fail with `MediaFailure.Busy`
+before modifying either owner.
+
+Real window tests opt into `mediaHostTests` together with `linuxHostTests` or
+`browserHostTests`; use drivers built from current sources. Browser Media tests
+still need `NATIVEKIT_MEDIA_TEST_ASSETS` until automatic resource integration is
+implemented. Older pinned native archives do not include Media.
+
 ## Audio player
 
 `MediaRuntime.openAudioPlayer(source)` supplies the decoding and Audio drivers:
@@ -111,8 +147,10 @@ The player starts paused by default. `MediaAudioPlayerOptions.source` configures
 its initial gain, effects, channel matrix and pause intent. `output` configures
 its dedicated mixer/device output. A supplied `audio` runtime is borrowed;
 otherwise the player owns an SDK runtime, inheriting the caller's `AudioOwner`
-when present. The Media runtime must still be closed by its resource owner;
-inheriting audio alone does not bind pending decoder opens to a window lifecycle.
+when present, or its Media owner's associated window Audio owner. An owned Media
+runtime retains this association even when player creation runs in another scope.
+Outside a Media owner, inheriting audio alone does not own pending decoder opens;
+the caller must still close the Media runtime.
 
 Seek cancels and joins the old decoder and output before reprobe/seek of the
 stable input. This clears queued source audio, converter history and effects.

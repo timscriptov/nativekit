@@ -9,6 +9,8 @@ import org.khronos.webgl.*
 import org.w3c.files.Blob
 
 class BrowserMediaTest {
+    @Test fun lifecycleAndParentCancellationJoinPendingOpenAndSeek()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){MediaOwnerConformance.lifecycleAndParentCancellationJoinPendingOpenAndSeek()}}
+    @Test fun realSourceCallbacksRejectSiblingAndOwnerReentry()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){MediaOwnerConformance.realSourceCallbacksRejectSiblingAndOwnerReentry()}}
     @Test fun ioBudgetDoesNotPrefetchOutsideTheRequestedRange()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){MediaConformance.ioBudgetDoesNotPrefetchOutsideTheRequestedRange()}}
     @Test fun streamingSeekAndEof()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){MediaConformance.streamingSeekAndEof()}}
     @Test fun asynchronousShortReadsAndBorrowedInput()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){MediaConformance.asynchronousShortReadsAndBorrowedInput()}}

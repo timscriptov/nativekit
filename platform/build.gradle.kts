@@ -209,10 +209,11 @@ kotlin {
         api(project(":io"))
         api(project(":capture"))
         api(project(":audio"))
+        api(project(":media"))
         api(libs.coroutines)
     }
     sourceSets.matching { it.name == "wasmJsMain" }.configureEach { dependencies { implementation(libs.kotlinx.browser) } }
-    sourceSets.getByName("commonTest").dependencies { implementation(libs.coroutines.test) }
+    sourceSets.getByName("commonTest").dependencies { implementation(libs.coroutines.test); implementation(libs.atomicfu) }
     val desktopTargets = targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
         .filter { it.name in setOf("linuxX64", "linuxArm64", "mingwX64") }
     if (desktopTargets.isNotEmpty()) {
@@ -265,5 +266,11 @@ kotlin {
             environment("NATIVEKIT_HOST_TEST_ASSETS", assets.get().asFile.absolutePath)
             useKarma { useChromeHeadless() }
         } } }
+    }
+    if (providers.gradleProperty("mediaHostTests").orNull == "true") {
+        if (targets.findByName("linuxX64") != null && providers.gradleProperty("linuxHostTests").orNull == "true")
+            sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/linuxMediaHostTest/kotlin")
+        if (targets.findByName("wasmJs") != null && providers.gradleProperty("browserHostTests").orNull == "true")
+            sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/browserMediaHostTest/kotlin")
     }
 }

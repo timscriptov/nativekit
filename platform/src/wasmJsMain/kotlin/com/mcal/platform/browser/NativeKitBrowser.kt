@@ -207,8 +207,8 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         fun dispose(action: () -> Unit) { try { action() } catch (error: Throwable) {
             if (failure == null) failure = error else if (failure !== error) failure?.addSuppressed(error)
         } }
-        dispose { capture?.dispose() }; capture = null
         dispose { lifecycle.moveTo(LifecycleState.Destroyed) }
+        dispose { capture?.dispose() }; capture = null
         dispose { scope.cancel() }
         dispose { bindings?.close() }; bindings = null
         dispose { scene?.focus(null) }

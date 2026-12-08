@@ -71,14 +71,19 @@ internal interface MediaDecoderDriver : AsyncCloseable {
 internal expect suspend fun platformMediaFactory(): MediaFactory
 internal suspend fun mediaSourceSize(source: RandomAccessSource): Long = try { source.size() } catch (error: Throwable) { throw mediaSourceError(error) }
 
-/** Creates the supplied Native or Wasm driver. The caller owns this runtime until closeAndJoin. */
-public suspend fun openMediaRuntime(options: MediaRuntimeOptions = MediaRuntimeOptions()): MediaRuntime {
+/** Inherits a MediaOwner from the coroutine context when present. Without one, the caller owns close. */
+public suspend fun openMediaRuntime(options: MediaRuntimeOptions = MediaRuntimeOptions(), owner: MediaOwner? = null): MediaRuntime =
+    (owner ?: currentCoroutineContext()[MediaOwner] ?: currentCoroutineContext()[MediaCall]?.runtime?.owner)?.open(options)
+        ?: openPlatformMediaRuntime(options)
+
+internal suspend fun openPlatformMediaRuntime(options: MediaRuntimeOptions, owner: MediaOwner? = null,
+    parent: kotlinx.coroutines.Job? = null): MediaRuntime {
     val acquired = atomic<MediaFactory?>(null)
     try {
         val factory = platformMediaFactory().also { acquired.value = it }
         currentCoroutineContext().ensureActive()
         if (factory.bufferBytes > options.maximumBufferBytes) throw MediaException(MediaFailure.Limit, "Media runtime storage budget is too small")
-        return MediaRuntime(factory, options).also { acquired.value = null }
+        return MediaRuntime(factory, options, parent = parent, owner = owner).also { acquired.value = null }
     } catch (error: Throwable) {
         withContext(NonCancellable) {
             try { acquired.getAndSet(null)?.closeAndJoin() } catch (close: Throwable) { if (close !== error) error.addSuppressed(close) }

@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.*
 import kotlin.test.*
 
-@OptIn(AudioHostApi::class)
+@OptIn(AudioHostApi::class,MediaHostApi::class)
 internal class MediaPlayerConformance(private val outputId: String?) {
     private fun options(paused: Boolean = true, effects: Boolean = false) = MediaAudioPlayerOptions(
         output=AudioMixerOptions(output=AudioStreamOptions(deviceId=outputId,sampleRate=48000,channels=2,queueFrames=512),blockFrames=64,
@@ -76,6 +76,33 @@ internal class MediaPlayerConformance(private val outputId: String?) {
             player.closeAndJoin(); assertEquals(1,input.closed.value)
         } finally { media.closeAndJoin(); owner.closeAndJoin(); parent.cancel(); parent.coroutineContext[Job]?.join() }
         println("MEDIA_PLAYER_AUDIO_OWNER_DONE")
+    }
+    suspend fun mediaOwnerInheritsWindowAudioOutsideTheWindowScope() = withTimeout(20000) {
+        val parent = CoroutineScope(currentCoroutineContext()+SupervisorJob(currentCoroutineContext()[Job]))
+        val lifecycle = Lifecycle(LifecycleState.Resumed)
+        lateinit var audio: AudioOwner
+        val owner = MediaOwner(parent,lifecycle,audio={audio})
+        audio = AudioOwner(parent,lifecycle,beforeClose=owner::closeAndJoin,checkCanClose=owner::checkCloseAllowed)
+        val source = MediaTestInput(mediaTestWave(500000))
+        try {
+            val media = withContext(owner) { openMediaRuntime() }
+            assertNull(currentCoroutineContext()[AudioOwner])
+            val player = media.openAudioPlayer(source,options())
+            assertEquals(MediaPlayerState.Paused,player.state.value)
+            val entered = CompletableDeferred<Unit>(); val finalizing = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>()
+            source.reading.value = {
+                try { entered.complete(Unit); awaitCancellation() }
+                finally { withContext(NonCancellable) { finalizing.complete(Unit); release.await() } }
+            }
+            player.play(); entered.await()
+            val closing = async { audio.closeAndJoin() }; finalizing.await()
+            assertFalse(closing.isCompleted); assertEquals(0,source.closed.value)
+            assertTrue(player.outputState.value !is AudioStreamState.Closed)
+            release.complete(Unit); closing.await()
+            assertEquals(MediaPlayerState.Closed,player.state.value); assertEquals(AudioStreamState.Closed,player.outputState.value)
+            assertEquals(1,source.closed.value); assertEquals(0,owner.runtimeCount); assertEquals(0,media.playerCount)
+        } finally { owner.closeAndJoin(); audio.closeAndJoin(); parent.cancel(); parent.coroutineContext[Job]?.join() }
+        println("MEDIA_PLAYER_WINDOW_INHERIT_DONE")
     }
     suspend fun borrowedAudioDeliversPcmToLoopback(inputId: String) = withTimeout(20000) {
         val audio = AudioRuntime.open(AudioRuntimeOptions(maximumStreams=2)); val media = openMediaRuntime()

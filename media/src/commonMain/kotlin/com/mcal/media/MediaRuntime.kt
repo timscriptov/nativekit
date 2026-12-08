@@ -18,6 +18,7 @@ internal class MediaCall(val runtime: MediaRuntime, val parent: MediaCall?) : Ab
     companion object Key : CoroutineContext.Key<MediaCall>
 }
 internal suspend fun rejectMediaReentry(runtime: MediaRuntime) {
+    runtime.owner?.checkReentry()
     var call = currentCoroutineContext()[MediaCall]
     while (call != null) {
         if (call.runtime === runtime && call.active.value) throw MediaException(MediaFailure.Busy, "Media source callbacks cannot re-enter their runtime")
@@ -62,9 +63,11 @@ internal class PendingMediaOpen(val task: Deferred<MediaAudioDecoder>, val resul
  * call back into this same runtime. Applications supply bytes, not platform adapters.
  */
 public class MediaRuntime internal constructor(internal val factory: MediaFactory, private val options: MediaRuntimeOptions,
-    dispatcher: CoroutineDispatcher = Dispatchers.Default) : AsyncCloseable {
+    dispatcher: CoroutineDispatcher = Dispatchers.Default, parent: Job? = null, owner: MediaOwner? = null) : AsyncCloseable {
     internal val lock = SynchronizedObject()
-    internal val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val ownedBy = atomic(owner)
+    internal val owner: MediaOwner? get() = ownedBy.value
+    internal val scope = CoroutineScope(SupervisorJob(parent) + dispatcher)
     private val children = mutableListOf<AsyncCloseable>()
     private var completion: CompletableDeferred<Unit>? = null
     private var count = 0
@@ -73,7 +76,7 @@ public class MediaRuntime internal constructor(internal val factory: MediaFactor
     public val decoderCount: Int get() = synchronized(lock) { count }
     public val playerCount: Int get() = synchronized(lock) { players }
     public val bufferBytesReserved: Int get() = synchronized(lock) { bytes }
-    internal val isClosing: Boolean get() = synchronized(lock) { completion != null }
+    internal val isClosing: Boolean get() = synchronized(lock) { completion != null || !scope.isActive }
     internal fun alive() { if (isClosing) throw mediaClosed() }
     private fun reserve(request: MediaDecodeOptions): MediaLease = synchronized(lock) {
         alive()
@@ -96,7 +99,7 @@ public class MediaRuntime internal constructor(internal val factory: MediaFactor
      */
     public suspend fun openAudioPlayer(source: RandomAccessSource, options: MediaAudioPlayerOptions = MediaAudioPlayerOptions(),
         decode: MediaDecodeOptions = MediaDecodeOptions(), audio: AudioRuntime? = null, closeSource: Boolean = true): MediaAudioPlayer {
-        val owner = currentCoroutineContext()[AudioOwner]
+        val owner = currentCoroutineContext()[AudioOwner] ?: this.owner?.inheritedAudio()
         return openMediaAudioPlayer(this, source, options, decode, closeSource) { sdkPlayerAudio(audio, owner, options.audioRuntime) }
     }
     /** Transfers source ownership, including on failure/cancellation, unless closeSource=false.
@@ -154,12 +157,13 @@ public class MediaRuntime internal constructor(internal val factory: MediaFactor
                 dispose { scope.coroutineContext[Job]?.join() }
                 dispose { factory.closeAndJoin() }
                 synchronized(lock) { children.clear(); bytes = 0 }
+                dispose { ownedBy.getAndSet(null)?.retire(this@MediaRuntime) }
                 failure?.let { done.completeExceptionally(it) } ?: done.complete(Unit)
             }
             done.await()
         }
     }
     public companion object {
-        public suspend fun open(options: MediaRuntimeOptions = MediaRuntimeOptions()): MediaRuntime = openMediaRuntime(options)
+        public suspend fun open(options: MediaRuntimeOptions = MediaRuntimeOptions(), owner: MediaOwner? = null): MediaRuntime = openMediaRuntime(options,owner)
     }
 }

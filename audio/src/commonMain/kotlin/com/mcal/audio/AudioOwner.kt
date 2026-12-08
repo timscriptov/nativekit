@@ -23,8 +23,14 @@ public class AudioOwner @AudioHostApi constructor(
     private val lifecycle: Lifecycle,
     private val prepareRuntime: () -> Unit = {},
     private val requestInputPermission: suspend () -> Unit = {},
+    private val beforeClose: suspend () -> Unit,
+    private val checkCanClose: suspend () -> Unit,
 ) : AbstractCoroutineContextElement(Key), AsyncCloseable {
     public companion object Key : CoroutineContext.Key<AudioOwner>
+    /** Retains the permission callback as the last argument for existing host call sites. */
+    @AudioHostApi public constructor(parent: CoroutineScope, lifecycle: Lifecycle,
+        prepareRuntime: () -> Unit = {}, requestInputPermission: suspend () -> Unit = {}) :
+        this(parent,lifecycle,prepareRuntime,requestInputPermission,{},{})
     private val registry = AudioResources()
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(checkNotNull(parent.coroutineContext[Job])) + this)
     private val gate = SynchronizedObject()
@@ -84,6 +90,7 @@ public class AudioOwner @AudioHostApi constructor(
         return selected.open(block)
     }
     override suspend fun closeAndJoin() {
+        checkCanClose()
         val caller = currentCoroutineContext()[Job]
         withContext(NonCancellable) {
             val fresh = CompletableDeferred<Unit>()
@@ -94,6 +101,7 @@ public class AudioOwner @AudioHostApi constructor(
                         if (failure == null) failure = error else if (failure !== error) failure?.addSuppressed(error)
                     }
                 }
+                release { beforeClose() }
                 observation.close()
                 synchronized(gate) { retireEpoch() }
                 scope.cancel(); watcher.value?.cancel()
@@ -103,8 +111,8 @@ public class AudioOwner @AudioHostApi constructor(
                 synchronized(gate) { retiring.clear(); previous = null }
                 failure?.let { fresh.completeExceptionally(it) } ?: fresh.complete(Unit)
             }
-            checkNotNull(completion.value).await()
-            watcher.value?.takeIf { it !== caller }?.join()
+            try { checkNotNull(completion.value).await() }
+            finally { watcher.value?.takeIf { it !== caller }?.join() }
         }
     }
     private class OwnedRuntime(private val raw: AudioRuntime, private val owner: AudioOwner) : AudioRuntime by raw {

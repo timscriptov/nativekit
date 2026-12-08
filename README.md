@@ -16,7 +16,7 @@ Application libraries for Kotlin/Native and Kotlin/Wasm.
 | `io` | Application storage, streaming directories, asynchronous byte streams and random-access files |
 | `net` | HTTP/HTTPS through shared Native/Fetch factories; source-only, runtime packaging in progress |
 | `audio` | Shared PCM streams, mixer, conversion/effects and Native/WebAudio drivers with window-owned lifetimes; see module limitations |
-| `media` | Owned streaming audio decoders/player, seeking and bounded Native/Wasm IO; source-only, shared runtime packaging in progress |
+| `media` | Window-owned streaming audio decoders/player, seeking and bounded Native/Wasm IO; source-only, shared runtime packaging in progress |
 | `zip` | Streaming ZIP/ZIP64 archives through one Native/Wasm API and asynchronous IO |
 | `runtime-core` | Awaited asynchronous resource disposal and explicit resource owners |
 | `qr` | Text/binary QR encoding and recognition with a shared Rust engine on Native/Wasm |
@@ -176,6 +176,12 @@ class HelloApplication : NativeKitApplication {
     }
 }
 ```
+
+`window.scope` inherits the lazy `window.audio` and `window.media` owners.
+Media runtimes opened in that scope belong to the window, including pending file
+opens and seeks. Destruction joins Media cleanup before Audio teardown and
+`application.closed()`. See [Media](media/README.md) for usage and current driver
+packaging requirements.
 
 Use JDK 17, Gradle 8.14.4 and Android SDK 36. The plugin pins NDK
 `28.2.13676358`; Android API 26 is the minimum. Set `ANDROID_HOME` or add

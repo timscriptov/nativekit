@@ -6,6 +6,7 @@ import kotlin.time.Duration.Companion.seconds
 
 class BrowserMediaPlayerTest {
     private val checks get()=MediaPlayerConformance(null)
+    @Test fun mediaOwnerInheritsWindowAudioOutsideTheWindowScope()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){checks.mediaOwnerInheritsWindowAudioOutsideTheWindowScope()}}
     @Test fun defaultPlayerConvertsAndDrainsEffects()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){checks.defaultPlayerConvertsAndDrainsEffects()}}
     @Test fun pausedSeekPreservesIntentAndStartsAtTheRequestedFrame()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){checks.pausedSeekPreservesIntentAndStartsAtTheRequestedFrame()}}
     @Test fun parentCloseJoinsASourceBlockedDuringSeek()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){checks.parentCloseJoinsASourceBlockedDuringSeek()}}
