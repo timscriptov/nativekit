@@ -25,6 +25,10 @@ kotlin {
     }
     if (providers.gradleProperty("audioBrowserTests").orNull == "true") {
         sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/wasmBrowserTest/kotlin")
-        wasmJs { browser { testTask { useKarma { useChromeHeadless() } } } }
+        wasmJs { browser { testTask {
+            inputs.dir(project.file("karma.config.d")).withPropertyName("audioBrowserConfiguration")
+            inputs.property("browserExecutable", providers.environmentVariable("CHROME_BIN").orElse("system"))
+            useKarma { useChromeHeadless() }
+        } } }
     }
 }

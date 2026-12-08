@@ -74,6 +74,7 @@ internal class NativeAudio(val abi: NativeAudioAbi, val id: ULong, options: Audi
         }
     }
     override suspend fun openOutput(options: AudioStreamOptions): AudioOutput = stream(false, options)
+    override suspend fun openMixer(options: AudioMixerOptions): AudioMixer = openAudioMixer(lifetime, scope, options) { openOutput(options.output) }
     override suspend fun openInput(options: AudioStreamOptions): AudioInput = stream(true, options)
     override suspend fun closeAndJoin() = lifetime.close(before = { scope.cancel(); abi.close(id); pulse.signal() }) {
         scope.coroutineContext[Job]?.join()

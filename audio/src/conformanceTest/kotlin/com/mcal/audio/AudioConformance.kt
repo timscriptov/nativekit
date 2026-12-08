@@ -10,6 +10,79 @@ import kotlinx.atomicfu.atomic
 internal class AudioConformance(private val outputId: String?, private val inputId: String?) {
     private fun output(queue: Int = 1024, channels: Int = 2) = AudioStreamOptions(outputId,48000,channels,2048,queue)
     private fun input(queue: Int = 128) = AudioStreamOptions(inputId,48000,1,2048,queue)
+    suspend fun mixedSourcesConvertAndDrainThroughTheBackend() = withTimeout(20000) {
+        val runtime = AudioRuntime.open(AudioRuntimeOptions(maximumStreams = 1))
+        try {
+            val mixer = runtime.openMixer(AudioMixerOptions(output = output(), blockFrames = 128, maximumChannels = 2))
+            assertEquals(PcmFormat(48000, 2), mixer.format)
+            val first = mixer.openChannel(PcmFormat(24000, 1), AudioMixerChannelOptions(queueFrames = 128))
+            val second = mixer.openChannel(PcmFormat(48000, 2), AudioMixerChannelOptions(queueFrames = 128))
+            assertTrue(runtime.activate())
+            coroutineScope {
+                val a = launch {
+                    first.writeFully(FloatArray(2400) { (.05 * sin(it * 2 * PI * 440 / 24000)).toFloat() })
+                    first.finish()
+                }
+                val b = launch {
+                    second.writeFully(FloatArray(9600) { (.05 * sin((it / 2) * 2 * PI * (if (it % 2 == 0) 220 else 330) / 48000)).toFloat() })
+                    second.finish()
+                }
+                a.join(); b.join(); first.drain(); second.drain()
+            }
+            assertEquals(4800, first.stats().submittedOutputFrames); assertEquals(4800, second.stats().submittedOutputFrames)
+            assertEquals(AudioMixerChannelState.Finished, first.state.value); assertEquals(AudioMixerChannelState.Finished, second.state.value)
+            val stats = mixer.stats()
+            assertTrue(stats.submittedFrames in 4800L..9600L); assertTrue(stats.processedFrames >= stats.submittedFrames)
+            assertEquals(stats.submittedFrames, mixer.levels().frames)
+            assertEquals(4800, first.levels().frames); assertEquals(4800, second.levels().frames)
+            assertTrue(mixer.levels().peak.all { it > .01f && it < .2f })
+            runtime.closeAndJoin()
+            assertEquals(AudioStreamState.Closed, mixer.state.value)
+            assertEquals(AudioMixerChannelState.Closed, first.state.value); assertEquals(AudioMixerChannelState.Closed, second.state.value)
+            assertEquals(0, mixer.bufferBytes)
+            println("NATIVEKIT_MIXER_BACKEND_DONE submitted=${stats.submittedFrames} sourceFrames=4800,4800 closed=true")
+        } finally { runtime.closeAndJoin() }
+    }
+    suspend fun openingMixerAndParentCloseRace() = withTimeout(30000) {
+        repeat(8) {
+            val runtime = AudioRuntime.open(AudioRuntimeOptions(maximumStreams = 1))
+            try {
+                coroutineScope {
+                    val opening = async { runCatching { runtime.openMixer(AudioMixerOptions(output = output(128))) } }
+                    yield(); runtime.closeAndJoin()
+                    val result = opening.await()
+                    result.getOrNull()?.let { mixer ->
+                        assertEquals(AudioStreamState.Closed, mixer.state.value); assertEquals(0, mixer.bufferBytes); mixer.closeAndJoin()
+                    }
+                    result.exceptionOrNull()?.let { error -> assertTrue(error is CancellationException || error is AudioException && error.kind == AudioFailure.Closed, "$error") }
+                }
+            } finally { runtime.closeAndJoin() }
+        }
+        println("NATIVEKIT_MIXER_OPEN_CLOSE_RACE_DONE attempts=8")
+    }
+    suspend fun ownerDestructionJoinsMixerAndBlockedProducer() = withTimeout(20000) {
+        val parent = CoroutineScope(currentCoroutineContext() + SupervisorJob(currentCoroutineContext()[Job]))
+        val lifecycle = Lifecycle(LifecycleState.Resumed); val owner = AudioOwner(parent, lifecycle)
+        try {
+            val runtime = parent.async(owner) { AudioRuntime.open() }.await()
+            val mixer = runtime.openMixer(AudioMixerOptions(output = output(128), blockFrames = 128))
+            val source = mixer.openChannel(PcmFormat(48000, 1), AudioMixerChannelOptions(queueFrames = 128))
+            runtime.activate()
+            coroutineScope {
+                val entered = CompletableDeferred<Unit>()
+                val producer = async {
+                    val data = FloatArray(8192) { .1f }
+                    runCatching { entered.complete(Unit); while (true) source.writeFully(data) }
+                }
+                entered.await(); delay(20)
+                lifecycle.moveTo(LifecycleState.Destroyed); owner.closeAndJoin()
+                assertEquals(AudioFailure.Closed, (producer.await().exceptionOrNull() as AudioException).kind)
+            }
+            assertEquals(AudioStreamState.Closed, mixer.state.value); assertEquals(AudioMixerChannelState.Closed, source.state.value)
+            assertEquals(0, mixer.channelCount); assertEquals(0, mixer.bufferBytes)
+            println("NATIVEKIT_MIXER_OWNER_DONE output=Closed channel=Closed bytes=0 producerStopped=true")
+        } finally { owner.closeAndJoin(); parent.cancel(); parent.coroutineContext[Job]?.join() }
+    }
     suspend fun outputAndDevices() = withTimeout(20000) {
         val runtime=AudioRuntime.open()
         try {

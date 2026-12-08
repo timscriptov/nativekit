@@ -63,6 +63,14 @@ public class PcmChannelMatrix(
 
 public data class PcmConversion(public val consumedFrames: Int, public val producedFrames: Int, public val finished: Boolean)
 
+internal fun pcmLookahead(input: PcmFormat, output: PcmFormat, options: PcmConversionOptions): Int =
+    if (input.sampleRate == output.sampleRate) 0 else ceil(options.filterHalfTaps * max(1.0, input.sampleRate.toDouble() / output.sampleRate)).toInt()
+internal fun pcmConversionBytes(input: PcmFormat, output: PcmFormat, options: PcmConversionOptions, matrix: PcmChannelMatrix): Long {
+    val radius = pcmLookahead(input, output, options)
+    return matrix.bufferBytes + if (radius == 0) 0L else
+        (options.phaseCount + 1L) * (radius * 2 + 1) * 4 + (radius * 2 + 3L) * output.channels * 4 + output.channels * 8L
+}
+
 /** Bounded, streaming Float32 sample-rate/channel conversion, shared by Native and Wasm.
  * Serialize process/reset on one worker. Caller arrays are never retained.
  *
@@ -81,12 +89,11 @@ public class PcmConverter(
     private val sameRate = inputFormat.sampleRate == outputFormat.sampleRate
     private val phases = options.phaseCount
     /** Source frames needed beyond the next output's source position; zero for equal rates. */
-    public val lookaheadFrames: Int = if (sameRate) 0 else ceil(options.filterHalfTaps * max(1.0, inputFormat.sampleRate.toDouble() / outputFormat.sampleRate)).toInt()
+    public val lookaheadFrames: Int = pcmLookahead(inputFormat, outputFormat, options)
     private val taps = if (sameRate) 0 else lookaheadFrames * 2 + 1
     private val capacity = if (sameRate) 0 else taps + 2
     /** Retained PCM, coefficient and scratch arrays, excluding objects and caller arrays. */
-    public val bufferBytes: Long = matrix.bufferBytes + if (sameRate) 0L else
-        (phases + 1L) * taps * 4 + capacity.toLong() * outputFormat.channels * 4 + outputFormat.channels * 8L
+    public val bufferBytes: Long = pcmConversionBytes(inputFormat, outputFormat, options, matrix)
     private val coefficients: FloatArray
     private val history: FloatArray
     private val sums: DoubleArray

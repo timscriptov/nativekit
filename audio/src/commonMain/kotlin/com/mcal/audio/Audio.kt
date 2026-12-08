@@ -68,6 +68,8 @@ public interface AudioRuntime : AsyncCloseable {
     public val capabilities: AudioCapabilities
     public suspend fun devices(refresh: Boolean = false): AudioDeviceCatalog
     public suspend fun openOutput(options: AudioStreamOptions = AudioStreamOptions()): AudioOutput
+    /** One owned device output with bounded, independently controlled PCM sources. */
+    public suspend fun openMixer(options: AudioMixerOptions = AudioMixerOptions()): AudioMixer
     /** Requests microphone permission through the SDK/browser host where necessary. */
     public suspend fun openInput(options: AudioStreamOptions = AudioStreamOptions()): AudioInput
     /** Browser autoplay permission is tied to a user gesture. Native runtimes return true. */

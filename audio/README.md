@@ -77,8 +77,55 @@ state below `1e-20` is zeroed to finish inaudible tails.
 
 Serialize processing, configuration, metering and reset on one processing worker.
 Processors retain no caller arrays and do not schedule device callbacks. The
-limiter has instantaneous attack, exponential release and zero lookahead. Mixer
-routing and runtime-owned effect scheduling remain under development.
+limiter has instantaneous attack, exponential release and zero lookahead.
+
+`AudioRuntime.openMixer()` opens one owned device output with independently
+controlled PCM sources. The runtime and its SDK window owner close the mixer,
+sources, pending opens and processing workers together. Applications use the
+same API on Native and Wasm; no application platform adapter is required.
+
+```kotlin
+val mixer = runtime.openMixer()
+runtime.activate() // From a user action when the browser requires audio activation.
+val source = mixer.openChannel(sourceFormat)
+source.setGainDb(-3.0, rampFrames = 240)
+source.writeFully(sourcePcm)
+source.finish()
+source.drain()
+source.closeAndJoin()
+```
+
+Sources can have different sample rates and channel counts; their converter and
+channel matrix run on the mixer's worker. Each has a bounded source-frame queue,
+gain ramps, stereo balance, pause, mute and peak/RMS metering. Pause retains queued
+data and applies backpressure to writers. Mute advances the source while contributing
+silence. Starvation inserts silence alongside active sources without skipping
+future source samples. Idle mixers wait for work. Controls affect the next block;
+already rendered or submitted samples cannot be retracted. Coefficient construction
+runs outside mixer/runtime registry locks.
+
+The master has gain ramps, a linked-channel peak limiter (enabled by default) and
+metering. Accumulation uses Double precision before converting to Float32. No
+application callback or managed DSP runs on the hardware audio callback. DSP time
+advances with processed source/output frames. General effect insertion and more
+advanced bus routing remain separate higher-level work; the standalone processors
+above can also process source PCM before it is queued.
+
+`finish()` ends a source without discarding buffered samples. Its `Finished` state
+means the entire converted source reached the output queue. `source.drain()` waits
+for the accepted source prefix to be submitted and then reach the OS render
+callback. Resampling requires future source frames for lookahead, or `finish()`
+to flush the last frames. `mixer.drain()` snapshots output already rendered; it
+does not flush unfinished sources. Neither operation promises physical speaker
+completion. Closing a source also cancels its pending OS-drain wait while keeping
+other sources alive. Submitted data may still play after source close.
+
+Source queues, conversion tables/history, processing buffers and meters count
+against both mixer and runtime storage budgets. Logical channels do not consume
+extra physical stream slots. Pending resource opens are bounded separately.
+Closing a source retires it, releases its storage lease and drops its large array
+references, so keeping a closed source object does not keep its PCM buffers alive.
+Output failure is observed even when every source is idle; reopening is explicit.
 
 `PcmConverter` converts interleaved Float32 between sample rates and channel
 counts using the same common implementation on Native and Wasm. Equal rates use
@@ -153,8 +200,8 @@ bounded. A lost, rerouted or invalidated device terminates that stream; reopenin
 is explicit. The engine does not silently switch or restart a microphone.
 
 Native driver compilation and tests do not establish device behavior on another
-OS. Apple audio-session and microphone permission integration remain unfinished,
-as does the higher-level mixer. Android device execution and
+OS. Apple audio-session and microphone permission integration remain unfinished.
+Android device execution and
 Apple/Windows host execution have not been verified.
 
 Linux uses CPAL's ALSA backend and requires the system `libasound` runtime. ALSA

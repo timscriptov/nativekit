@@ -47,6 +47,7 @@ private class BrowserAudio(options: AudioRuntimeOptions) : AudioRuntime {
         } catch (error: Throwable) { withContext(NonCancellable) { stream?.closeAndJoin() };throw error }
     }
     override suspend fun openOutput(options: AudioStreamOptions): AudioOutput = stream(false,options)
+    override suspend fun openMixer(options: AudioMixerOptions): AudioMixer = openAudioMixer(lifetime, scope, options) { openOutput(options.output) }
     override suspend fun openInput(options: AudioStreamOptions): AudioInput = stream(true,options)
     override suspend fun closeAndJoin() = lifetime.close(before = { scope.cancel();pulse.signal() }) {
         scope.coroutineContext[Job]?.join();bridge.close().await()

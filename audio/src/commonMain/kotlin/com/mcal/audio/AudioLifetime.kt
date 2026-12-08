@@ -12,6 +12,7 @@ internal class AudioLifetime(private val options: AudioRuntimeOptions) {
     private var completion: CompletableDeferred<Unit>? = null
     private var bytes = 0
     private var streams = 0
+    private var pendingOpens = 0
     val isClosing: Boolean get() = synchronized(lock) { completion != null }
     fun alive() { if (isClosing) throw closed() }
     fun <T : AsyncCloseable> create(block: () -> T): T = synchronized(lock) {
@@ -25,6 +26,19 @@ internal class AudioLifetime(private val options: AudioRuntimeOptions) {
             throw AudioException(AudioFailure.Limit, "Audio streams exceed their count or PCM storage budget")
         streams++; bytes += amount
         AudioLease { synchronized(lock) { streams--; bytes -= amount } }
+    }
+    fun reserveBytes(amount: Long): AudioLease = synchronized(lock) {
+        if (completion != null) throw closed()
+        require(amount >= 0)
+        if (amount > options.maximumBufferBytes - bytes) throw AudioException(AudioFailure.Limit, "Audio storage budget exceeded")
+        bytes += amount.toInt()
+        AudioLease { synchronized(lock) { bytes -= amount.toInt() } }
+    }
+    fun reservePending(): AudioLease = synchronized(lock) {
+        if (completion != null) throw closed()
+        if (pendingOpens >= 64) throw AudioException(AudioFailure.Limit, "Too many pending audio opens")
+        pendingOpens++
+        AudioLease { synchronized(lock) { pendingOpens-- } }
     }
     fun retire(resource: AsyncCloseable) { synchronized(lock) { children.removeAll { it === resource } } }
     suspend fun close(before: () -> Unit, after: suspend () -> Unit) = withContext(NonCancellable) {
@@ -48,10 +62,10 @@ internal class AudioLease(private val releaseSlot: () -> Unit) {
     private val released = atomic(false)
     fun release() { if (released.compareAndSet(false, true)) releaseSlot() }
 }
-private class PendingAudio<T : AudioStream>(val task: Deferred<T>, val lease: AudioLease, val result: kotlinx.atomicfu.AtomicRef<T?>) : AsyncCloseable {
+private class PendingAudio<T : AsyncCloseable>(val task: Deferred<T>, val lease: AudioLease?, val result: kotlinx.atomicfu.AtomicRef<T?>, val pendingSlot: AudioLease? = null) : AsyncCloseable {
     override suspend fun closeAndJoin(): Unit = withContext(NonCancellable) {
         try { task.cancel(); task.join(); result.getAndSet(null)?.closeAndJoin(); Unit }
-        finally { lease.release() }
+        finally { lease?.release(); pendingSlot?.release() }
     }
 }
 internal suspend fun <T : AudioStream> openAudio(lifetime: AudioLifetime, scope: CoroutineScope, options: AudioStreamOptions, block: suspend (AudioLease) -> T): T {
@@ -61,9 +75,21 @@ internal suspend fun <T : AudioStream> openAudio(lifetime: AudioLifetime, scope:
         try { PendingAudio(scope.async(start = CoroutineStart.LAZY) { block(lease).also { result.value = it } }, lease, result) }
         catch (error: Throwable) { lease.release(); throw error }
     }
+    return awaitAudio(lifetime, pending)
+}
+internal suspend fun <T : AsyncCloseable> openAudioResource(lifetime: AudioLifetime, scope: CoroutineScope, block: suspend () -> T): T {
+    val pending = lifetime.create {
+        val slot = lifetime.reservePending()
+        val result = atomic<T?>(null)
+        try { PendingAudio(scope.async(start = CoroutineStart.LAZY) { block().also { result.value = it } }, null, result, slot) }
+        catch (error: Throwable) { slot.release(); throw error }
+    }
+    return awaitAudio(lifetime, pending)
+}
+private suspend fun <T : AsyncCloseable> awaitAudio(lifetime: AudioLifetime, pending: PendingAudio<T>): T {
     try { pending.task.start(); return pending.task.await() }
     catch (error: Throwable) {
         withContext(NonCancellable) { try { pending.closeAndJoin() } catch (close: Throwable) { if (close !== error) error.addSuppressed(close) } }
         throw error
-    } finally { lifetime.retire(pending) }
+    } finally { lifetime.retire(pending); pending.pendingSlot?.release() }
 }
