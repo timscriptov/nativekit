@@ -18,6 +18,12 @@ nativekit-zip = { path = "../zip/native" }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 nativekit-net = { path = "../net/native" }
 nativekit-audio = { path = "../audio/native" }
+nativekit-media = { path = "../media/native" }
+
+# Cargo applies dependency patches only from the top-level workspace. Keep the
+# media source's 64-bit seek/history fix when it is embedded in this runtime.
+[patch.crates-io]
+symphonia-core = { path = "../media/native/vendor/symphonia-core" }
 
 [profile.release]
 lto = "thin"

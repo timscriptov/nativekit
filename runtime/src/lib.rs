@@ -1,4 +1,4 @@
-//! One native binary for graphics, fonts, QR, ZIP, networking and audio.
+//! One native binary for graphics, fonts, QR, ZIP, networking, audio and media.
 //! Keeping their entry points reachable also permits one Apple static archive,
 //! with one copy of the Rust runtime.
 
@@ -18,6 +18,7 @@ pub extern "C" fn nk_runtime_abi_version() -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *const c_void {
     use nativekit_audio::ffi::*;
+    use nativekit_media::ffi::*;
     use nativekit_net::ffi::*;
     use nativekit_qr::*;
     use nativekit_renderer::native::*;
@@ -148,6 +149,14 @@ pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *c
         nk_audio_output_write,
         nk_audio_input_read,
         nk_audio_android_initialize,
+        nk_media_abi_version,
+        nk_media_error_copy_json,
+        nk_media_decoder_open,
+        nk_media_decoder_info_json,
+        nk_media_decoder_read,
+        nk_media_decoder_seek,
+        nk_media_decoder_stop,
+        nk_media_decoder_destroy,
     )
 }
 
@@ -163,6 +172,7 @@ mod tests {
             "nk_zip_abi_version",
             "nk_net_abi_version",
             "nk_audio_abi_version",
+            "nk_media_abi_version",
         ] {
             let entry = unsafe { nk_runtime_lookup(name.as_ptr(), name.len()) };
             assert!(!entry.is_null());
@@ -246,6 +256,134 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, 21);
+    }
+
+    #[test]
+    fn media_entries_retain_the_decoder_and_patched_source_in_the_shared_binary() {
+        let header = include_str!("../../media/native/include/nativekit_media.h");
+        let mut count = 0;
+        for line in header.lines().filter(|line| {
+            line.starts_with("int64_t nk_media_") || line.starts_with("uint32_t nk_media_")
+        }) {
+            let name = line.split_once(' ').unwrap().1.split_once('(').unwrap().0;
+            assert!(
+                !unsafe { nk_runtime_lookup(name.as_ptr(), name.len()) }.is_null(),
+                "Missing {name}"
+            );
+            count += 1;
+        }
+        assert_eq!(count, 8);
+        // These are the two large-stream fixes required by Media on 32-bit hosts.
+        // The lockfile assertion prevents a registry core from silently replacing them.
+        let lock = include_str!("../Cargo.lock");
+        let core = lock
+            .split("[[package]]")
+            .find(|entry| entry.contains("name = \"symphonia-core\""))
+            .unwrap();
+        assert!(core.contains("version = \"0.6.1\""));
+        assert!(!core.contains("source ="));
+    }
+
+    #[test]
+    fn shared_media_lookup_decodes_seeks_and_quiesces_its_source() {
+        use nativekit_media::ffi::{NkMediaRead, NkMediaSource};
+        struct Source {
+            wave: Vec<u8>,
+            reads: usize,
+        }
+        unsafe extern "C" fn read(
+            context: usize,
+            position: u64,
+            output: *mut u8,
+            length: u64,
+        ) -> i64 {
+            let source = unsafe { &mut *(context as *mut Source) };
+            if length > 65536 {
+                return -1;
+            }
+            source.reads += 1;
+            let start = (position as usize).min(source.wave.len());
+            let count = (length as usize).min(17).min(source.wave.len() - start);
+            unsafe {
+                std::ptr::copy_nonoverlapping(source.wave.as_ptr().add(start), output, count)
+            };
+            count as i64
+        }
+        fn address(name: &str) -> *const c_void {
+            let result = unsafe { nk_runtime_lookup(name.as_ptr(), name.len()) };
+            assert!(!result.is_null(), "Missing {name}");
+            result
+        }
+        let open: unsafe extern "C" fn(*const NkMediaSource, *const u8, u64, *mut u64) -> i64 =
+            unsafe { std::mem::transmute(address("nk_media_decoder_open")) };
+        let decode: unsafe extern "C" fn(u64, *mut f32, u64, *mut NkMediaRead) -> i64 =
+            unsafe { std::mem::transmute(address("nk_media_decoder_read")) };
+        let seek: unsafe extern "C" fn(u64, u64, *mut u64) -> i64 =
+            unsafe { std::mem::transmute(address("nk_media_decoder_seek")) };
+        let stop: extern "C" fn(u64) -> i64 =
+            unsafe { std::mem::transmute(address("nk_media_decoder_stop")) };
+        let destroy: extern "C" fn(u64) -> i64 =
+            unsafe { std::mem::transmute(address("nk_media_decoder_destroy")) };
+        let mut wave = Vec::new();
+        wave.extend_from_slice(b"RIFF");
+        wave.extend_from_slice(&((36 + 64 * 2) as u32).to_le_bytes());
+        wave.extend_from_slice(b"WAVEfmt ");
+        wave.extend_from_slice(&16u32.to_le_bytes());
+        wave.extend_from_slice(&1u16.to_le_bytes());
+        wave.extend_from_slice(&1u16.to_le_bytes());
+        wave.extend_from_slice(&48000u32.to_le_bytes());
+        wave.extend_from_slice(&96000u32.to_le_bytes());
+        wave.extend_from_slice(&2u16.to_le_bytes());
+        wave.extend_from_slice(&16u16.to_le_bytes());
+        wave.extend_from_slice(b"data");
+        wave.extend_from_slice(&128u32.to_le_bytes());
+        for frame in 0i16..64 {
+            wave.extend_from_slice(&(frame * 257 - 8192).to_le_bytes());
+        }
+        let mut input = Source { wave, reads: 0 };
+        let descriptor = NkMediaSource {
+            size: input.wave.len() as u64,
+            context: &mut input as *mut Source as usize,
+            read_at: Some(read),
+        };
+        let mut handle = 0;
+        assert_eq!(
+            unsafe { open(&descriptor, std::ptr::null(), 0, &mut handle) },
+            0
+        );
+        assert_ne!(handle, 0);
+        let mut pcm = [0f32; 64];
+        let mut info = NkMediaRead::default();
+        assert_eq!(
+            unsafe { decode(handle, pcm.as_mut_ptr(), 64, &mut info) },
+            0
+        );
+        assert_eq!(info.frames, 64);
+        for (frame, sample) in pcm.iter().enumerate() {
+            let expected = (frame as f32 * 257.0 - 8192.0) / 32768.0;
+            assert!((sample - expected).abs() < 0.000001);
+        }
+        let mut actual = 0;
+        assert_eq!(unsafe { seek(handle, 37, &mut actual) }, 0);
+        assert_eq!(actual, 37);
+        assert_eq!(
+            unsafe { decode(handle, pcm.as_mut_ptr(), 16, &mut info) },
+            0
+        );
+        assert_eq!(info.position_frames, 37);
+        assert_eq!(info.frames, 16);
+        assert_eq!(stop(handle), 0);
+        assert_eq!(
+            unsafe { decode(handle, pcm.as_mut_ptr(), 16, &mut info) },
+            -1
+        );
+        assert_eq!(destroy(handle), 0);
+        let closed_reads = input.reads;
+        assert_eq!(
+            unsafe { decode(handle, pcm.as_mut_ptr(), 16, &mut info) },
+            -1
+        );
+        assert_eq!(input.reads, closed_reads);
     }
 
     #[test]

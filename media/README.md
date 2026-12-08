@@ -58,9 +58,10 @@ have a 30-second watchdog, which terminates the worker on an unresponsive driver
 
 Build the native library with `media/native/Cargo.toml` and make
 `libnativekit_media.so`, `libnativekit_media.dylib` or `nativekit_media.dll`
-available to the host loader (or link these ABI exports into the shared SDK
-runtime). The shared runtime is searched first. This module has not yet been
-added to the shared runtime packaging.
+available to the host loader, or build `runtime/Cargo.toml` to embed these ABI
+exports in the shared SDK library. The shared runtime is searched first. Its
+source now includes Media; pinned published archives still predate these changes
+and remain unchanged until the next SDK release.
 
 For Wasm, package the three modules from
 `src/wasmJsMain/resources/nativekit/media` together with `nativekit-media.wasm`

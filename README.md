@@ -499,8 +499,8 @@ NATIVEKIT_WGPU_LIBRARY="$PWD/renderer/target/debug/libnativekit_renderer.so" \
   ./gradlew :rhi:linuxX64Test -PwgpuTests=true
 ```
 
-`runtime` source bundles the independently usable graphics, text, QR, ZIP, networking
-and audio crates into one native binary. Network/audio source changes await a future
+`runtime` source bundles the independently usable graphics, text, QR, ZIP, networking,
+audio and media crates into one native binary. Network/audio/media source changes await a future
 SDK release; the existing pinned runtime archives are unchanged. Build it with
 `cargo build --locked --manifest-path runtime/Cargo.toml`
 and pass the same library path to their typed factories. The loaders validate the runtime ABI and resolve
