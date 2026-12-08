@@ -44,6 +44,43 @@ microphone access through the application plugin and use the same common API.
 Creating a window without using audio does not load or initialize the audio driver.
 Initialization errors are returned by the audio open operation.
 
+`PcmEffect` provides the same stateful processors in common code on Native and
+Wasm: gain with frame-counted ramps, stereo balance, eight biquad filter types,
+feedback echo, a linked-channel peak limiter and peak/RMS metering. Chains retain
+processor state between blocks, flatten nested chains, limit the total to 32
+stages and reject repeated processor instances. Use distinct processors for
+independent signals. Reset clears history and completes pending parameter ramps
+at their target. Filter equations follow the
+[W3C Audio EQ Cookbook](https://www.w3.org/TR/audio-eq-cookbook/).
+
+For PCM already matching the output's negotiated format:
+
+```kotlin
+val meter = PcmLevelMeter(output.format)
+val effects = PcmEffectChain(output.format, listOf(
+    PcmGain(output.format, gainDb = -3.0),
+    PcmBiquad(output.format, PcmBiquadSettings(PcmBiquadType.LowPass, 3000.0)),
+    PcmPeakLimiter(output.format),
+    meter,
+))
+effects.process(pcm)
+output.writeFully(pcm)
+val levels = meter.levels(resetAfterRead = true)
+```
+
+Processing modifies only the requested frame range of the caller's array. It
+rejects non-finite input before changing history and preserves finite effect
+headroom above 1; the limiter or output driver bounds the final signal. Echo
+checks its retained sample budget before allocation. `bufferBytes` reports state
+arrays, excluding object overhead and caller storage. Very small filter/echo
+state below `1e-20` is zeroed to finish inaudible tails.
+
+Serialize processing, configuration, metering and reset on one processing worker.
+Processors retain no caller arrays and do not schedule device callbacks. The
+limiter has instantaneous attack, exponential release and zero lookahead. Mixer
+routing, automatic sample-rate conversion and runtime-owned effect scheduling
+remain under development.
+
 Offsets, counts and positions are whole frames. `write` accepts a prefix and waits
 when its queue is full; `writeFully` sends the entire region. Cancellation can
 leave an accepted prefix queued. `drain` waits for rendering into the OS callback,
@@ -75,7 +112,7 @@ is explicit. The engine does not silently switch or restart a microphone.
 
 Native driver compilation and tests do not establish device behavior on another
 OS. Apple audio-session and microphone permission integration remain unfinished,
-as do the higher-level mixer and effects APIs. Android device execution and
+as does the higher-level mixer. Android device execution and
 Apple/Windows host execution have not been verified.
 
 Linux uses CPAL's ALSA backend and requires the system `libasound` runtime. ALSA
