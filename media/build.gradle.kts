@@ -1,6 +1,9 @@
 @file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 plugins { alias(libs.plugins.kotlin.multiplatform) }
+apply(from = "browser-resources.gradle.kts")
+val browserResources = tasks.named<Jar>("mediaResourcesJar")
+publishing.publications.withType<MavenPublication>().matching { it.name == "kotlinMultiplatform" }.configureEach { artifact(browserResources) }
 kotlin {
     sourceSets.commonMain.dependencies {
         api(project(":io")); api(project(":audio")); implementation(libs.atomicfu); implementation(libs.serialization.json)
@@ -24,6 +27,10 @@ kotlin {
     if (providers.gradleProperty("mediaBrowserTests").orNull == "true") {
         sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/wasmBrowserTest/kotlin")
         wasmJs { browser { testTask {
+            dependsOn(browserResources)
+            val resources=layout.buildDirectory.dir("browser-resources/nativekit/media")
+            inputs.dir(resources).withPropertyName("mediaBrowserDriver")
+            environment("NATIVEKIT_MEDIA_TEST_ASSETS",resources.get().asFile.absolutePath)
             inputs.dir(project.file("karma.config.d"));
             inputs.property("browserExecutable", providers.environmentVariable("CHROME_BIN").orElse("system"))
             useKarma { useChromeHeadless() }

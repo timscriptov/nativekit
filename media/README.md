@@ -64,28 +64,38 @@ exports in the shared SDK library. The shared runtime is searched first. Its
 source now includes Media; pinned published archives still predate these changes
 and remain unchanged until the next SDK release.
 
-For Wasm, package the three modules from
-`src/wasmJsMain/resources/nativekit/media` together with `nativekit-media.wasm`
-at `nativekit/media/` relative to the application's base URL. Build the raw Rust
-Wasm with a 128 MiB memory maximum, then instrument asynchronous imports:
+The NativeKit browser application plugin automatically includes Media's resource
+JAR when Media is in the resolved SDK dependency graph, including transitive
+dependencies. It installs the decoder, three worker/bridge modules, license
+notices and source availability information at `nativekit/media/`. Applications
+do not need Rust, Binaryen or application-owned worker/build adapters. Missing
+driver resources fail the resource task before replacing its previous output.
+
+When building the SDK itself from sources, use Rust 1.93.1 with the
+`wasm32-unknown-unknown` target and Binaryen 134.a:
 
 ```sh
-BINARYEN_CORES=1 wasm-opt nativekit_media.wasm -O2 --asyncify \
-  --pass-arg=asyncify-imports@nativekit_media_host.read_at \
-  --mvp-features --enable-reference-types --enable-multivalue \
-  --enable-bulk-memory --enable-sign-ext --enable-mutable-globals \
-  -o nativekit-media.wasm
+./gradlew :media:mediaResourcesJar -PdevTarget=wasmJs \
+  -Pnativekit.wasmOpt=/path/to/binaryen-134.a/bin/wasm-opt --max-workers=1
 ```
 
-Use Binaryen 134.a and Rust 1.93.1 with the locked dependencies. Indirect calls
-must be instrumented too. No shared-memory HTTP headers or JSPI are required.
-Keep the engine's dependency licenses with packaged drivers. Publishing and
-host package integration are separate from compiling these Kotlin bindings.
+`buildMediaBrowserResources` runs Cargo with locked dependencies, a 128 MiB
+linear-memory maximum and one compiler job. It instruments asynchronous source
+imports and indirect calls with Asyncify. The complete resource tree is installed
+atomically under `build/browser-resources`; a failed compiler or transform keeps
+the previous tree. `mediaResourcesJar` archives it reproducibly. Cargo's cache can
+be moved with `-Pnativekit.mediaCargoTargetDir=/absolute/path`; ordinary Kotlin
+compilation does not run either tool. Gradle `--offline` also applies to Cargo.
+
+No shared-memory HTTP headers or JSPI are required. The bundle contains notices
+for compiled Cargo packages, Cargo.lock, the modified MPL-2.0 core source and Rust
+standard-library attribution. Browser compilation and tests use these source-built
+resources; public distribution remains deferred until the next SDK release.
 
 Conformance tests use `-PmediaNativeTests=true` (Linux driver on
-`LD_LIBRARY_PATH`) or `-PmediaBrowserTests=true` (Chrome plus
-`NATIVEKIT_MEDIA_TEST_ASSETS` pointing to the three modules and instrumented
-Wasm). `node media/native/tests/worker-engine.mjs <instrumented.wasm> <fixtures>`
+`LD_LIBRARY_PATH`) or `-PmediaBrowserTests=true` (Chrome and the source-build tools
+above). Browser tests build and serve the same resource bundle automatically.
+`node media/native/tests/worker-engine.mjs <instrumented.wasm> <fixtures>`
 also exercises all ten codec fixtures from the native engine tests with genuinely
 asynchronous short input reads and seeks through the instrumented decoder.
 
@@ -120,9 +130,9 @@ or close its dependent Audio owner; these calls fail with `MediaFailure.Busy`
 before modifying either owner.
 
 Real window tests opt into `mediaHostTests` together with `linuxHostTests` or
-`browserHostTests`; use drivers built from current sources. Browser Media tests
-still need `NATIVEKIT_MEDIA_TEST_ASSETS` until automatic resource integration is
-implemented. Older pinned native archives do not include Media.
+`browserHostTests`; use drivers built from current sources. Browser Media host
+tests automatically include the source-built Media resources. Older pinned native
+archives do not include Media.
 
 ## Audio player
 

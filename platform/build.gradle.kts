@@ -257,6 +257,12 @@ kotlin {
                 }
             })
             from(rootProject.layout.projectDirectory.dir("text/src/resources"))
+            if (providers.gradleProperty("mediaHostTests").orNull == "true") {
+                evaluationDependsOn(":media")
+                val media=rootProject.project(":media").tasks.named("mediaResourcesJar")
+                dependsOn(media)
+                from(media.map { rootProject.zipTree(it.outputs.files.singleFile) })
+            }
         }
         wasmJs { browser { testTask {
             dependsOn(prepareAssets)

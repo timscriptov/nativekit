@@ -312,9 +312,16 @@ Run `./gradlew wasmJsBrowserDevelopmentRun` for development or
 `./gradlew wasmJsBrowserDistribution` for deployable files. Serve the entire
 `build/dist/wasmJs/productionExecutable/` directory over HTTPS, or localhost
 during development. Renderer/text engines, fonts and their licenses are included
-automatically. Adding matching `qr` or `zip` dependencies also includes their
+automatically. Adding matching `qr`, `zip` or `media` dependencies also includes their
 browser engines. Browser-only builds require JDK 17 and no Android SDK; both
 NativeKit application plugins may also coexist in an Android-enabled project.
+
+On the current source branch, Media's resource bundle is built from its locked
+Rust sources with Asyncify, worker modules, dependency notices and the modified
+MPL core source. The browser plugin follows transitive SDK dependencies and checks
+that the selected decoder resources are complete. Applications consume the ready
+resource JAR; Rust/Binaryen are needed only to [build the SDK itself](media/README.md).
+These Media changes have not been published yet.
 
 A fresh Maven-only application at `0.1.0-alpha.15`, with one common source file
 and no application platform adapters, passed camera preview, JPEG capture,

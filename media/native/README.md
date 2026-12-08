@@ -1,9 +1,10 @@
 # Media decoding engine
 
 This is the internal Rust decoding engine for the [common Media API](../README.md).
-Kotlin bindings, the owned player, video codecs, Opus, hardware decoding and
-application-host packaging are not supplied by this directory yet. Applications
-should not implement their own adapters around this internal ABI.
+The common Kotlin bindings, owned player and browser resource build live in the
+parent module. Video codecs, Opus and hardware decoding are not implemented yet.
+Applications should use the common API rather than implement adapters around this
+internal ABI.
 
 The engine uses [Symphonia 0.6.1](https://docs.rs/symphonia/0.6.1/symphonia/)
 (MPL-2.0) with its nonexperimental audio codecs and formats enabled. The engine's
@@ -56,7 +57,8 @@ source callback occurs. Error JSON is thread-local and must be copied immediatel
 
 The Wasm build exports the same decoder ABI plus a bounded call workspace and a
 synchronous source import for an SDK-owned worker. It needs no shared memory.
-The browser worker and Kotlin source bridge remain implementation work.
+The SDK browser worker and Kotlin source bridge use Asyncify for asynchronous IO;
+the parent module builds and packages them with this decoder automatically.
 
 Run the standalone engine tests with `cargo test --locked --manifest-path
 media/native/Cargo.toml`. The `system-tests` feature also requires

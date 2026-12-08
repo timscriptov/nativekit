@@ -178,19 +178,21 @@ public class NativeKitBrowserPlugin : Plugin<Project> {
         val resources = configurations.create("nativeKitBrowserResources") {
             it.isCanBeConsumed = false; it.isTransitive = false
         }
-        resources.dependencies.addAllLater(provider {
+        val sdkModules = provider {
             val selected = configurations.getByName(main.compileDependencyConfigurationName)
                 .incoming.resolutionResult.allComponents.mapNotNull { it.id as? ModuleComponentIdentifier }
                 .filter { it.group == "com.github.timscriptov.nativekit" }
             check(selected.all { it.version == version }) {
                 "NativeKit browser plugin and SDK libraries must use the same release ($version)"
             }
-            val modules = selected.map { it.module.removeSuffix("-wasm-js") }.toSet()
+            selected.map { it.module.removeSuffix("-wasm-js") }.toSet()
+        }
+        resources.dependencies.addAllLater(sdkModules.map { modules ->
             buildList {
                 add(dependencies.create("com.github.timscriptov.nativekit:rhi:$version:wasm-resources@jar"))
                 add(dependencies.create("com.github.timscriptov.nativekit:text:$version:wasm-resources@jar"))
                 add(dependencies.create("com.github.timscriptov.nativekit:text:$version:resources@jar"))
-                for (optional in listOf("qr", "zip")) if (optional in modules) {
+                for (optional in listOf("qr", "zip", "media")) if (optional in modules) {
                     add(dependencies.create("com.github.timscriptov.nativekit:$optional:$version:resources@jar"))
                 }
             }
@@ -200,13 +202,18 @@ public class NativeKitBrowserPlugin : Plugin<Project> {
             val rendererVersion = Properties().apply {
                 NativeKitBrowserPlugin::class.java.getResourceAsStream("/nativekit-runtime.properties")!!.use(::load)
             }.getProperty("rendererWasm.release").removePrefix("renderer-wasm-")
-            it.requiredPaths.set(listOf(
+            it.requiredPaths.set(sdkModules.map { modules -> listOf(
                 "nativekit/renderer/$rendererVersion/nativekit-renderer.mjs",
                 "nativekit/renderer/$rendererVersion/renderer_bg.wasm",
                 "nativekit/text/nativekit-text.wasm", "nativekit/text/nativekit-text-engine.mjs",
                 "fonts/Inter.ttf", "fonts/JetBrainsMono-Regular.ttf", "fonts/NotoSerif.ttf",
                 "fonts/NotoSansArabic.ttf", "fonts/NotoSansHebrew.ttf",
-            ))
+            ) + if ("media" in modules) listOf(
+                "nativekit/media/nativekit-media.mjs", "nativekit/media/nativekit-media-worker.mjs",
+                "nativekit/media/nativekit-media-engine.mjs", "nativekit/media/nativekit-media.wasm",
+                "nativekit/media/LICENSE.txt", "nativekit/media/SOURCE.txt", "nativekit/media/Cargo.lock",
+                "nativekit/media/licenses/dependencies.json",
+            ) else emptyList() })
             it.directory.set(layout.buildDirectory.dir("generated/nativekit/browser-resources"))
         }
         main.defaultSourceSet.resources.srcDir(prepare.flatMap { it.directory })
