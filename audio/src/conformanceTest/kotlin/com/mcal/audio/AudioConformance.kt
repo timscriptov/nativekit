@@ -10,6 +10,54 @@ import kotlinx.atomicfu.atomic
 internal class AudioConformance(private val outputId: String?, private val inputId: String?) {
     private fun output(queue: Int = 1024, channels: Int = 2) = AudioStreamOptions(outputId,48000,channels,2048,queue)
     private fun input(queue: Int = 128) = AudioStreamOptions(inputId,48000,1,2048,queue)
+    suspend fun deviceProcessedPlaybackClock() = withTimeout(20000) {
+        val runtime = AudioRuntime.open(AudioRuntimeOptions(maximumStreams = 1))
+        try {
+            val mixer = runtime.openMixer(AudioMixerOptions(output = output(2048), blockFrames = 128))
+            val source = mixer.openChannel(PcmFormat(24000, 1), AudioMixerChannelOptions(paused = true,
+                effects = listOf(PcmEffectSpec.Echo(32, dryGain = 1.0, wetGain = .5))))
+            source.writeFully(FloatArray(240) { (.05 * sin(it * 2 * PI * 440 / 24000)).toFloat() })
+            val before = source.playback()
+            assertEquals(0, before.sourceFrames); assertEquals(240, before.pendingSourceFrames); assertFalse(before.complete)
+            runtime.activate(); mixer.finish(); source.setPaused(false); mixer.drain()
+            val position = source.playback()
+            assertEquals(240, position.sourceFrames); assertEquals(10_000_000, position.sourceNanos)
+            assertEquals(480, position.convertedFrames); assertEquals(512, position.outputFrames)
+            assertEquals(0, position.pendingSourceFrames); assertEquals(0, position.pendingOutputFrames); assertTrue(position.complete)
+            assertTrue(position.clockNanos >= before.clockNanos); assertTrue(position.deviceLatencyNanos >= 0)
+            assertEquals(0, mixer.playbackHistoryFrames)
+            runtime.closeAndJoin()
+            assertEquals(AudioFailure.Closed, assertFailsWith<AudioException> { source.playback() }.kind)
+            println("NATIVEKIT_AUDIO_PLAYBACK_CLOCK_DONE source=240 nanos=10000000 converted=480 output=512 complete=true closed=true")
+        } finally { runtime.closeAndJoin() }
+    }
+    suspend fun playbackQueriesRaceRuntimeClose() = withTimeout(30000) {
+        var queries = 0
+        repeat(4) {
+            val runtime = AudioRuntime.open(AudioRuntimeOptions(maximumStreams = 1))
+            try {
+                val mixer = runtime.openMixer(AudioMixerOptions(output = output(128), blockFrames = 128))
+                val source = mixer.openChannel(PcmFormat(48000, 1), AudioMixerChannelOptions(queueFrames = 256))
+                runtime.activate()
+                coroutineScope {
+                    val producer = async(Dispatchers.Default) { runCatching { val data = FloatArray(8192) { .1f }; while (true) source.writeFully(data) } }
+                    val entered = List(2) { CompletableDeferred<Unit>() }
+                    val counts = entered.map { ready -> async(Dispatchers.Default) {
+                        var count = 0
+                        try {
+                            while (true) { source.playback(); mixer.stats(); count++; ready.complete(Unit); yield() }
+                        } catch (error: AudioException) { assertEquals(AudioFailure.Closed, error.kind) }
+                        count
+                    } }
+                    entered.forEach { it.await() }; runtime.closeAndJoin()
+                    queries += counts.awaitAll().sum()
+                    assertEquals(AudioFailure.Closed, (producer.await().exceptionOrNull() as AudioException).kind)
+                }
+            } finally { runtime.closeAndJoin() }
+        }
+        assertTrue(queries >= 8)
+        println("NATIVEKIT_AUDIO_CLOCK_CLOSE_RACE_DONE attempts=4 queries=$queries closed=true")
+    }
     suspend fun ownedEffectsFlushThroughTheBackend() = withTimeout(20000) {
         val runtime = AudioRuntime.open(AudioRuntimeOptions(maximumStreams = 1))
         try {

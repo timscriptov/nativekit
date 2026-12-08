@@ -54,6 +54,10 @@ class AudioMixerTest {
         var isClosed = false
         var closeCount = 0
         var activeDrains = 0
+        var afterWrite: (suspend () -> Unit)? = null
+        var extraDeviceFrames = 0L
+        var latencyNanos = 0L
+        var clockNanos = 0L
         private var error: AudioException? = null
         private fun alive() { if (isClosed) throw closed(); error?.let { throw it } }
         fun advance(frames: Long = submitted) { processed.value = minOf(frames, submitted) }
@@ -67,13 +71,14 @@ class AudioMixerTest {
             for (index in offsetFrames * format.channels until (offsetFrames + count) * format.channels) pcm += samples[index].coerceIn(-1f, 1f)
             submitted += count
             if (owner.autoProcess) processed.value = submitted
+            val hook = afterWrite; afterWrite = null; hook?.invoke()
             return count
         }
         override suspend fun drain() {
             alive(); val target = submitted; activeDrains++
             try { processed.first { it >= target }; alive() } finally { activeDrains-- }
         }
-        override suspend fun stats(): AudioStats { alive(); return AudioStats(submitted, minOf(processed.value, submitted), submitted, 0, 0, 0, 0) }
+        override suspend fun stats(): AudioStats { alive(); return AudioStats(submitted, minOf(processed.value, submitted), submitted + extraDeviceFrames, 0, 0, latencyNanos, clockNanos) }
         override suspend fun closeAndJoin() {
             if (isClosed) return
             isClosed = true; closeCount++; permit.value = true; processed.value = Long.MAX_VALUE
@@ -573,5 +578,173 @@ class AudioMixerTest {
             } finally { driver.closeAndJoin() }
         }
         assertContentEquals(render(128), render(1))
+    }
+
+    @Test fun playbackDoesNotAdvanceWhenOnlySubmissionOrDeviceSilenceAdvances() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono).also { it.autoProcess = false }
+        try {
+            val mixer = driver.openMixer(options()); val source = mixer.openChannel(mono)
+            source.writeFully(FloatArray(20) { .1f }); source.finish(); runCurrent()
+            val output = driver.outputs.single(); output.extraDeviceFrames = 10000; output.latencyNanos = 123456; output.clockNanos = 999999
+            assertEquals(AudioMixerChannelState.Finished, source.state.value)
+            val queued = source.playback()
+            assertEquals(0, queued.sourceFrames); assertEquals(0, queued.outputFrames)
+            assertEquals(20, queued.pendingSourceFrames); assertEquals(20, queued.pendingOutputFrames); assertFalse(queued.complete)
+            assertEquals(123456, queued.deviceLatencyNanos); assertEquals(999999, queued.clockNanos)
+            output.advance(8)
+            val prefix = source.playback()
+            assertEquals(8, prefix.sourceFrames); assertEquals(8, prefix.convertedFrames); assertEquals(8, prefix.outputFrames)
+            assertEquals(166666, prefix.sourceNanos); assertEquals(12, prefix.pendingSourceFrames)
+            output.advance(4) // A stale device snapshot must not rewind the position.
+            assertEquals(8, source.playback().sourceFrames)
+            output.advance(); source.drain()
+            val final = source.playback()
+            assertEquals(20, final.sourceFrames); assertEquals(0, final.pendingSourceFrames); assertEquals(0, final.pendingOutputFrames)
+            assertTrue(final.complete); assertEquals(0, mixer.playbackHistoryFrames)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun playbackMapsPartialDeviceWritesBeforeTheWholeBlockIsSubmitted() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono).also { it.autoProcess = false }
+        try {
+            val mixer = driver.openMixer(options()); val source = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true))
+            val output = driver.outputs.single(); output.afterWrite = { output.permit.value = false }
+            source.writeFully(FloatArray(16) { .1f }); source.finish(); source.setPaused(false); runCurrent()
+            assertEquals(7, source.stats().submittedOutputFrames); assertEquals(16, source.stats().renderedOutputFrames)
+            output.advance(3)
+            val partial = source.playback()
+            assertEquals(3, partial.sourceFrames); assertEquals(3, partial.outputFrames); assertFalse(partial.complete)
+            output.permit.value = true; runCurrent()
+            assertEquals(16, source.stats().submittedOutputFrames); assertEquals(3, source.playback().outputFrames)
+            output.advance(); source.drain(); assertTrue(source.playback().complete)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun deviceProgressBeforeWritePublicationIsReconciledWithoutLosingFrames() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono)
+        try {
+            val mixer = driver.openMixer(options()); val source = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true))
+            val output = driver.outputs.single()
+            var observed = -1L
+            output.afterWrite = { observed = source.playback().outputFrames }
+            source.writeFully(FloatArray(14) { .2f }); source.finish(); source.setPaused(false); source.drain()
+            assertEquals(0, observed)
+            val position = source.playback()
+            assertEquals(14, position.sourceFrames); assertEquals(14, position.outputFrames); assertTrue(position.complete)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun playbackMapsRationalSampleRatesAndClampsTheFinalInputFrame() = runTest {
+        for ((inputRate, outputRate, frames) in listOf(Triple(8000, 48000, 7), Triple(48000, 8000, 97), Triple(44100, 48000, 97))) {
+            val outputFormat = PcmFormat(outputRate, 1)
+            val driver = Driver(StandardTestDispatcher(testScheduler), outputFormat).also { it.autoProcess = false }
+            try {
+                val mixer = driver.openMixer(options())
+                val source = mixer.openChannel(PcmFormat(inputRate, 1), AudioMixerChannelOptions(paused = true))
+                source.writeFully(FloatArray(frames) { .1f }); source.finish(); source.setPaused(false); runCurrent()
+                val output = driver.outputs.single()
+                assertEquals(0, source.playback().sourceFrames)
+                for (prefix in listOf(1L, 3L, 6L)) {
+                    output.advance(prefix)
+                    assertEquals(minOf(frames.toLong(), prefix * inputRate / outputRate), source.playback().sourceFrames)
+                }
+                output.advance(); source.drain()
+                val position = source.playback()
+                assertEquals(frames.toLong(), position.sourceFrames)
+                assertEquals(frames.toLong() * 1_000_000_000 / inputRate, position.sourceNanos)
+                assertEquals(output.submitted, position.convertedFrames); assertTrue(position.complete)
+            } finally { driver.closeAndJoin() }
+        }
+    }
+
+    @Test fun playbackSeparatesEffectFramesFromInputPositionAndCompletion() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono).also { it.autoProcess = false }
+        try {
+            val mixer = driver.openMixer(options())
+            val source = mixer.openChannel(mono, AudioMixerChannelOptions(effects = listOf(PcmEffectSpec.Echo(8, dryGain = 0.0, wetGain = 1.0))))
+            source.writeFully(floatArrayOf(.2f)); source.finish(); runCurrent()
+            val output = driver.outputs.single(); assertEquals(9, output.submitted)
+            output.advance(1)
+            val input = source.playback()
+            assertEquals(1, input.sourceFrames); assertEquals(1, input.convertedFrames); assertEquals(1, input.outputFrames)
+            assertEquals(0, input.pendingSourceFrames); assertEquals(8, input.pendingOutputFrames); assertFalse(input.complete)
+            output.advance(5)
+            val tail = source.playback()
+            assertEquals(1, tail.sourceFrames); assertEquals(1, tail.convertedFrames); assertEquals(5, tail.outputFrames)
+            output.advance(); source.drain(); assertTrue(source.playback().complete)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun playbackHandlesPauseAndOtherSourcesWithoutAdvancingIdleContent() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono).also { it.autoProcess = false }
+        try {
+            val mixer = driver.openMixer(options()); val a = mixer.openChannel(mono)
+            a.writeFully(FloatArray(4) { .1f }); runCurrent(); a.setPaused(true)
+            val b = mixer.openChannel(mono); b.writeFully(FloatArray(6) { .2f }); b.finish(); runCurrent()
+            val output = driver.outputs.single(); assertEquals(10, output.submitted)
+            output.advance(2); assertEquals(2, a.playback().sourceFrames)
+            output.advance(10)
+            assertEquals(4, a.playback().sourceFrames); assertEquals(6, b.playback().sourceFrames); assertFalse(a.playback().complete)
+            a.writeFully(floatArrayOf(.3f, .4f)); a.finish(); a.setPaused(false); runCurrent()
+            output.advance(11); assertEquals(5, a.playback().sourceFrames); assertEquals(6, b.playback().sourceFrames)
+            output.advance(); a.drain(); assertEquals(6, a.playback().sourceFrames); assertTrue(a.playback().complete)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun closingASourceClearsItsPendingClockBitsBeforeSlotReuse() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono).also { it.autoProcess = false }
+        try {
+            val mixer = driver.openMixer(options(maximumChannels = 1))
+            val old = mixer.openChannel(mono); old.writeFully(FloatArray(3)); old.finish(); runCurrent(); old.closeAndJoin()
+            val next = mixer.openChannel(mono); next.writeFully(FloatArray(2)); next.finish(); runCurrent()
+            val output = driver.outputs.single(); output.advance(3)
+            assertEquals(0, next.playback().sourceFrames); assertFalse(next.playback().complete)
+            output.advance(4); assertEquals(1, next.playback().sourceFrames)
+            output.advance(); next.drain(); assertEquals(2, next.playback().sourceFrames); assertTrue(next.playback().complete)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun playbackSupportsAll64SlotsIncludingTheSignBit() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono).also { it.autoProcess = false }
+        try {
+            val mixer = driver.openMixer(options(maximumChannels = 64))
+            val sources = List(64) { mixer.openChannel(mono, AudioMixerChannelOptions(queueFrames = 1, paused = true)) }
+            for (source in sources) source.writeFully(floatArrayOf(.01f))
+            mixer.finish(); sources.forEach { it.setPaused(false) }; runCurrent()
+            assertEquals(1, driver.outputs.single().submitted)
+            driver.outputs.single().advance(); mixer.drain()
+            for (source in sources) { assertEquals(1, source.playback().sourceFrames); assertTrue(source.playback().complete) }
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun playbackHistoryIsBoundedAndAppliesBackpressureInsteadOfDroppingMappings() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono).also { it.autoProcess = false }
+        try {
+            val mixer = driver.openMixer(options()); val source = mixer.openChannel(mono, AudioMixerChannelOptions(queueFrames = 256))
+            val producer = async { source.writeFully(FloatArray(1000) { .1f }); source.finish() }
+            runCurrent()
+            assertEquals(145, mixer.playbackHistoryFrames); assertEquals(145, driver.outputs.single().submitted)
+            assertFalse(producer.isCompleted); assertEquals(0, source.playback().sourceFrames)
+            repeat(20) {
+                driver.outputs.single().advance(); source.playback(); advanceTimeBy(1); runCurrent()
+                assertTrue(mixer.playbackHistoryFrames <= 145)
+            }
+            assertTrue(producer.isCompleted); producer.await()
+            driver.outputs.single().advance(); source.drain()
+            assertEquals(1000, source.playback().sourceFrames); assertTrue(source.playback().complete)
+            assertEquals(0, mixer.playbackHistoryFrames)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun playbackQueriesAfterCloseFailAndLargeTimeConversionsDoNotOverflow() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono)
+        val mixer = driver.openMixer(options()); val source = mixer.openChannel(mono)
+        source.writeFully(floatArrayOf(.1f)); source.finish(); source.drain()
+        val snapshot = source.playback(); driver.closeAndJoin()
+        assertTrue(snapshot.complete)
+        assertEquals(AudioFailure.Closed, assertFailsWith<AudioException> { source.playback() }.kind)
+        assertEquals(Long.MAX_VALUE, playbackSourceFrames(Long.MAX_VALUE, 384000, 8000, Long.MAX_VALUE))
+        assertEquals(Long.MAX_VALUE, audioFrameNanos(Long.MAX_VALUE, 384000))
+        assertEquals(1_000_000_000, audioFrameNanos(44100, 44100))
     }
 }

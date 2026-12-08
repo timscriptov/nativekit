@@ -102,6 +102,7 @@ private class NativeAudioStream(private val owner: NativeAudio, private val id: 
     override val state: StateFlow<AudioStreamState> = mutableState.asStateFlow()
     private val completion = atomic<CompletableDeferred<Unit>?>(null)
     private val gate = Mutex()
+    private val queryLock = SynchronizedObject()
     private val observer = owner.scope.launch(start = CoroutineStart.LAZY) {
         try {
             while (isActive) {
@@ -124,7 +125,7 @@ private class NativeAudioStream(private val owner: NativeAudio, private val id: 
         }
     }
     private fun alive() { if (completion.value != null || owner.lifetime.isClosing) throw closed() }
-    override suspend fun stats(): AudioStats = gate.withLock { alive(); abi.stats(id) }
+    override suspend fun stats(): AudioStats = synchronized(queryLock) { alive(); abi.stats(id) }
     override suspend fun write(samples: FloatArray, offsetFrames: Int, frames: Int): Int {
         requireFrames(samples, format.channels, offsetFrames, frames); requireFinite(samples, format.channels, offsetFrames, frames)
         return gate.withLock {
@@ -170,7 +171,7 @@ private class NativeAudioStream(private val owner: NativeAudio, private val id: 
             abi.stop(id); owner.pulse.signal(); observer.cancelAndJoin()
             gate.withLock {
                 while (true) { val previous = owner.pulse.value; if (abi.finished(id)) break; owner.pulse.changed(previous) }
-                check(abi.drop(id))
+                synchronized(queryLock) { check(abi.drop(id)) }
             }
             if (mutableState.value !is AudioStreamState.Failed) mutableState.value = AudioStreamState.Closed
             owner.lifetime.retire(this@NativeAudioStream); lease.release(); fresh.complete(Unit)

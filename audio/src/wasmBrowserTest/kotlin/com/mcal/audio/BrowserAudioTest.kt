@@ -7,6 +7,8 @@ import kotlin.time.Duration.Companion.seconds
 class BrowserAudioTest {
     private val checks get()=AudioConformance(null,null)
     @Test fun outputAndDevices()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){checks.outputAndDevices()}}
+    @Test fun deviceProcessedPlaybackClock()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){checks.deviceProcessedPlaybackClock()}}
+    @Test fun playbackQueriesRaceRuntimeClose()=runTest(timeout=40.seconds){withContext(Dispatchers.Default){checks.playbackQueriesRaceRuntimeClose()}}
     @Test fun ownedEffectsFlushThroughTheBackend()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){checks.ownedEffectsFlushThroughTheBackend()}}
     @Test fun mixedSourcesConvertAndDrainThroughTheBackend()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){checks.mixedSourcesConvertAndDrainThroughTheBackend()}}
     @Test fun openingMixerAndParentCloseRace()=runTest(timeout=40.seconds){withContext(Dispatchers.Default){checks.openingMixerAndParentCloseRace()}}

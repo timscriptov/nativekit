@@ -77,8 +77,8 @@ internal class MixerPulse {
     fun signal() { generation.update { it + 1 } }
     suspend fun changed(previous: Long) { generation.first { it != previous } }
 }
-private fun mixerBytes(format: PcmFormat, options: AudioMixerOptions, effects: PcmEffectPlan): Long =
-    options.blockFrames * format.channels * 12L + format.channels * 16L + effects.bufferBytes
+private fun mixerBytes(output: AudioOutput, options: AudioMixerOptions, effects: PcmEffectPlan): Long =
+    options.blockFrames * output.format.channels * 12L + output.format.channels * 16L + effects.bufferBytes + playbackBytes(output.queueFrames, options.blockFrames)
 
 internal suspend fun openAudioMixer(
     lifetime: AudioLifetime, scope: CoroutineScope, options: AudioMixerOptions, openOutput: suspend () -> AudioOutput,
@@ -88,7 +88,7 @@ internal suspend fun openAudioMixer(
     var mixer: AudioMixer? = null
     try {
         val effects = PcmEffectPlan(output.format, options.effects)
-        val bytes = mixerBytes(output.format, options, effects)
+        val bytes = mixerBytes(output, options, effects)
         if (bytes > options.maximumBufferBytes) throw AudioException(AudioFailure.Limit, "Mixer storage budget exceeded")
         val allocated = lifetime.reserveBytes(bytes)
         lease = allocated
@@ -135,6 +135,8 @@ public class AudioMixer internal constructor(
     private var limiter: PcmPeakLimiter? = options.limiterThreshold?.let { PcmPeakLimiter(format, it) }
     private var meter: PcmLevelMeter? = PcmLevelMeter(format)
     private var effects: MixerEffects? = MixerEffects(effectPlan, options.maximumTailMillis)
+    private val playbackClock = AudioPlaybackClock(output.queueFrames, options.blockFrames, options.maximumChannels)
+    internal val playbackHistoryFrames: Int get() = synchronized(lock) { playbackClock.pendingFrames }
     // Large processor construction precedes attaching any jobs to the runtime.
     internal val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     private var inputEnded = false
@@ -149,12 +151,29 @@ public class AudioMixer internal constructor(
         try {
             while (isActive) {
                 val previous = pulse.value
+                stats()
                 val batch = synchronized(lock) { alive(); render() }
                 if (batch.consumed) pulse.signal()
-                if (batch.frames > 0) output.writeFully(batch.samples, frames = batch.frames)
+                var offset = 0
+                while (offset < batch.frames) {
+                    var free = synchronized(lock) { alive(); playbackClock.freeFrames }
+                    if (free == 0) {
+                        stats()
+                        free = synchronized(lock) { alive(); playbackClock.freeFrames }
+                        if (free == 0) { delay(1); continue }
+                    }
+                    val requested = minOf(batch.frames - offset, free)
+                    val accepted = output.write(batch.samples, offset, requested)
+                    if (accepted !in 1..requested) throw AudioException(AudioFailure.Backend, "Output returned an invalid frame count")
+                    synchronized(lock) {
+                        alive(); playbackClock.record(accepted, batch.positions, offset)
+                        publish(batch, offset + accepted)
+                    }
+                    offset += accepted
+                }
                 synchronized(lock) {
                     alive()
-                    for (position in batch.positions) position.source.submitted(position.frames, position.converted, position.ended)
+                    if (batch.frames == 0) publish(batch, 0)
                     if (batch.ended && mutablePhase.value != AudioMixerPhase.Finished) {
                         mutablePhase.value = AudioMixerPhase.Finished; pulse.signal()
                     }
@@ -207,7 +226,7 @@ public class AudioMixer internal constructor(
                     synchronized(lock) {
                         alive()
                         if (inputEnded) throw AudioException(AudioFailure.InvalidInput, "Mixer input has ended")
-                        lifetime.create { created }; channels += created
+                        lifetime.create { created }; playbackClock.attach(created); channels += created
                     }
                     pulse.signal()
                     created
@@ -224,7 +243,17 @@ public class AudioMixer internal constructor(
     private data class Allocation(val matrix: PcmChannelMatrix, val effects: PcmEffectPlan, val lease: AudioLease)
     public fun setGainDb(gainDb: Double, rampFrames: Int = 0) { synchronized(lock) { alive(); checkNotNull(gain).setGainDb(gainDb, rampFrames) } }
     public fun levels(resetAfterRead: Boolean = false): PcmLevels = synchronized(lock) { alive(); checkNotNull(meter).levels(resetAfterRead) }
-    public suspend fun stats(): AudioStats { synchronized(lock) { alive() }; return output.stats() }
+    public suspend fun stats(): AudioStats {
+        synchronized(lock) { alive() }
+        val stats = output.stats()
+        synchronized(lock) { alive(); playbackClock.observe(stats) }
+        return stats
+    }
+    internal suspend fun playback(source: AudioMixerChannel): AudioPlaybackPosition {
+        synchronized(lock) { source.alive() }
+        val stats = stats()
+        return synchronized(lock) { source.alive(); source.playbackPosition(stats, playbackClock.clockNanos) }
+    }
     /** Ends accepted input in all sources. Resume paused sources before draining.
      * Unaccepted caller data is not retained; await producers before calling this method.
      */
@@ -258,17 +287,24 @@ public class AudioMixer internal constructor(
         } finally { draining.cancelAndJoin() }
     }
     internal fun retire(source: AudioMixerChannel) {
+        playbackClock.detach(source)
         channels.removeAll { it === source }
         lifetime.retire(source); pulse.signal()
     }
-    private data class Position(val source: AudioMixerChannel, val frames: Long, val converted: Long, val ended: Boolean)
-    private data class Batch(val samples: FloatArray, val frames: Int, val positions: List<Position>, val consumed: Boolean, val ended: Boolean)
+    private data class Batch(val samples: FloatArray, val frames: Int, val positions: List<MixerPosition>, val consumed: Boolean, val ended: Boolean)
+    private fun publish(batch: Batch, end: Int) {
+        for (position in batch.positions) position.source.submitted(
+            position.frames - position.blockFrames + minOf(end, position.blockFrames),
+            position.converted - position.blockConverted + minOf(end, position.blockConverted),
+            position.ended && end == batch.frames,
+        )
+    }
     private fun render(): Batch {
         val mixed = checkNotNull(mixed); val sums = checkNotNull(sums)
         sums.fill(0.0)
         var frames = 0
         var consumed = false
-        val positions = mutableListOf<Position>()
+        val positions = mutableListOf<MixerPosition>()
         val prepared = mutableListOf<AudioMixerChannel>()
         var targetFrames = 0
         for (source in channels) {
@@ -283,7 +319,7 @@ public class AudioMixer internal constructor(
             frames = maxOf(frames, count)
             val pcm = source.samples
             for (index in 0 until count * format.channels) sums[index] += pcm[index]
-            positions += Position(source, source.renderedFrames, source.convertedFrames, source.renderEnded)
+            positions += MixerPosition(source, source.renderedFrames, source.convertedFrames, source.renderEnded, count, source.preparedFrames)
         }
         for (index in 0 until frames * format.channels) mixed[index] = pcmFloat(sums[index])
         val effects = checkNotNull(effects)
@@ -320,6 +356,7 @@ public class AudioMixer internal constructor(
         dispose { scope.coroutineContext[Job]?.join() }
         dispose { output.closeAndJoin() }
         synchronized(lock) {
+            playbackClock.clear()
             for (source in channels.toList()) source.closeLocked()
             mixed = null; sums = null; gain = null; limiter = null; meter = null; effects = null; bytes = 0
             lease.release(); lifetime.retire(this@AudioMixer)
@@ -365,7 +402,11 @@ public class AudioMixerChannel internal constructor(
     internal var renderEnded = false
         private set
     private var submittedEnded = false
-    private var preparedFrames = 0
+    internal var preparedFrames = 0
+        private set
+    internal var clockSlot: Int = -1
+    private var processedOutput = 0L
+    private var processedConverted = 0L
     internal val needsEndTail: Boolean get() = checkNotNull(converter).finished && checkNotNull(effects).hasTail
     private var paused = options.paused
     private var muted = options.muted
@@ -447,6 +488,15 @@ public class AudioMixerChannel internal constructor(
         AudioMixerChannelStats(accepted, queued, renderedFrames, submittedFrames, paused, muted, convertedFrames, effects.appendedFrames, effects.truncated)
     }
     public fun levels(resetAfterRead: Boolean = false): PcmLevels = synchronized(owner.lock) { alive(); checkNotNull(meter).levels(resetAfterRead) }
+    /** Fresh device-processing position. Does not advance merely because samples were queued. */
+    public suspend fun playback(): AudioPlaybackPosition = owner.playback(this)
+    internal fun advancePlayback(converted: Boolean) { processedOutput++; if (converted) processedConverted++ }
+    internal fun playbackPosition(stats: AudioStats, clock: Long): AudioPlaybackPosition {
+        val source = playbackSourceFrames(processedConverted, format.sampleRate, owner.format.sampleRate, accepted)
+        return AudioPlaybackPosition(source, audioFrameNanos(source, format.sampleRate), processedConverted, processedOutput,
+            accepted - source, renderedFrames - processedOutput, maxOf(0, stats.latencyNanos), clock,
+            ending && submittedEnded && processedOutput == renderedFrames)
+    }
     internal fun prepare(): Int {
         val converter = checkNotNull(converter); val samples = checkNotNull(buffer); val queue = checkNotNull(queue)
         var frames = 0

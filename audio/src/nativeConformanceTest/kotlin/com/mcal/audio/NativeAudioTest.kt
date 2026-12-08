@@ -10,6 +10,8 @@ class NativeAudioTest {
         checkNotNull(getenv("NATIVEKIT_AUDIO_TEST_INPUT")?.toKString()),
     )
     @Test fun outputAndDevices()=runBlocking{checks.outputAndDevices()}
+    @Test fun deviceProcessedPlaybackClock()=runBlocking{checks.deviceProcessedPlaybackClock()}
+    @Test fun playbackQueriesRaceRuntimeClose()=runBlocking{checks.playbackQueriesRaceRuntimeClose()}
     @Test fun ownedEffectsFlushThroughTheBackend()=runBlocking{checks.ownedEffectsFlushThroughTheBackend()}
     @Test fun mixedSourcesConvertAndDrainThroughTheBackend()=runBlocking{checks.mixedSourcesConvertAndDrainThroughTheBackend()}
     @Test fun openingMixerAndParentCloseRace()=runBlocking{checks.openingMixerAndParentCloseRace()}

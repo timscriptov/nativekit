@@ -31,4 +31,8 @@ kotlin {
             useKarma { useChromeHeadless() }
         } } }
     }
+    if (providers.gradleProperty("audioAutoplayTests").orNull == "true") {
+        check(providers.gradleProperty("audioBrowserTests").orNull == "true") { "Autoplay tests require audioBrowserTests" }
+        sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/wasmAutoplayTest/kotlin")
+    }
 }

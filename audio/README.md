@@ -178,6 +178,35 @@ Closing a source retires it, releases its storage lease and drops its large arra
 references, so keeping a closed source object does not keep its PCM buffers alive.
 Output failure is observed even when every source is idle; reopening is explicit.
 
+`source.playback()` reads a fresh device-processing position. Its input-frame and
+nanosecond position advances only for converted PCM which reached the OS render
+callback. Queued/submitted frames, device silence during underruns, effect-only
+frames and the source's `Finished` state do not advance input position by themselves.
+`convertedFrames` and `outputFrames` use the mixer's sample rate; output frames
+also count that source's effect/gap contribution. Pending input and pending output
+are reported separately. Pausing stops future processing, while already-queued
+samples can still advance before the position stops.
+
+```kotlin
+val position = source.playback()
+val progressSeconds = position.sourceNanos / 1_000_000_000.0
+```
+
+The position is measured at the OS callback. Device latency is reported separately;
+speaker delay and deliberate source/master effect delays are not compensated.
+`complete` covers an ended source and its own effect tail, excluding shared master
+tails. Conversion to input position uses an exact integer ratio, clamps to accepted
+input at EOF and saturates nanoseconds instead of overflowing.
+
+Two bitmaps per in-flight device frame map mixed output to up to 64 sources. Their
+fixed capacity is `output.queueFrames + blockFrames + 1`, costing 16 bytes per frame
+against mixer/runtime storage budgets, independently of stream duration and source
+count. Mapping covers partial device writes, reconciles consumption before write
+publication, and clears old source bits before a slot is reused. A full history
+applies backpressure until device progress is observed; mappings are not dropped.
+Statistics/position queries remain available while writes or drains wait for browser
+activation. Closing a mixer joins processing and releases the history arrays too.
+
 `PcmConverter` converts interleaved Float32 between sample rates and channel
 counts using the same common implementation on Native and Wasm. Equal rates use
 a direct channel matrix with no lookahead. Other rates use a centered

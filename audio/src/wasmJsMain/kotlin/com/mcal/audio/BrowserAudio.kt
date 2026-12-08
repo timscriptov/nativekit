@@ -87,7 +87,8 @@ private class BrowserAudioStream(private val owner: BrowserAudio, private val br
         currentCoroutineContext().ensureActive();alive()
         metadata = audioHead(Json.parseToJsonElement(bridge.head()).jsonObject);updateState();observer.start()
     }
-    override suspend fun stats(): AudioStats = gate.withLock { alive();audioStats(Json.parseToJsonElement(bridge.stats()).jsonObject) }
+    // This synchronous JS snapshot must remain available while write/drain waits for activation.
+    override suspend fun stats(): AudioStats { alive(); return audioStats(Json.parseToJsonElement(bridge.stats()).jsonObject) }
     override suspend fun write(samples: FloatArray, offsetFrames: Int, frames: Int): Int {
         requireFrames(samples,format.channels,offsetFrames,frames);requireFinite(samples,format.channels,offsetFrames,frames)
         return gate.withLock {
