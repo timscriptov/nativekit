@@ -78,8 +78,50 @@ state below `1e-20` is zeroed to finish inaudible tails.
 Serialize processing, configuration, metering and reset on one processing worker.
 Processors retain no caller arrays and do not schedule device callbacks. The
 limiter has instantaneous attack, exponential release and zero lookahead. Mixer
-routing, automatic sample-rate conversion and runtime-owned effect scheduling
-remain under development.
+routing and runtime-owned effect scheduling remain under development.
+
+`PcmConverter` converts interleaved Float32 between sample rates and channel
+counts using the same common implementation on Native and Wasm. Equal rates use
+a direct channel matrix with no lookahead. Other rates use a centered
+Blackman-windowed sinc filter with interpolated phase rows and a cutoff below
+the lower Nyquist frequency. The integer-ratio time cursor prevents accumulated
+timing drift. This follows the bandlimited interpolation approach described in
+[Digital Audio Resampling](https://ccrma.stanford.edu/~jos/resample/); the SDK
+implementation and tests are independent.
+
+For a PCM array in another format:
+
+```kotlin
+val converter = PcmConverter(sourceFormat, output.format)
+val block = FloatArray(1024 * output.format.channels)
+var sourceOffset = 0
+while (!converter.finished) {
+    val result = converter.process(
+        sourcePcm, block,
+        inputOffsetFrames = sourceOffset,
+        endOfInput = true,
+    )
+    sourceOffset += result.consumedFrames
+    output.writeFully(block, frames = result.producedFrames)
+}
+output.drain()
+```
+
+For streaming input, resubmit each unconsumed suffix before advancing to the next
+block. Signal `endOfInput` on the last block or an empty input, then continue with
+empty input until `finished`. EOF is accepted only with the whole supplied input;
+it emits exactly `ceil(sourceFrames * outputRate / inputRate)` frames. The filter
+uses zero padding outside the source and does not append a tail or shift the time
+origin. `lookaheadFrames` reports the source buffering required before live output
+can start. Input and output arrays must be distinct.
+
+Source history, filter coefficients and scratch storage have a checked retained
+byte budget. A full history returns partial or zero consumption until output has
+space; it cannot grow with source length. Default channel matrices preserve equal
+channel counts, duplicate mono into stereo, or average stereo into mono. Other
+layouts require an explicit `PcmChannelMatrix`: a channel count alone cannot
+identify speaker positions. Matrices copy their coefficients. Serialize conversion
+and reset on one worker; reset discards history, phase, counters and EOF state.
 
 Offsets, counts and positions are whole frames. `write` accepts a prefix and waits
 when its queue is full; `writeFully` sends the entire region. Cancellation can
