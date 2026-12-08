@@ -1,6 +1,6 @@
 # Media decoding engine
 
-This is the internal Rust decoding engine for the forthcoming common Media API.
+This is the internal Rust decoding engine for the [common Media API](../README.md).
 Kotlin bindings, the owned player, video codecs, Opus, hardware decoding and
 application-host packaging are not supplied by this directory yet. Applications
 should not implement their own adapters around this internal ABI.
