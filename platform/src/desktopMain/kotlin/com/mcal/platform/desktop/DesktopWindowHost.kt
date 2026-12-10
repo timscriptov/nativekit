@@ -1,6 +1,7 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class, com.mcal.webview.WebViewHostApi::class, com.mcal.audio.AudioHostApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class, com.mcal.webview.WebViewHostApi::class, com.mcal.audio.AudioHostApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class, com.mcal.image.ImageHostApi::class)
 package com.mcal.platform.desktop
 
+import com.mcal.image.NativeImageRuntime
 import com.mcal.input.InputDispatcher
 import com.mcal.lifecycle.*
 import com.mcal.platform.*
@@ -131,7 +132,8 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
             generation, generation, options.title, runtime)
         lateinit var appWindow: ApplicationWindow
         val probe = ownerScope.async {
-            val images=WindowImageResources(ownerScope,lifecycle,identity);imageResources=images
+            // All desktop bundles, including macOS, use the actual text/capture runtime dylib.
+            val images=WindowImageResources(ownerScope,lifecycle,identity,imageContext=NativeImageRuntime.context(runtime));imageResources=images
             images.open();ensureActive()
             openDesktopCaptureHost(ownerScope, runtime, { layout ->
                 if (layout) scene.invalidateLayout() else scene.invalidateDraw()

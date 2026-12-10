@@ -19,3 +19,31 @@ symbols from `native/exports.txt` in the runtime. Browser packaging also needs t
 scratch allocation symbols listed in `native/wasm-exports.txt` and the accompanying `.mjs` files.
 Renderer upload and runtime packaging remain integration work. No compilation, host execution or
 image-format tests have been run yet.
+
+
+## Native window runtime binding
+
+Native SDK hosts can opt into `ImageHostApi` and install
+`NativeImageRuntime.context(libraryPath)` in an image pool/owner's parent coroutine
+context. Selection is per owner and inherited by child decodes; it changes no
+process environment or global registry. A selected path takes precedence over
+`NATIVEKIT_RUNTIME_LIBRARY`, `NATIVEKIT_IMAGE_LIBRARY`, and platform defaults. An
+explicit missing or incompatible library fails instead of trying an arbitrary
+other runtime. Each sequence still acquires/closes its own native library handle.
+Use an absolute file path for stable file selection or an intentional loader
+basename; relative directory paths retain ordinary working-directory semantics.
+The context's debug string does not expose the path.
+
+Linux/Windows/macOS SDL and GTK window hosts pass the same computed runtime used
+by text/capture into their image staging scope and window coroutine context.
+macOS desktop bundles contain a Root dylib, so their default computed path is also
+bound explicitly. iOS keeps environment/process-root lookup for its force-loaded
+static Root archive. Unbound standalone native calls retain the existing lookup
+policy. Explicit desktop runtimePath selects exactly that library. Browser loading
+is unchanged. Common application AsyncImage calls require no native paths
+or platform adapter.
+
+Source tests cover precedence without evaluating fallback, concurrent/nested
+scope isolation, supplemental host-context propagation, and desktop dylib versus unbound static-host lookup. The existing Linux host gate adds a real valid-default / missing
+or incompatible explicit path / valid-default sequence. No builds or tests were
+executed in this source-only lane.

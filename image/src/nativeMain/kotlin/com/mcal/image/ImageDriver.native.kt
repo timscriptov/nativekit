@@ -55,7 +55,7 @@ private class NativeImageDriver(private val api: Api, private val handle: COpaqu
 internal actual suspend fun openImageDriver(encoded: ByteArray, limits: ImageLimits): ImageDriver = withContext(NonCancellable) {
     val worker = newSingleThreadContext("NativeKit-image")
     try { withContext(worker) {
-        val library = openImageLibrary(configuredImageLibrary())
+        val library = openImageLibrary(imageRuntimeLibraryPath(currentCoroutineContext(),::configuredImageLibrary))
         var handle: COpaquePointer? = null
         try {
             val api = Api(library); check(api.version() == 1u) { "Unsupported image ABI" }

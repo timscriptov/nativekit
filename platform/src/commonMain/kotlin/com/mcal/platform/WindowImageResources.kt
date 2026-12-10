@@ -8,6 +8,7 @@ import com.mcal.ui.renderer.UiPixels
 import kotlinx.coroutines.*
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** Internal ownership boundary; tests can model delayed acquisition without an OS decoder. */
 internal interface WindowImageBinding:AsyncCloseable {
@@ -26,16 +27,18 @@ private class RealWindowImageBinding(private val owner:ImageUiOwner):WindowImage
  */
 internal class WindowImageResources(
     parent:CoroutineScope,windowLifecycle:Lifecycle,private val identity:ApplicationIdentity,
+    private val imageContext:CoroutineContext=EmptyCoroutineContext,
     private val acquire:suspend(CoroutineScope,Lifecycle,ApplicationIdentity)->WindowImageBinding={scope,life,id->
         RealWindowImageBinding(ImageUiOwner.open(scope,life,id.applicationId,id.assetNamespace))
     },
 ):AsyncCloseable {
     private val imageLifecycle=Lifecycle(windowLifecycle.state.value.also{
         require(parent.coroutineContext[Job]!=null&&parent.coroutineContext[ContinuationInterceptor] is CoroutineDispatcher)
+        require(imageContext[Job]==null&&imageContext[ContinuationInterceptor]==null){"Image configuration must not replace the host Job or UI dispatcher"}
         check(it!=LifecycleState.Destroyed)
     })
     private val job=SupervisorJob()
-    private val scope=CoroutineScope(parent.coroutineContext.minusKey(Job)+job)
+    private val scope=CoroutineScope(parent.coroutineContext.minusKey(Job)+imageContext+job)
     private var binding:WindowImageBinding?=null
     private var opening:Deferred<Unit>?=null
     private var started=false
@@ -46,7 +49,7 @@ internal class WindowImageResources(
         // Terminal backend teardown is deferred until the host has joined its scene/effects.
         if(!stopped)imageLifecycle.moveTo(if(value==LifecycleState.Destroyed)LifecycleState.Created else value)
     }
-    val context:CoroutineContext get(){check(!stopped);return checkNotNull(binding){"Window images are not initialized"}.context}
+    val context:CoroutineContext get(){check(!stopped);return checkNotNull(binding){"Window images are not initialized"}.context+imageContext}
     fun resolve(source:String):UiPixels?=if(stopped)null else binding?.resolve(source)
     suspend fun open() {
         currentCoroutineContext().ensureActive()

@@ -1,6 +1,7 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class, com.mcal.webview.WebViewHostApi::class, com.mcal.audio.AudioHostApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class, com.mcal.webview.WebViewHostApi::class, com.mcal.audio.AudioHostApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class, com.mcal.image.ImageHostApi::class)
 package com.mcal.platform.linux
 
+import com.mcal.image.NativeImageRuntime
 import com.mcal.input.InputDispatcher
 import com.mcal.lifecycle.*
 import com.mcal.platform.*
@@ -100,7 +101,7 @@ private class GtkWindowHost(private val application: NativeKitApplication, priva
         webHost = web
         lateinit var owner: ApplicationWindow
         val probe = ownerScope.async {
-            val images=WindowImageResources(ownerScope,lifecycle,identity);imageResources=images
+            val images=WindowImageResources(ownerScope,lifecycle,identity,imageContext=NativeImageRuntime.context(runtime));imageResources=images
             images.open();ensureActive()
             openDesktopCaptureHost(ownerScope, runtime, { layout ->
                 if (layout) ui.invalidateLayout() else ui.invalidateDraw()

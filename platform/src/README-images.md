@@ -35,12 +35,16 @@ packaging includes the storage-owned Java helper/R8 resources; no app JNI hook i
 needed. Root also adds platform's image-ui/storage dependencies and registers the
 shared identity wrappers in generated launchers.
 
-Generated Linux bundles use their existing $ORIGIN/lib RPATH, Windows reuses the
-SDK runtime basename, and Apple exposes static Root symbols. Native tests set
-NATIVEKIT_RUNTIME_LIBRARY explicitly. A manual custom desktop runtimePath alone
-does not bind the existing image loader to that path; configure the existing
-runtime environment or await root's unified per-owner lookup binding. The SDK
-host does not mutate process-wide environment or expose native-path image adapters.
+Linux SDL/GTK, Windows, and macOS use the computed native runtime path for text/capture
+and the scoped image binding. A manual explicit runtimePath therefore selects the
+same image library for that window, without changing another window or process
+environment. macOS defaults bind the bundled Root dylib as well. iOS retains
+its environment/process-root lookup for force-loaded static Root; any explicit
+desktop runtimePath selects exactly that library with no fallback.
+The internal image-context supplement cannot replace the UI dispatcher or owner
+Job. Its binding reaches both the staging owner and window coroutine context.
+Native tests can retain NATIVEKIT_RUNTIME_LIBRARY for unbound standalone decodes;
+normal common AsyncImage code supplies no native path or platform adapter.
 
 Common source tests cover explicit identity, context/resolve delegation, delayed
 startup cancellation, and a scene-finalizer teardown barrier. Browser/native host

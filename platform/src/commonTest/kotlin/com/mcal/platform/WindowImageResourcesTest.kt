@@ -12,6 +12,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.test.*
 
 private class ImageTestContext:AbstractCoroutineContextElement(Key){companion object Key:CoroutineContext.Key<ImageTestContext>}
+private class TestImageRuntime(val path:String):AbstractCoroutineContextElement(Key){companion object Key:CoroutineContext.Key<TestImageRuntime>}
 private class Binding:WindowImageBinding {
     override val context=ImageTestContext();var closes=0;var beforeClose:()->Unit={}
     val pixels=UiPixels(1,1,byteArrayOf(1,2,3,128.toByte()),1,"owned")
@@ -45,4 +46,21 @@ class WindowImageResourcesTest {
         val opening=launch{images.open()};entered.await();opening.cancel();runCurrent();assertFalse(opening.isCompleted)
         release.complete(Unit);opening.join();images.closeAndJoin();images.closeAndJoin();assertEquals(1,binding.closes)
     }
+    @Test fun supplementalRuntimeContextReachesAcquisitionAndWindowWithoutChangingParent()=runTest {
+        val parentRuntime=TestImageRuntime("parent-runtime");val selected=TestImageRuntime("window-runtime")
+        val parent=CoroutineScope(backgroundScope.coroutineContext+parentRuntime);val binding=Binding()
+        val resources=WindowImageResources(parent,Lifecycle(LifecycleState.Started),identity,imageContext=selected){scope,_,_->
+            assertSame(selected,scope.coroutineContext[TestImageRuntime]);binding
+        }
+        try{resources.open();assertSame(selected,resources.context[TestImageRuntime]);assertSame(binding.context,resources.context[ImageTestContext]);assertSame(parentRuntime,parent.coroutineContext[TestImageRuntime])}
+        finally{resources.closeAndJoin()}
+    }
+    @Test fun runtimeSupplementCannotReplaceUiDispatcherOrOwnershipJob()=runTest {
+        val foreign=SupervisorJob()
+        try{assertFailsWith<IllegalArgumentException>{WindowImageResources(backgroundScope,Lifecycle(),identity,imageContext=foreign)}}finally{foreign.cancel()}
+        val dispatcher=checkNotNull(coroutineContext[kotlin.coroutines.ContinuationInterceptor])
+        assertFailsWith<IllegalArgumentException>{WindowImageResources(backgroundScope,Lifecycle(),identity,imageContext=dispatcher)}
+    }
+
+
 }
