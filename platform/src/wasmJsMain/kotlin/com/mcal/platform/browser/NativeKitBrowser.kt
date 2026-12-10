@@ -11,7 +11,7 @@ import com.mcal.text.*
 import com.mcal.ui.geometry.UiInsets
 import com.mcal.ui.input.PrimaryModifier
 import com.mcal.ui.input.UiInputController
-import com.mcal.ui.render.UiTextMeasurer
+import com.mcal.ui.render.TextEngineUiTextMeasurer
 import com.mcal.ui.renderer.GraphicsCanvas
 import com.mcal.ui.runtime.UiScene
 import kotlinx.coroutines.*
@@ -132,10 +132,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         val text = checkNotNull(fonts)
         val editing = BrowserTextInput(dom.rootId) { forceDraw = true; requestFrame() }
         textInput = editing
-        val ui = UiScene(UiTextMeasurer { value, style ->
-            text.layout(value, TextStyle(size = style.size, family = style.fontFamily ?: "sans",
-                weight = if (style.emphasized) 700 else 400, italic = style.italic)).use { it.metrics.width }
-        }, editing)
+        val ui = UiScene(TextEngineUiTextMeasurer(text) { viewport.third.takeIf { it > 0f } ?: 1f }, editing)
         scene = ui
         val devices = BrowserCaptureFactory(dom.rootId, scope) { layout ->
             if (layout) { window?.clearImageCache(); ui.invalidate() }

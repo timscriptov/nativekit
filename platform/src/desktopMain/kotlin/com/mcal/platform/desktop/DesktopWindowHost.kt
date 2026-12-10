@@ -9,7 +9,7 @@ import com.mcal.rhi.*
 import com.mcal.text.*
 import com.mcal.ui.geometry.UiInsets
 import com.mcal.ui.input.UiInputController
-import com.mcal.ui.render.UiTextMeasurer
+import com.mcal.ui.render.TextEngineUiTextMeasurer
 import com.mcal.ui.renderer.GraphicsCanvas
 import com.mcal.ui.runtime.UiScene
 import kotlinx.cinterop.*
@@ -89,10 +89,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
             .map { desktopReadResource("$resources/fonts/$it") }
         val fontEngine = NativeTextEngine.open(fontBytes, libraryPath = runtime); text = fontEngine
         val ime = SdlTextInput(api); editing = ime
-        val scene = UiScene(UiTextMeasurer { value, style ->
-            fontEngine.layout(value, TextStyle(size = style.size, family = style.fontFamily ?: "sans",
-                weight = if (style.emphasized) 700 else 400, italic = style.italic)).use { it.metrics.width }
-        }, ime)
+        val scene = UiScene(TextEngineUiTextMeasurer(fontEngine) { size.third.takeIf { it > 0f } ?: 1f }, ime)
         ui = scene
         val system = DesktopServices(api, ownerScope, native); services = system
         val appWindow = ApplicationWindow(scene, input, ownerScope, lifecycle, system = system, requestClose = {

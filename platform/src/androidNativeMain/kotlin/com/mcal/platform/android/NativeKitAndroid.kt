@@ -18,7 +18,7 @@ import com.mcal.rhi.*
 import com.mcal.text.*
 import com.mcal.ui.geometry.UiInsets
 import com.mcal.ui.input.UiInputController
-import com.mcal.ui.render.UiTextMeasurer
+import com.mcal.ui.render.TextEngineUiTextMeasurer
 import com.mcal.ui.renderer.GraphicsCanvas
 import com.mcal.ui.runtime.UiScene
 import kotlinx.cinterop.*
@@ -85,11 +85,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
             val editing = AndroidTextInput(activity) { forceDraw = true; schedule() }
             textInput = editing
             editing.setActive(false)
-            val ui = UiScene(UiTextMeasurer { value, style ->
-                val layout = fontEngine.layout(value, TextStyle(size = style.size,
-                    family = style.fontFamily ?: "sans", weight = if (style.emphasized) 700 else 400, italic = style.italic))
-                try { layout.metrics.width } finally { layout.close() }
-            }, editing)
+            val ui = UiScene(TextEngineUiTextMeasurer(fontEngine) { size.third.takeIf { it > 0f } ?: 1f }, editing)
             scene = ui
             val devices = AndroidCaptureFactory(activity, ownerScope, dispatcher) { layout ->
                 if (layout) { window?.clearImageCache(); ui.invalidate() }
