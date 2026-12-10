@@ -1,9 +1,9 @@
 //! Public GStreamer 1.x ABI. The owning SDK packages real plugins; this module builds the graphs.
 use crate::Result;
 use std::{
-    ffi::{CStr, CString, c_char, c_int, c_void},
+    ffi::{CStr, CString, c_char, c_int, c_ulong, c_void},
     ptr,
-    sync::OnceLock,
+    sync::{Arc, Mutex, OnceLock},
 };
 pub(super) type P = *mut c_void;
 #[repr(C)]
@@ -37,6 +37,18 @@ pub(super) struct Map {
     pub maximum: usize,
     pub user: [P; 4],
     pub reserved: [P; 4],
+}
+// Public ABI prefixes only; checked against packaged C headers by gstreamer_abi.c.
+#[repr(C)]
+struct ProbeInfo {
+    type_: u32,
+    id: c_ulong,
+    data: P,
+}
+#[repr(C)]
+struct EventPrefix {
+    mini: MiniObject,
+    type_: u32,
 }
 #[repr(C)]
 struct GError {
@@ -122,6 +134,18 @@ pub(super) struct Api {
     pub add: unsafe extern "C" fn(P, P) -> c_int,
     pub link: unsafe extern "C" fn(P, P) -> c_int,
     static_pad: unsafe extern "C" fn(P, *const c_char) -> P,
+    probe_add: unsafe extern "C" fn(
+        P,
+        u32,
+        Option<unsafe extern "C" fn(P, *mut ProbeInfo, P) -> c_int>,
+        P,
+        Option<unsafe extern "C" fn(P)>,
+    ) -> c_ulong,
+    probe_remove: unsafe extern "C" fn(P, c_ulong),
+    event_segment: unsafe extern "C" fn(P, *mut P),
+    segment_copy: unsafe extern "C" fn(P) -> P,
+    segment_free: unsafe extern "C" fn(P),
+    running_full: unsafe extern "C" fn(P, c_int, u64, *mut u64) -> c_int,
     #[cfg(test)]
     source_offset: unsafe extern "C" fn(P, i64),
     ghost_pad: unsafe extern "C" fn(*const c_char, P) -> P,
@@ -212,6 +236,12 @@ impl Api {
             add: s!(gst, c"gst_bin_add"),
             link: s!(gst, c"gst_element_link"),
             static_pad: s!(gst, c"gst_element_get_static_pad"),
+            probe_add: s!(gst, c"gst_pad_add_probe"),
+            probe_remove: s!(gst, c"gst_pad_remove_probe"),
+            event_segment: s!(gst, c"gst_event_parse_segment"),
+            segment_copy: s!(gst, c"gst_segment_copy"),
+            segment_free: s!(gst, c"gst_segment_free"),
+            running_full: s!(gst, c"gst_segment_to_running_time_full"),
             #[cfg(test)]
             source_offset: s!(gst, c"gst_pad_set_offset"),
             ghost_pad: s!(gst, c"gst_ghost_pad_new"),
@@ -319,13 +349,18 @@ impl Api {
     }
     #[cfg(test)]
     pub fn offset_source(&self, element: P, offset: u64) -> Result<()> {
-        let offset=i64::try_from(offset).map_err(|_| "Synthetic source offset overflow")?;
-        let pad=unsafe { (self.static_pad)(element,c"src".as_ptr()) };
-        if pad.is_null() { return Err("Synthetic source has no output pad".into()); }
+        let offset = i64::try_from(offset).map_err(|_| "Synthetic source offset overflow")?;
+        let pad = unsafe { (self.static_pad)(element, c"src".as_ptr()) };
+        if pad.is_null() {
+            return Err("Synthetic source has no output pad".into());
+        }
         // A pad offset shifts the SEGMENT running time. A live test source's
         // timestamp-offset can be rebased away by GstBaseSrc's first-buffer sync.
         // https://gstreamer.freedesktop.org/documentation/gstreamer/gstpad.html#gst_pad_set_offset
-        unsafe { (self.source_offset)(pad,offset); (self.object_unref)(pad); }
+        unsafe {
+            (self.source_offset)(pad, offset);
+            (self.object_unref)(pad);
+        }
         Ok(())
     }
     pub fn input_bin(&'static self, description: &str, first: &CStr) -> Result<Object> {
@@ -499,6 +534,151 @@ impl Drop for Object {
             }
             (self.api.object_unref)(self.pointer)
         }
+    }
+}
+struct SavedSegment {
+    api: &'static Api,
+    pointer: usize,
+}
+impl Drop for SavedSegment {
+    fn drop(&mut self) {
+        unsafe { (self.api.segment_free)(self.pointer as P) }
+    }
+}
+#[derive(Default)]
+struct ProbeState {
+    segment: Option<SavedSegment>,
+    first: Option<i128>,
+    error: Option<&'static str>,
+}
+struct ProbeContext {
+    api: &'static Api,
+    state: Mutex<ProbeState>,
+}
+unsafe extern "C" fn encoded_time(_pad: P, info: *mut ProbeInfo, context: P) -> c_int {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        observe_encoded_time(info, context)
+    }));
+    if let Ok(value) = result {
+        return value;
+    }
+    if !context.is_null() {
+        let context = unsafe { &*context.cast::<ProbeContext>() };
+        crate::lock(&context.state).error = Some("Encoded timestamp observer failed");
+    }
+    1 // Never unwind through the C streaming callback.
+}
+unsafe fn observe_encoded_time(info: *mut ProbeInfo, context: P) -> c_int {
+    // GstHook owns its destroy_notify context through the last in-flight hook reference.
+    // No application callback or owner pointer enters this streaming-thread probe.
+    if info.is_null() || context.is_null() {
+        return 1;
+    }
+    let context = unsafe { &*context.cast::<ProbeContext>() };
+    let info = unsafe { &*info };
+    if info.data.is_null() {
+        return 1;
+    }
+    let mut state = crate::lock(&context.state);
+    if state.first.is_some() || state.error.is_some() {
+        return 1;
+    }
+    if info.type_ & 64 != 0 {
+        let event = unsafe { &*info.data.cast::<EventPrefix>() };
+        if event.type_ == 0x460e {
+            // GST_EVENT_SEGMENT = (70 << 8) | DOWNSTREAM | SERIALIZED | STICKY
+            let mut segment = ptr::null_mut();
+            unsafe { (context.api.event_segment)(info.data, &mut segment) };
+            if segment.is_null() {
+                state.error = Some("Encoded stream has no time segment");
+            } else {
+                let copy = unsafe { (context.api.segment_copy)(segment) };
+                if copy.is_null() {
+                    state.error = Some("Copy encoded stream segment");
+                } else {
+                    state.segment = Some(SavedSegment {
+                        api: context.api,
+                        pointer: copy as usize,
+                    });
+                }
+            }
+        }
+    } else if info.type_ & 16 != 0 {
+        let buffer = unsafe { &*info.data.cast::<Buffer>() };
+        let timestamp = if buffer.dts != u64::MAX {
+            buffer.dts
+        } else {
+            buffer.pts
+        };
+        // Codec header-only buffers can precede the first timestamped access unit.
+        if timestamp != u64::MAX {
+            if let Some(segment) = state.segment.as_ref() {
+                let mut magnitude = 0;
+                let sign = unsafe {
+                    (context.api.running_full)(segment.pointer as P, 3, timestamp, &mut magnitude)
+                };
+                if sign == 1 || sign == -1 {
+                    state.first = Some(i128::from(magnitude) * i128::from(sign));
+                } else {
+                    state.error = Some("Encoded DTS cannot be mapped to its running-time segment");
+                }
+            } else {
+                state.error = Some("Encoded access unit arrived before its segment");
+            }
+        }
+    }
+    1 // GST_PAD_PROBE_OK: observe only; preserve buffers and events unchanged.
+}
+unsafe extern "C" fn release_encoded_time(context: P) {
+    if !context.is_null() {
+        drop(unsafe { Arc::from_raw(context.cast::<ProbeContext>()) });
+    }
+}
+pub(super) struct TimingProbe {
+    pad: Object,
+    id: c_ulong,
+    context: Arc<ProbeContext>,
+}
+impl TimingProbe {
+    pub fn first(&self) -> Result<Option<i128>> {
+        let state = crate::lock(&self.context.state);
+        if let Some(error) = state.error {
+            return Err(error.into());
+        }
+        Ok(state.first)
+    }
+}
+impl Drop for TimingProbe {
+    fn drop(&mut self) {
+        // Removing the hook revokes new invocations; GStreamer retains the context until
+        // in-flight invocations release it, then calls release_encoded_time exactly once.
+        unsafe { (self.pad.api.probe_remove)(self.pad.pointer, self.id) }
+    }
+}
+impl Object {
+    pub fn observe_encoded_time(&self) -> Result<TimingProbe> {
+        let pad = Object::new(self.api, unsafe {
+            (self.api.static_pad)(self.pointer, c"src".as_ptr())
+        })?;
+        let context = Arc::new(ProbeContext {
+            api: self.api,
+            state: Mutex::new(ProbeState::default()),
+        });
+        let retained = Arc::into_raw(context.clone()) as P;
+        let id = unsafe {
+            (self.api.probe_add)(
+                pad.pointer,
+                16 | 64,
+                Some(encoded_time),
+                retained,
+                Some(release_encoded_time),
+            )
+        };
+        if id == 0 {
+            unsafe { release_encoded_time(retained) };
+            return Err("Install encoded running-time probe".into());
+        }
+        Ok(TimingProbe { pad, id, context })
     }
 }
 pub(super) struct Sample {

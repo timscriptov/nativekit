@@ -1,6 +1,7 @@
 //! Linux/Windows capture: actual device sources and codec graphs, polled by one owning worker.
 mod devices;
 mod encode;
+mod fragment;
 mod gst;
 mod staging;
 use crate::{

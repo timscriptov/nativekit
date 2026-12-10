@@ -81,7 +81,8 @@ desktop host uses zero display rotation.
 Workers poll short input/output waits, reject missing/nonmonotonic timestamps, fail a five-second
 input stall, and bound codec/container EOS draining to ten seconds. No application callback or
 userdata is retained by GStreamer: the worker polls owned samples and the existing finish/JPEG
-callbacks copy borrowed results synchronously. RAII transitions graphs to NULL and releases device,
+callbacks copy borrowed results synchronously. Internal encoded-timing probes retain only an Arc
+context with a copied segment/time; GStreamer destroy_notify releases it after the last hook use. RAII transitions graphs to NULL and releases device,
 buffer and codec references before the native session worker is joined. Misbehaving native device
 plugins or blocked filesystem operations still require real OS teardown/timeout gates.
 
@@ -139,3 +140,65 @@ Encoder property/caps references used for the Windows graph:
 [Media Foundation AAC](https://gstreamer.freedesktop.org/documentation/mediafoundation/mfaacenc.html).
 Video conversion negotiates each selected encoder's supported raw format (including NV12/I420);
 it does not force the software encoder's format onto the Windows encoder.
+
+
+## Encoded common-clock restoration and independent oracle
+
+QTMux's streamable fragment path rebases each track's tfdt against its own first DTS. That loses
+an intentional audio/video source offset even when the shared raw Timeline is correct. The
+observed pre-fix GStreamer 1.28.2 fixture had audio tfdt=0 and video tfdt=1 track tick for a real
+200ms audio offset. See the upstream
+[gst_qt_mux_pad_fragment_add_buffer implementation](https://github.com/GStreamer/gstreamer/blob/1.26/subprojects/gst-plugins-good/gst/isomp4/gstqtmux.c#L4254)
+for the per-pad subtraction. Changing start-time-selection or adding a faststart scratch file
+is not the clock fix.
+
+The encoder now observes the first timestamped AAC/H264 parser output and its serialized segment.
+The public gst_segment_to_running_time_full API yields a signed running DTS, including encoder
+segment origins such as x264's large internal offset and negative AAC pre-roll. DTS falls back to
+PTS only when the encoded buffer has no DTS. Header-only untimestamped buffers are ignored; missing
+segments or invalid running-time mappings fail explicitly. The probe does not modify buffers,
+retain application userdata, or call application callbacks. A panic boundary converts observer
+failure into a recording error. GStreamer owns a separate Arc through destroy_notify, including
+in-flight hooks; encoder field order stops/unrefs the graph before the probe guards are removed.
+The C ABI fixture now checks pad-probe/event prefix fields and gulong on each packaged target.
+
+`desktop/fragment.rs` restores those signed starts while streaming into the same owned staging
+file. It buffers only one moov/moof metadata box (1MiB input limit), supports at most two known
+tracks, 512 child boxes per container, eight sample runs per fragment, and 65,536 samples per run.
+One shared nonnegative shift is used only if any encoded first DTS is negative: relative A/V
+spacing and composition offsets remain intact. Positive common-clock starts remain positive.
+Integer scaling/addition and track end times are checked; one track timescale tick is allowed for
+QTMux's floor/round boundary when checking adjacent decode extents.
+
+Every tfdt is emitted as version 1. Version-0 promotion grows traf/moof headers by four bytes;
+trun data offsets grow by the same amount, while mdat payload bytes stream directly to the file.
+Version-1 boxes retain their size. The adapter verifies sample durations/sizes and requires a
+matching immediate mdat, with a 64MiB fragment limit; it never accumulates an entire recording.
+The supported QTMux streamable layout has one traf/mdat per moof, relative data offsets, no edit
+list rebasing and no file index. Absolute bases, indexed/unknown layouts, malformed metadata,
+unknown/duplicate tracks, unexpected first tfdt origins, overflow and incomplete EOS fail before
+publication. In particular a future muxer that already preserves nonzero first decode times is
+rejected rather than receiving a second rebase. No uncontrolled faststart file, seek rewrite,
+foreign file deletion, extra output file, or public ABI/header change is introduced.
+
+Focused source tests cover exact 200ms offsets, signed pre-roll with one shared shift, v0/v1
+headers and relocation, arbitrary split chunks, streamed media retention, invalid sizes/versions/
+bases/offsets/track IDs, truncation and arithmetic limits. Root must run these uncompiled parser
+cases, the packaged GStreamer C ABI fixture, the three existing real GStreamer gates, and then the
+independent FFmpeg oracle on newly generated fixtures. The existing output publication/cancellation
+race and foreign-replacement tests remain required and unchanged.
+
+The independent oracle keeps the tight 440±3Hz bound. It measures a fixed central 60% window,
+using interpolated positive Schmitt crossings and the median period, with amplitude-derived
+hysteresis, at least 50 periods, at least 95% of periods near the median, and a small median period
+deviation. This excludes AAC near-silence priming/padding and tolerates a finite phase splice when
+a paused interval is removed, without choosing a 440Hz frequency band or widening acceptance.
+Reported/container duration, packet extent, start-offset and monotonic PTS/DTS checks remain
+independent, using exact rational time bases and the original one-frame/AAC-priming tolerance.
+
+Bounded inspection of the existing capture-clock-r4 fixtures measured 439.997Hz voice, 439.999Hz
+movie and 439.981Hz skew. Voice/movie passed the revised independent oracle; old skew still failed
+correctly at reported 0.801s versus container 0.621333s. No new native binary or capture fixture was
+generated in this source lane, and no Rust/Cargo/C compiler or runtime fixture test was run. Fresh
+central compilation, all three GStreamer gates, corrected start offsets/durations and a fresh Root
+rebuild remain pending. Rustfmt was used only to format changed Rust source.

@@ -15,21 +15,24 @@ pub(super) struct Codecs {
     pub video_error: String,
 }
 pub(super) struct Encoder {
+    // Drop order is deliberate: stop/unref the graph before revoking pad probes.
     pub pipeline: Object,
     audio: Object,
     video: Option<Object>,
     output: Object,
     eos: bool,
-    bytes: u64,
+    container: super::fragment::Output,
+    audio_time: gst::TimingProbe,
+    video_time: Option<gst::TimingProbe>,
 }
 impl Encoder {
     pub fn open(aac: &str, h264: Option<&str>, width: u32, height: u32) -> Result<Self> {
         let api = gst::api()?;
         let mut description = format!(
-            "mp4mux name=mux fragment-duration=1000 streamable=true ! appsink name=encoded sync=false max-buffers=16 drop=false enable-last-sample=false appsrc name=pcm is-live=false format=time block=false max-bytes={MAX_INPUT} caps=\"audio/x-raw,format=S16LE,channels=1,rate=48000,layout=interleaved\" ! audioconvert ! {aac} ! aacparse ! queue max-size-buffers=8 max-size-bytes=1048576 max-size-time=0 ! mux.audio_0"
+            "mp4mux name=mux fragment-duration=1000 streamable=true ! appsink name=encoded sync=false max-buffers=16 drop=false enable-last-sample=false appsrc name=pcm is-live=false format=time block=false max-bytes={MAX_INPUT} caps=\"audio/x-raw,format=S16LE,channels=1,rate=48000,layout=interleaved\" ! audioconvert ! {aac} ! aacparse name=audio_timing ! queue max-size-buffers=8 max-size-bytes=1048576 max-size-time=0 ! mux.audio_0"
         );
         if let Some(h264) = h264 {
-            description.push_str(&format!(" appsrc name=rgba is-live=false format=time block=false max-bytes={MAX_INPUT} caps=\"video/x-raw,format=RGBA,width={width},height={height},framerate=30/1\" ! videoconvert ! {h264} ! h264parse config-interval=-1 ! video/x-h264,stream-format=avc,alignment=au ! queue max-size-buffers=8 max-size-bytes=8388608 max-size-time=0 ! mux.video_0"));
+            description.push_str(&format!(" appsrc name=rgba is-live=false format=time block=false max-bytes={MAX_INPUT} caps=\"video/x-raw,format=RGBA,width={width},height={height},framerate=30/1\" ! videoconvert ! {h264} ! h264parse name=video_timing config-interval=-1 ! video/x-h264,stream-format=avc,alignment=au ! queue max-size-buffers=8 max-size-bytes=8388608 max-size-time=0 ! mux.video_0"));
         }
         let pipeline = api.graph(&description, false)?;
         let audio = pipeline.named(c"pcm")?;
@@ -39,13 +42,21 @@ impl Encoder {
             None
         };
         let output = pipeline.named(c"encoded")?;
+        let audio_time = pipeline.named(c"audio_timing")?.observe_encoded_time()?;
+        let video_time = if h264.is_some() {
+            Some(pipeline.named(c"video_timing")?.observe_encoded_time()?)
+        } else {
+            None
+        };
         let mut encoder = Self {
             pipeline,
             audio,
             video,
             output,
             eos: false,
-            bytes: 0,
+            container: super::fragment::Output::new(h264.is_some()),
+            audio_time,
+            video_time,
         };
         encoder.pipeline.start()?;
         Ok(encoder)
@@ -110,15 +121,16 @@ impl Encoder {
             else {
                 break;
             };
+            let starts = [
+                self.audio_time.first()?,
+                self.video_time
+                    .as_ref()
+                    .map(gst::TimingProbe::first)
+                    .transpose()?
+                    .flatten(),
+            ];
             gst::mapped(&sample, 16 * 1024 * 1024, |bytes| {
-                writer
-                    .write_all(bytes)
-                    .map_err(|e| format!("Write capture output: {e}"))?;
-                self.bytes = self
-                    .bytes
-                    .checked_add(bytes.len() as u64)
-                    .ok_or("Recording output length overflow")?;
-                Ok(())
+                self.container.write(bytes, writer, starts)
             })?;
             samples += 1;
         }
@@ -138,8 +150,8 @@ impl Encoder {
         self.eos && unsafe { (self.output.api.eos)(self.output.pointer) } != 0
     }
     pub fn validate_finished(&self) -> Result<()> {
-        if self.ended() && self.bytes >= 32 {
-            Ok(())
+        if self.ended() {
+            self.container.finished()
         } else {
             Err("Recording muxer produced no complete MP4 output".into())
         }
