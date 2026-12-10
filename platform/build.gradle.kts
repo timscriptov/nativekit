@@ -265,15 +265,16 @@ kotlin {
         sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/browserHostTest/kotlin")
         evaluationDependsOn(":rhi")
         val rendererResources=rootProject.project(":rhi").tasks.named("wasmResourcesJar")
+        evaluationDependsOn(":text")
+        evaluationDependsOn(":image")
+        val textResources=rootProject.project(":text").tasks.named("wasmResourcesJar")
+        val imageResources=rootProject.project(":image").tasks.named("imageResourcesJar")
         val assets = layout.buildDirectory.dir("browser-test-assets")
         val prepareAssets = tasks.register<Sync>("prepareBrowserHostTestResources") {
-            dependsOn(":runtime:fetchTextWasmRuntime", rendererResources)
+            dependsOn(textResources, imageResources, rendererResources)
             into(assets)
-            from(providers.provider {
-                listOf("fetchTextWasmRuntime").flatMap { name ->
-                    rootProject.project(":runtime").tasks.getByName(name).outputs.files.files.map { rootProject.zipTree(it) }
-                }
-            })
+            from(textResources.map { rootProject.zipTree(it.outputs.files.singleFile) }) { exclude("META-INF/**") }
+            from(imageResources.map { rootProject.zipTree(it.outputs.files.singleFile) }) { exclude("META-INF/**") }
             from(rendererResources.map { rootProject.zipTree(it.outputs.files.singleFile) }) { exclude("META-INF/**") }
             from(rootProject.layout.projectDirectory.dir("text/src/resources"))
             if (providers.gradleProperty("mediaHostTests").orNull == "true") {
