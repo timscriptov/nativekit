@@ -28,20 +28,10 @@ kotlin {
     }
     if(providers.gradleProperty("textTests").orNull=="true")sourceSets.matching{it.name=="linuxX64Test"}.configureEach{kotlin.srcDir("src/fontTest/kotlin")}
     if(providers.gradleProperty("textTests").orNull=="true")sourceSets.matching{it.name=="linuxX64Test"}.configureEach{kotlin.srcDir("src/runtimeConformanceTest/kotlin")}
-    if(providers.gradleProperty("textBrowserTests").orNull=="true") {
-        sourceSets.getByName("wasmJsTest").kotlin.srcDirs("src/runtimeConformanceTest/kotlin","src/wasmFontTest/kotlin")
-        wasmJs { browser { testTask {
-            dependsOn(wasmResources)
-            val resources=layout.buildDirectory.dir("wasm-resources/nativekit/text")
-            inputs.dir(resources).withPropertyName("textBrowserRuntime")
-            inputs.dir(project.file("karma.config.d")).withPropertyName("textBrowserTestConfiguration")
-            environment("NATIVEKIT_TEXT_TEST_ASSETS",resources.get().asFile.absolutePath)
-            environment("NATIVEKIT_FONT_DIRECTORY",project.file("src/resources/fonts").absolutePath)
-            useKarma { useChromeHeadless() }
-        } } }
-    }
 }
 val fonts=tasks.register<Jar>("fontResourcesJar") { archiveClassifier.set("resources");from("src/resources") }
 publishing.publications.withType<MavenPublication>().matching{it.name=="kotlinMultiplatform"}.configureEach{artifact(fonts)}
 
 publishing.publications.withType<MavenPublication>().matching{it.name=="kotlinMultiplatform"}.configureEach{artifact(wasmResources)}
+
+apply(from = project.file("browser-runtime-gate.gradle.kts"))
