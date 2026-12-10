@@ -1,5 +1,7 @@
 @file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+import java.security.MessageDigest
+import java.util.zip.ZipFile
 plugins { alias(libs.plugins.kotlin.multiplatform) }
 val browserResources = tasks.register<Jar>("webrtcResourcesJar") {
     archiveClassifier.set("resources")
@@ -22,9 +24,9 @@ kotlin {
 // Real public runtime suites are opt-in and fail if either expected test is missing/skipped.
 val rtcNativeGate = providers.gradleProperty("webrtcNativeTests").orNull == "true"
 val rtcBrowserGate = providers.gradleProperty("webrtcBrowserTests").orNull == "true"
-fun rtcSha(bytes: ByteArray): String = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+fun rtcSha(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 fun rtcFileSha(file: java.io.File): String {
-    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    val digest = MessageDigest.getInstance("SHA-256")
     file.inputStream().use { input -> val buffer = ByteArray(65536); while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) } }
     return digest.digest().joinToString("") { "%02x".format(it) }
 }
@@ -95,7 +97,7 @@ if (rtcBrowserGate) {
                 ?: error("webrtcBrowserTests requires CHROME_BIN pointing to installed Chrome/Chromium")
             check(project.file(chrome).isFile) { "CHROME_BIN does not point to an installed browser" }
             val driver = "nativekit/webrtc/nativekit-webrtc.mjs"
-            val packaged = java.util.zip.ZipFile(browserResources.get().archiveFile.get().asFile).use { jar ->
+            val packaged = ZipFile(browserResources.get().archiveFile.get().asFile).use { jar ->
                 val entry = jar.getEntry(driver) ?: error("WebRTC resources JAR omitted its real module")
                 jar.getInputStream(entry).use { it.readBytes() }
             }
