@@ -15,6 +15,8 @@ abstract class BuildNativeWasmResources : DefaultTask() {
     @get:Internal abstract val nativeDirectory: DirectoryProperty
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val nativeSources: ConfigurableFileCollection
     @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val rustNotices: DirectoryProperty
+    @get:Internal abstract val registryNotices: DirectoryProperty
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val registryNoticeSources: ConfigurableFileCollection
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val sdkLicense: RegularFileProperty
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val sharedRecipe: RegularFileProperty
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val moduleRecipe: RegularFileProperty
@@ -45,6 +47,39 @@ abstract class BuildNativeWasmResources : DefaultTask() {
     private fun move(from: File,to: File) {
         try { Files.move(from.toPath(),to.toPath(),StandardCopyOption.ATOMIC_MOVE) }
         catch(_:java.nio.file.AtomicMoveNotSupportedException){Files.move(from.toPath(),to.toPath())}
+    }
+    /** A few registry archives omit their upstream license files. Only an exact, pinned
+     * upstream inventory may supply those files; never infer license text from an SPDX name. */
+    private fun copyRegistryNotices(pkg: Map<*,*>, root: File, destination: File) {
+        val name=pkg["name"] as String;val version=pkg["version"] as String
+        val supplied=File(registryNotices.get().asFile,"$name-$version")
+        val provenance=File(supplied,"provenance.json")
+        check(provenance.isFile){"Missing dependency license: $name-$version"}
+        val proof=JsonSlurper().parse(provenance) as Map<*,*>
+        val checksum=(JsonSlurper().parse(File(root,".cargo-checksum.json")) as Map<*,*>)["package"]
+        val vcs=JsonSlurper().parse(File(root,".cargo_vcs_info.json")) as Map<*,*>
+        val commit=(vcs["git"] as Map<*,*>)["sha1"]
+        check(proof["crate"]==name && proof["version"]==version && proof["licenseExpression"]==pkg["license"] &&
+            checksum is String && checksum.matches(Regex("[0-9a-f]{64}")) && proof["registryChecksum"]==checksum &&
+            commit is String && commit.matches(Regex("[0-9a-f]{40}")) && proof["vcsCommit"]==commit) {
+            "Dependency notice provenance differs from locked crate: $name-$version"
+        }
+        val upstream=proof["upstreamUrl"] as? String
+        check(upstream?.startsWith("https://")==true){"Missing upstream notice location: $name-$version"}
+        val files=proof["files"] as? Map<*,*> ?: error("Missing upstream notice hashes: $name-$version")
+        check(files.isNotEmpty()) { "Empty upstream notice inventory: $name-$version" }
+        val base=supplied.canonicalFile.toPath()
+        for((relative,expected) in files) {
+            check(relative is String && relative.isNotBlank() && !File(relative).isAbsolute &&
+                relative.split('/','\\').none { it.isEmpty() || it=="." || it==".." } &&
+                expected is String && expected.matches(Regex("[0-9a-f]{64}"))) { "Invalid upstream notice path/hash: $name-$version" }
+            val source=File(supplied,relative)
+            check(source.canonicalFile.toPath().startsWith(base) && source.isFile && sha(source)==expected) {
+                "Upstream notice payload differs from provenance: $name-$version"
+            }
+            source.copyTo(File(destination,relative).also{it.parentFile.mkdirs()})
+        }
+        provenance.copyTo(File(destination,"provenance.json"))
     }
     private fun verifyWasm(file: File, expected: Set<String>) {
         val bytes=file.readBytes()
@@ -154,7 +189,8 @@ abstract class BuildNativeWasmResources : DefaultTask() {
                     check(pkg["source"]!=null){"Dependency source must be in the locked registry: $name-$version"}
                     val licenses=root.walkTopDown().maxDepth(3).filter{it.isFile&&it.name.uppercase().let{
                         name->name.startsWith("LICENSE")||name.startsWith("COPYING")||name.startsWith("NOTICE")}}.toList()
-                    check(licenses.isNotEmpty()&&!(pkg["license"] as? String).isNullOrBlank()){"Missing dependency license: $name-$version"}
+                    check(!(pkg["license"] as? String).isNullOrBlank()){"Missing dependency license expression: $name-$version"}
+                    if(licenses.isEmpty())copyRegistryNotices(pkg,root,File(component,"licenses/crates/$name-$version").apply{mkdirs()})
                     for(license in licenses)license.copyTo(File(component,"licenses/crates/$name-$version/${license.relativeTo(root).invariantSeparatorsPath}")
                         .also{it.parentFile.mkdirs()})
                     mapOf("name" to name,"version" to version,"license" to pkg["license"],
@@ -180,6 +216,10 @@ abstract class BuildNativeWasmResources : DefaultTask() {
             sources["license/SDK"]=sha(sdkLicense.get().asFile)
             val noticesRoot=rustNotices.get().asFile
             noticesRoot.walkTopDown().filter(File::isFile).forEach { sources["license/rust/"+it.relativeTo(noticesRoot).invariantSeparatorsPath]=sha(it) }
+            val registryRoot=registryNotices.get().asFile
+            registryNoticeSources.files.filter(File::isFile).forEach {
+                sources["license/registry/"+it.relativeTo(registryRoot).invariantSeparatorsPath]=sha(it)
+            }
             val hashes=component.walkTopDown().filter(File::isFile).associate { it.relativeTo(component).invariantSeparatorsPath to sha(it) }.toSortedMap()
             File(component,"build.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(mapOf(
                 "abi" to 1,"rust" to rustVersion,"binaryen" to binaryenVersion,"binaryenSha256" to sha(wasmOpt.get().asFile),
@@ -203,6 +243,8 @@ tasks.register<BuildNativeWasmResources>(nativeWasmSpec.getValue("task") as Stri
     nativeSources.from(nativeDirectory.map{it.asFileTree.matching{include("Cargo.toml","Cargo.lock","src/**","include/**","exports.txt","wasm-exports.txt")}})
     modulesDirectory.set(layout.projectDirectory.dir("src/wasmJsMain/resources/nativekit/$wasmComponent"))
     rustNotices.set(rootProject.layout.projectDirectory.dir("media/native/wasm-notices/rust"))
+    registryNotices.set(layout.projectDirectory.dir("native/wasm-notices/registry"))
+    registryNoticeSources.from(registryNotices.map{it.asFileTree})
     sdkLicense.set(rootProject.layout.projectDirectory.file("LICENSE"))
     sharedRecipe.set(rootProject.layout.projectDirectory.file("gradle/native-wasm-resources.gradle.kts"))
     moduleRecipe.set(layout.projectDirectory.file(nativeWasmSpec.getValue("recipe") as String))
