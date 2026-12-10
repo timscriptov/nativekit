@@ -17,3 +17,5 @@ internal expect fun desktopExecutableDirectory(): String
 internal expect fun desktopRuntimePath(directory: String): String
 internal expect fun desktopReadResource(path: String): ByteArray
 internal expect fun desktopRecoveryBackend(current: WgpuBackend): WgpuBackend
+internal expect suspend fun desktopNotify(title: String, body: String)
+internal expect fun desktopNotificationPermission(): com.mcal.platform.PermissionStatus

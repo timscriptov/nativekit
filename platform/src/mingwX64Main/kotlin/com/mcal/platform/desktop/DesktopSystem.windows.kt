@@ -5,10 +5,15 @@ import com.mcal.platform.sdl.*
 import com.mcal.rhi.*
 import kotlinx.cinterop.*
 import platform.windows.*
+import com.mcal.platform.SystemServiceUnavailableException
+import com.mcal.platform.PermissionStatus
 
 internal actual fun desktopThreadId(): ULong = GetCurrentThreadId().toULong()
 internal actual fun desktopSleep(milliseconds: UInt) { Sleep(milliseconds) }
 internal actual fun desktopMonotonicMillis(): Long = GetTickCount64().toLong()
+internal actual suspend fun desktopNotify(title: String, body: String): Unit =
+    throw SystemServiceUnavailableException("Windows notifications are unavailable")
+internal actual fun desktopNotificationPermission(): PermissionStatus = PermissionStatus.Unavailable
 internal actual fun desktopRuntimePath(directory: String): String = windowsAbsolutePath("$directory/nativekit_runtime.dll")
 internal actual fun desktopRecoveryBackend(current: WgpuBackend): WgpuBackend = when (current) {
     WgpuBackend.DirectX12 -> WgpuBackend.Vulkan

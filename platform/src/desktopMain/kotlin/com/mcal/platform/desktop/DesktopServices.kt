@@ -42,6 +42,14 @@ internal class DesktopServices(private val sdl: Sdl, private val scope: Coroutin
         require(url.isNotBlank() && '\u0000' !in url) { "Invalid URL" }
         check(sdl.openUrl(url.cstr.ptr) == 0) { sdl.message() }
     }
+    override suspend fun notify(notification: SystemNotification) {
+        check(!closed) { "Window is closed" }
+        desktopNotify(notification.title, notification.body)
+    }
+    override suspend fun requestPermission(permission: SystemPermission): PermissionStatus {
+        check(!closed) { "Window is closed" }
+        return desktopNotificationPermission()
+    }
 }
 
 private class DesktopPickedFile(override val name: String, private val source: RandomAccessSource) :
