@@ -110,17 +110,30 @@ fn check_metadata(data: &[u8], format: ImageFormat, max_frames: u32) -> Result<(
         }
         ImageFormat::Jpeg => {
             let mut at = 2usize;
-            while at + 4 <= data.len() && data[at] == 0xff {
-                let marker = data[at + 1];
-                if marker == 0xda || marker == 0xd9 {
-                    break;
-                }
-                if marker == 0xff {
+            while at < data.len() {
+                if data[at] != 0xff {
                     at += 1;
                     continue;
                 }
-                let n = u16::from_be_bytes([data[at + 2], data[at + 3]]) as usize;
-                if n < 2 || at + 2 + n > data.len() {
+                while at < data.len() && data[at] == 0xff {
+                    at += 1;
+                }
+                if at >= data.len() {
+                    return Err("truncated JPEG marker".into());
+                }
+                let marker = data[at];
+                at += 1;
+                if marker == 0xd9 {
+                    break;
+                }
+                if marker == 0 || marker == 1 || (0xd0..=0xd8).contains(&marker) {
+                    continue;
+                }
+                if at + 2 > data.len() {
+                    return Err("truncated JPEG segment".into());
+                }
+                let n = u16::from_be_bytes([data[at], data[at + 1]]) as usize;
+                if n < 2 || at + n > data.len() {
                     return Err("truncated JPEG segment".into());
                 }
                 if (0xe0..=0xef).contains(&marker) || marker == 0xfe {
@@ -129,7 +142,7 @@ fn check_metadata(data: &[u8], format: ImageFormat, max_frames: u32) -> Result<(
                 if total > LIMIT {
                     return Err("metadata limit exceeded".into());
                 }
-                at += 2 + n;
+                at += n;
             }
         }
         ImageFormat::Gif => {
