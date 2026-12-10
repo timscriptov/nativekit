@@ -6,6 +6,7 @@ import java.security.MessageDigest
 import java.util.Properties
 import javax.inject.Inject
 import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.api.publish.PublishingExtension
 import org.gradle.process.ExecOperations
 import org.gradle.work.DisableCachingByDefault
 
@@ -129,8 +130,10 @@ val macSdlZip=tasks.register<Zip>("macSdlRuntimeZip") {
     isPreserveFileTimestamps=false;isReproducibleFileOrder=true
 }
 if(providers.gradleProperty("nativekit.publishMacSdl").orNull=="true") {
-    publishing.publications.create<MavenPublication>("sdl2MacOS") {
-        artifactId="runtime-sdl2-macos";artifact(macSdlZip)
-        pom { name.set("SDL2 runtime for NativeKit macOS");description.set("SDL2 source build for macOS arm64 and x86_64") }
+    extensions.configure<PublishingExtension> {
+        publications.create<MavenPublication>("sdl2MacOS") {
+            artifactId="runtime-sdl2-macos";artifact(macSdlZip)
+            pom { name.set("SDL2 runtime for NativeKit macOS");description.set("SDL2 source build for macOS arm64 and x86_64") }
+        }
     }
 }
