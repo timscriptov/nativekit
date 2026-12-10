@@ -26,6 +26,11 @@ class BrowserHttpClientTest {
                 assertContentEquals(byteArrayOf(-61, 40), headerValueBytes(checkNotNull(it.headers["X-Header-Invalid"])))
                 assertFailsWith<HttpHeaderEncodingException> { it.headers.getUtf8("X-Header-Invalid") }
             }
+            client.execute(HttpRequest(url("/header-echo"), headers = HttpHeaders().plus("X-Wire-Echo", "\u00e9"))).use {
+                assertContentEquals(byteArrayOf(-23),it.body.readByteArray(100))
+                assertEquals("\u00e9",it.headers["X-Header-Echo"])
+                assertFailsWith<HttpHeaderEncodingException> { it.headers.getUtf8("X-Header-Echo") }
+            }
         } finally { client.closeAndJoin() }
     } }
     @Test fun defaultFactoryStreamsResponsesAndRetiresClosedCalls() = runTest { bounded {

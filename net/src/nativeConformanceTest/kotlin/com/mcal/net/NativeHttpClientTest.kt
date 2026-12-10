@@ -5,7 +5,7 @@ import com.mcal.io.*
 import kotlinx.atomicfu.atomic
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
-import platform.posix.getenv
+import platform.posix.*
 import kotlin.test.*
 
 class NativeHttpClientTest {
@@ -13,16 +13,37 @@ class NativeHttpClientTest {
     private fun url(path: String) = environment("NATIVEKIT_NET_TEST_URL") + path
     private suspend fun client(options: HttpClientOptions = HttpClientOptions(systemProxy = false)) = HttpClient.open(options)
 
+    private fun assertFreshRuntimeMapped() = memScoped {
+        val expected=environment("NATIVEKIT_NET_EXPECTED_RUNTIME")
+        val maps=fopen("/proc/self/maps","r") ?: error("Cannot inspect loaded network runtime")
+        val buffer=allocArray<ByteVar>(8192);val runtimes=mutableSetOf<String>();var standalone=false
+        try { while(fgets(buffer,8192,maps)!=null) {
+            val line=buffer.toKString()
+            if("libnativekit_net.so" in line)standalone=true
+            if("libnativekit_runtime.so" in line) {
+                val start=line.indexOf('/');check(start>=0){"Runtime mapping has no absolute path"};runtimes+=line.substring(start).trim()
+            }
+        } } finally {fclose(maps)}
+        assertFalse(standalone,"A standalone network library took precedence over the fresh combined runtime")
+        assertEquals(setOf(expected),runtimes,"Mapped combined runtime differs from the verified source build")
+    }
+
     @Test fun nonAsciiByteStringHeaderRoundTripsAsExactBytes() = runBlocking {
         val client = client()
         val raw = "caf\u00c3\u00a9-\u00e4\u00bd\u00a0"
         try {
+            assertFreshRuntimeMapped()
             client.execute(HttpRequest(url("/header-echo"), headers = HttpHeaders().plusUtf8("X-Wire-Echo", "café-你"))).use {
                 assertContentEquals(byteArrayOf(99, 97, 102, -61, -87, 45, -28, -67, -96), it.body.readByteArray(100))
                 assertEquals(raw, it.headers["X-Header-Echo"])
                 assertEquals("café-你", it.headers.getUtf8("X-Header-Echo"))
                 assertContentEquals(byteArrayOf(-61, 40), headerValueBytes(checkNotNull(it.headers["X-Header-Invalid"])))
                 assertFailsWith<HttpHeaderEncodingException> { it.headers.getUtf8("X-Header-Invalid") }
+            }
+            client.execute(HttpRequest(url("/header-echo"), headers = HttpHeaders().plus("X-Wire-Echo", "\u00e9"))).use {
+                assertContentEquals(byteArrayOf(-23),it.body.readByteArray(100))
+                assertEquals("\u00e9",it.headers["X-Header-Echo"])
+                assertFailsWith<HttpHeaderEncodingException> { it.headers.getUtf8("X-Header-Echo") }
             }
         } finally { client.closeAndJoin() }
     }

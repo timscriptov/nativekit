@@ -46,6 +46,37 @@ The browser uses Fetch's byte-string header rules. CORS still determines which
 request fields may be sent and which response fields are visible; browsers also
 combine some repeated response fields and do not support custom WebSocket headers.
 
+The opt-in wire tests use the real local HTTP fixture in
+`src/testFixtures/http_server.py`; its `/header-echo` endpoint returns the raw
+request field bytes in the body and echoes them in a response field. The fixture
+must be started and managed by the test operator, who supplies its HTTP URL in
+`NATIVEKIT_NET_TEST_URL`. With a freshly built combined Linux runtime and its
+independently recorded SHA-256, run:
+
+```sh
+NATIVEKIT_NET_TEST_URL="$FIXTURE_HTTP_URL" ./gradlew :net:linuxX64Test \
+  -PnetNativeTests=true -PnetTestRuntime=/absolute/fresh/libnativekit_runtime.so \
+  -PnetTestRuntimeSha256=LOWERCASE_SHA256 \
+  --tests '*NativeHttpClientTest.nonAsciiByteStringHeaderRoundTripsAsExactBytes*'
+```
+
+The gate verifies the runtime hash before execution, preloads it, and checks its
+actual Linux mappings while rejecting a competing standalone Net library. The
+browser counterpart requires installed Chrome and the same running fixture:
+
+```sh
+CHROME_BIN=/absolute/path/to/chrome NATIVEKIT_NET_TEST_URL="$FIXTURE_HTTP_URL" \
+  ./gradlew :net:wasmJsBrowserTest -PnetBrowserTests=true --rerun-tasks \
+  --tests '*BrowserHttpClientTest.nonAsciiByteStringHeaderRoundTripsAsExactBytes*'
+```
+
+The browser HTTP driver is compiled from `BrowserFetch.kt` and
+`BrowserHttpClient.kt` into the test Wasm; it has no separately staged Net
+resources JAR. `--rerun-tasks` rebuilds the test driver instead of using an old
+published artifact. These tests cover exact UTF-8 bytes, legacy single-byte
+values and malformed UTF-8; the fixture must permit and expose the test headers
+through CORS. A successful test on one host does not establish other OS behavior.
+
 Responses and WebSocket connections share the `maximumOpenResponses` budget.
 Each response owns its body and a slot. Close it even
 after EOF. Completed, closed responses retire from the client rather than
