@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class, com.mcal.webview.WebViewHostApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class, com.mcal.webview.WebViewHostApi::class, com.mcal.audio.AudioHostApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 package com.mcal.platform.desktop
 
 import com.mcal.input.InputDispatcher
@@ -64,6 +64,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
     private var text: TextEngine? = null
     private var ui: UiScene? = null
     private var window: ApplicationWindow? = null
+    private var capture: DesktopCaptureHost? = null
     private var services: DesktopServices? = null
     private var webViewHost: PlatformWebViewHost? = null
     private var accessibility: NativeUiAccessibilityBridge? = null
@@ -125,7 +126,27 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         accessibility = NativeUiAccessibilityBridge.open(
             if (surface.kind == WgpuSurface.Kind.Xlib || surface.kind == WgpuSurface.Kind.Wayland) 0uL else surface.window,
             generation, generation, options.title, runtime)
-        val appWindow = ApplicationWindow(scene, input, ownerScope, lifecycle, system = system, webViewHost = webHost, requestClose = {
+        lateinit var appWindow: ApplicationWindow
+        val probe = ownerScope.async {
+            openDesktopCaptureHost(ownerScope, runtime, { layout ->
+                if (layout) scene.invalidateLayout() else scene.invalidateDraw()
+                forceDraw = true
+            }) { appWindow.audio.acquireInputSession() }
+        }
+        val selected = memScoped {
+            val event = alloc<nk_sdl_event>()
+            while (!probe.isCompleted) {
+                queue.drain()
+                if (api.wait(event.ptr, 10) != 0 && (event.type == 0x100u || event.type == 0x200u && event.window.event.toInt() == 14)) {
+                    closing = true; probe.cancel()
+                }
+                if (closing) probe.cancel()
+            }
+            if (closing && probe.isCancelled) null else probe.getCompleted()
+        } ?: return
+        capture = selected
+        if (closing) return
+        appWindow = ApplicationWindow(scene, input, ownerScope, lifecycle, captureFactory = selected, system = system, webViewHost = webHost, requestClose = {
             // Avoid reentrant destruction from a pointer/composition callback.
             if (closeRequested.compareAndSet(0, 1))
                 queue.dispatch(EmptyCoroutineContext, Runnable { closing = true })
@@ -167,6 +188,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         val flags = sdl.flags(checkNotNull(nativeWindow))
         val visible = flags and (8u or 64u) == 0u
         val active = visible && flags and 512u != 0u
+        capture?.setActive(visible)
         editing?.active(active); bindings?.focus(active)
         lifecycle.moveTo(if (!visible) LifecycleState.Created else if (active) LifecycleState.Resumed else LifecycleState.Started)
         if (!visible && size.first > 0) { device?.resize(0, 0); size = Triple(0, 0, 0f) }
@@ -259,6 +281,18 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         closing = true
         fun dispose(action: () -> Unit) { try { action() } catch (error: Throwable) { fail(error) } }
         dispose { window?.saveStateBeforeClose() }
+        val captureHost = capture; capture = null
+        dispose { captureHost?.dispose() }
+        fun pump() {
+            dispose { dispatcher?.drain() }
+            val api = sdlOwner
+            if (api != null) dispose { memScoped { val event = alloc<nk_sdl_event>(); api.wait(event.ptr, 1) } }
+            else desktopSleep(1u)
+        }
+        val captureJoin = dispatcher?.let { queue -> captureHost?.let { value ->
+            CoroutineScope(queue).launch { try { value.closeAndJoin() } catch (error: Throwable) { fail(error) } }
+        } }
+        while (captureJoin != null && !captureJoin.isCompleted) pump()
         dispose { lifecycle.moveTo(LifecycleState.Destroyed) }
         dispose { accessibility?.close() }; accessibility = null
         dispose { webViewHost?.dispose() }; webViewHost = null
@@ -268,17 +302,17 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         dispose { scope?.cancel() }
         // Keep the owner queue and system libraries alive while finalizers suspend/resume.
         val job = scope?.coroutineContext?.get(Job)
-        while (job != null && !job.isCompleted) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
-        while (system?.hasPendingServices == true) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
+        while (job != null && !job.isCompleted) pump()
+        while (system?.hasPendingServices == true) pump()
         val sceneJoin = dispatcher?.let { queue -> ui?.let { scene ->
             CoroutineScope(queue).launch { try { scene.closeAndJoin() } catch (error: Throwable) { fail(error) } }
         } }
-        while (sceneJoin != null && !sceneJoin.isCompleted) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
+        while (sceneJoin != null && !sceneJoin.isCompleted) pump()
         val webOwner = window?.webViews
         val webJoin = dispatcher?.let { queue -> webOwner?.let { owner ->
             CoroutineScope(queue).launch { try { owner.closeAndJoin() } catch (error: Throwable) { fail(error) } }
         } }
-        while (webJoin != null && !webJoin.isCompleted) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
+        while (webJoin != null && !webJoin.isCompleted) pump()
         dispose { dispatcher?.drain() }
         dispose { window?.clearImageCache() }
         dispose { ui?.focus(null) }

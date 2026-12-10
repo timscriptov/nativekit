@@ -20,11 +20,11 @@ public class DesktopCaptureFactory private constructor(
 ) : CaptureFactory {
     public companion object {
         /** Call on the window UI owner. Device/encoder probes run on a worker dispatcher. */
-        public suspend fun create(owner: CoroutineScope, changed: (layout: Boolean) -> Unit = {}): DesktopCaptureFactory {
+        public suspend fun create(owner: CoroutineScope, changed: (layout: Boolean) -> Unit = {}, runtimePath: String? = null): DesktopCaptureFactory {
             requireNotNull(owner.coroutineContext[Job]) { "Capture needs an owning Job" }
             currentCoroutineContext().ensureActive()
             val result = withContext(Dispatchers.Default) {
-                val engine = DesktopCaptureEngine.instance
+                val engine = DesktopCaptureEngine.instance(runtimePath)
                 engine to engine.capabilities()
             }
             currentCoroutineContext().ensureActive()

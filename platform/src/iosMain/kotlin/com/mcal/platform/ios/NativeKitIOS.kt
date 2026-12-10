@@ -1,9 +1,11 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.experimental.ExperimentalNativeApi::class, com.mcal.webview.WebViewHostApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.experimental.ExperimentalNativeApi::class, com.mcal.webview.WebViewHostApi::class, com.mcal.audio.AudioHostApi::class, com.mcal.capture.apple.AppleCaptureHostApi::class)
 package com.mcal.platform.ios
 
 import com.mcal.input.*
 import com.mcal.lifecycle.*
 import com.mcal.platform.*
+import com.mcal.platform.apple.appleCaptureAudioLease
+import com.mcal.capture.apple.AppleCaptureFactory
 import com.mcal.rhi.*
 import com.mcal.text.*
 import com.mcal.ui.geometry.UiInsets
@@ -43,6 +45,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     private var textInput: IOSTextInput? = null
     private var scene: UiScene? = null
     private var window: ApplicationWindow? = null
+    private var capture: AppleCaptureFactory? = null
     private var inputController: UiInputController? = null
     private var webViewHost: PlatformWebViewHost? = null
     private var accessibility: NativeUiAccessibilityBridge? = null
@@ -78,7 +81,11 @@ public class IOSWindowController(private val application: NativeKitApplication) 
             dispatcher = Dispatchers.Main.immediate, checkThread = { check(NSThread.isMainThread) { "Web views belong to the UIKit main thread" } })
         webViewHost = webHost
         val system = IOSSystemServices(this); services = system
-        val owner = ApplicationWindow(ui, input, scope, lifecycleOwner, system = system, webViewHost = webHost,
+        lateinit var owner: ApplicationWindow
+        val devices = AppleCaptureFactory(scope, { appleCaptureAudioLease(owner.audio.acquireInputSession()) }, { layout ->
+            if (layout) ui.invalidateLayout() else ui.invalidateDraw()
+        }); capture = devices
+        owner = ApplicationWindow(ui, input, scope, lifecycleOwner, captureFactory = devices, system = system, webViewHost = webHost,
             requestClose = { dispatch_async(dispatch_get_main_queue()) { close() } })
         window = owner
         inputController = UiInputController(ui, input, onBack = {
@@ -104,6 +111,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     private fun syncLifecycle() {
         if (closed) return
         val nextFocus = visible && active
+        capture?.setActive(nextFocus)
         if (focused != nextFocus) {
             focused = nextFocus
             if (!focused) {
@@ -174,15 +182,16 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     public fun close() {
         check(NSThread.isMainThread); if (closed) return
         fun release(action: () -> Unit) { try { action() } catch (error: Throwable) { println(error.stackTraceToString()) } }
-        active = false; visible = false; release { syncLifecycle() }
+        active = false; visible = false
+        val devices = capture; capture = null
+        release { devices?.dispose() }
         closed = true; stopFrames()
         release { window?.saveStateBeforeClose() }
-        release { lifecycleOwner.moveTo(LifecycleState.Destroyed) }
         release { accessibility?.close() }; accessibility = null
         release { webViewHost?.dispose() }; webViewHost = null
         val system = services; services = null
         release { system?.close() }
-        release { scope.cancel() }; release { inputController?.close() }; inputController = null; release { input.close() }
+        release { inputController?.close() }; inputController = null; release { input.close() }
         release { textInput?.dispose() }; textInput = null
         val oldScene = scene; scene = null
         val oldText = text; text = null
@@ -191,6 +200,9 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         val webOwner = window?.webViews
         window?.clearImageCache(); window = null
         CoroutineScope(Dispatchers.Main.immediate).launch {
+            try { devices?.closeAndJoin() } catch (error: Throwable) { println(error.stackTraceToString()) }
+            try { lifecycleOwner.moveTo(LifecycleState.Destroyed) } catch (error: Throwable) { println(error.stackTraceToString()) }
+            scope.cancel()
             scope.coroutineContext[Job]?.join()
             try { oldScene?.closeAndJoin() } catch (error: Throwable) { println(error.stackTraceToString()) }
             try { webOwner?.closeAndJoin() } catch (error: Throwable) { println(error.stackTraceToString()) }

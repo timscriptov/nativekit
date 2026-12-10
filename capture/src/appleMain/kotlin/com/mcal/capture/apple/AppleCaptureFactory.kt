@@ -21,7 +21,13 @@ public annotation class AppleCaptureHostApi
  * only this borrow and must join any activation/interruption work it owns.
  */
 @AppleCaptureHostApi
-public interface AppleCaptureAudioLease:AsyncCloseable { public val active:StateFlow<Boolean> }
+public interface AppleCaptureAudioLease:AsyncCloseable {
+    public val active:StateFlow<Boolean>
+    /** Revocation must await this backend stop before changing shared audio-session policy. */
+    public fun installInputShutdown(stopInput:suspend()->Unit):AutoCloseable
+}
+internal fun captureInputShutdown(lease:AppleCaptureAudioLease,stop:suspend()->Unit):AutoCloseable =
+    lease.installInputShutdown { withContext(NonCancellable) { stop() } }
 
 /** AVFoundation device owner for iOS/simulator and macOS. No active audio policy is retained by
  * prepareCapture. Each returned recording owns acquisition and joined release of its audio lease.
@@ -120,6 +126,7 @@ internal class AppleCapture(
     private val queue=AppleCaptureQueue()
     private var backend:AppleCaptureBackend?=null
     private var lease:AppleCaptureAudioLease?=null
+    private var shutdownRegistration:AutoCloseable?=null
     private var leaseWatcher:Job?=null
     private var transition:Job?=null
     private var worker:Job?=null
@@ -149,6 +156,10 @@ internal class AppleCapture(
                         onFrame={frame->if(!cancelled.value){if(kind==null)hasMedia.value=true;mutableFrame.value=frame}},
                         onProgress={value->if(!cancelled.value){hasMedia.value=true;mutableProgress.value=value}},onError=::fail,
                         onFinished={value->value.fold({clip->mutableProgress.value=mutableProgress.value.copy(finished=true);result.complete(clip);cancel()},::fail)})
+                }
+                lease?.let(::installShutdown)
+                queue.call {
+                    if(lease?.active?.value == false)throw CaptureException(CaptureErrorCode.Interrupted,"Borrowed microphone session is inactive")
                     checkNotNull(backend).start(audio=kind!=null&&lease!=null,paused=paused)
                 }
                 actualPaused.value=paused;watchLease();ready.complete(Unit)
@@ -200,7 +211,22 @@ internal class AppleCapture(
         val current=lease?:return
         leaseWatcher=scope.launch{current.active.first{!it};if(lease===current)fail(CaptureException(CaptureErrorCode.Interrupted,"Borrowed audio session was interrupted"))}
     }
-    private suspend fun releaseLease(){leaseWatcher?.cancelAndJoin();leaseWatcher=null;val old=lease;lease=null;old?.closeAndJoin()}
+    private fun installShutdown(value:AppleCaptureAudioLease) {
+        check(shutdownRegistration==null)
+        shutdownRegistration=captureInputShutdown(value) {
+            // Revocation owns policy deactivation; only stop and join the native backend here.
+            queue.call{backend?.close()}?.await()
+        }
+    }
+    private suspend fun releaseLease(){
+        leaseWatcher?.cancelAndJoin();leaseWatcher=null
+        val registration=shutdownRegistration;shutdownRegistration=null
+        val old=lease;lease=null
+        var failure:Throwable?=null
+        try{registration?.close()}catch(error:Throwable){failure=error}
+        try{old?.closeAndJoin()}catch(error:Throwable){if(failure==null)failure=error else if(failure!==error)failure!!.addSuppressed(error)}
+        failure?.let{throw it}
+    }
     fun cancel(){if(cancelled.compareAndSet(false,true)){mutableFrame.value=null;acquisition.value?.cancel();scope.cancel()}}
     private fun fail(error:Throwable){
         if(cancelled.value)return
@@ -224,7 +250,11 @@ internal class AppleCapture(
                             queue.call{backend?.prepareResume()}
                             lease=acquireLease()
                             if(wantedPaused.value){releaseLease();queue.call{backend?.resumePausedPreview()};continue}
-                            queue.call{backend?.pause(false)};actualPaused.value=false;watchLease();hasMedia.value=false;watchMedia()
+                            lease?.let(::installShutdown)
+                            queue.call{
+                                if(lease?.active?.value != true)throw CaptureException(CaptureErrorCode.Interrupted,"Borrowed microphone session is inactive")
+                                backend?.pause(false)
+                            };actualPaused.value=false;watchLease();hasMedia.value=false;watchMedia()
                         }
                     }
                 }

@@ -7,8 +7,8 @@ import kotlinx.cinterop.*
 import platform.windows.*
 
 internal actual fun desktopCaptureThreadId(): ULong = GetCurrentThreadId().toULong()
-internal actual fun openDesktopCaptureEngine(): NativeCaptureEngine {
-    for (name in listOf("nativekit_runtime.dll", "nativekit_capture.dll")) {
+internal actual fun openDesktopCaptureEngine(runtimePath: String?): NativeCaptureEngine {
+    for (name in (listOfNotNull(runtimePath) + listOf("nativekit_runtime.dll", "nativekit_capture.dll")).distinct()) {
         val library = LoadLibraryW(name) ?: continue
         try {
             val engine = NativeCaptureEngine { symbol ->

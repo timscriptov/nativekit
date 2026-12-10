@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class, com.mcal.webview.WebViewHostApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class, com.mcal.webview.WebViewHostApi::class, com.mcal.audio.AudioHostApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 package com.mcal.platform.linux
 
 import com.mcal.input.InputDispatcher
@@ -46,6 +46,7 @@ private class GtkWindowHost(private val application: NativeKitApplication, priva
     private var scope: CoroutineScope? = null
     private var scene: UiScene? = null
     private var window: ApplicationWindow? = null
+    private var capture: DesktopCaptureHost? = null
     private var controller: UiInputController? = null
     private var textInput: GtkTextInput? = null
     private var bindings: GtkInput? = null
@@ -94,7 +95,28 @@ private class GtkWindowHost(private val application: NativeKitApplication, priva
         val web = PlatformWebViewHost(WebViewHostKind.LinuxGtkContainer, native.overlay.toLong(), dispatcher = queue,
             scale = { nativeSize.scale }, checkThread = { check(desktopThreadId() == thread) { "Web views belong to the GTK thread" } })
         webHost = web
-        val owner = ApplicationWindow(ui, input, ownerScope, lifecycle, system = system, webViewHost = web, requestClose = {
+        lateinit var owner: ApplicationWindow
+        val probe = ownerScope.async {
+            openDesktopCaptureHost(ownerScope, runtime, { layout ->
+                if (layout) ui.invalidateLayout() else ui.invalidateDraw()
+                forceDraw = true
+            }) { owner.audio.acquireInputSession() }
+        }
+        while (!probe.isCompleted) {
+            queue.drain(); native.pump()
+            var count = 0
+            while (count++ < 256) {
+                val event = native.poll() ?: break
+                if (event.type == 1) { closing = true; probe.cancel() }
+                if (event.type == 13) { fail(IllegalStateException("GTK renderer surface was lost")); probe.cancel() }
+            }
+            if (closing) probe.cancel()
+            desktopSleep(1u)
+        }
+        if (closing && probe.isCancelled) return
+        val selected = probe.getCompleted(); capture = selected
+        if (closing) return
+        owner = ApplicationWindow(ui, input, ownerScope, lifecycle, captureFactory = selected, system = system, webViewHost = web, requestClose = {
             if (closeRequested.compareAndSet(0, 1)) queue.dispatch(EmptyCoroutineContext, Runnable { closing = true })
         })
         window = owner
@@ -158,6 +180,7 @@ private class GtkWindowHost(private val application: NativeKitApplication, priva
     private fun syncSize() {
         val value = native.size(); nativeSize = value
         bindings?.windowFocus(value.focused)
+        capture?.setActive(value.visible)
         lifecycle.moveTo(if (!value.visible) LifecycleState.Created else if (value.focused) LifecycleState.Resumed else LifecycleState.Started)
         if (!value.visible && drawable.first > 0) { graphics?.resize(0, 0); drawable = Triple(0, 0, 0f) }
     }
@@ -208,6 +231,13 @@ private class GtkWindowHost(private val application: NativeKitApplication, priva
         closeRequested.store(1); closing = true
         fun dispose(block: () -> Unit) { try { block() } catch (error: Throwable) { fail(error) } }
         dispose { window?.saveStateBeforeClose() }
+        fun pump() { dispose { dispatcher?.drain() }; dispose { native.pump() }; desktopSleep(1u) }
+        val captureHost = capture; capture = null
+        dispose { captureHost?.dispose() }
+        val captureJoin = dispatcher?.let { queue -> captureHost?.let { value ->
+            CoroutineScope(queue).launch { try { value.closeAndJoin() } catch (error: Throwable) { fail(error) } }
+        } }
+        while (captureJoin != null && !captureJoin.isCompleted) pump()
         dispose { lifecycle.moveTo(LifecycleState.Destroyed) }
         dispose { accessibility?.close() }; accessibility = null
         dispose { webHost?.dispose() }; webHost = null
@@ -215,7 +245,6 @@ private class GtkWindowHost(private val application: NativeKitApplication, priva
         val parents = parentRequests.values.toList(); parentRequests.clear(); parents.forEach { it.cancel(CancellationException("Window closed")) }
         dispose { bindings?.close() }; bindings = null
         dispose { scope?.cancel() }
-        fun pump() { dispose { dispatcher?.drain() }; dispose { native.pump() }; desktopSleep(1u) }
         val ownerJob = scope?.coroutineContext?.get(Job)
         while (ownerJob != null && !ownerJob.isCompleted) pump()
         while (system?.hasPending == true) pump()
