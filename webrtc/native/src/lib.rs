@@ -48,6 +48,18 @@ fn executor() -> &'static Runtime {
             .expect("WebRTC executor")
     })
 }
+// dtls 0.17.3 constructs WebPki verifiers with the process-default builder and
+// exposes no per-connection provider. Cargo features are additive: Root also
+// enables aws_lc_rs, so rustls cannot infer a unique provider from features.
+// Install the standalone backend's existing ring choice only when no owner has
+// selected a default. install_default is atomic; a racing app/SDK initializer
+// wins normally, and we never replace its provider. Net's explicit TLS provider
+// is independent of this fallback.
+fn ensure_crypto_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+}
 fn lock<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     value.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -322,6 +334,8 @@ impl Owner {
             },
             ..Default::default()
         };
+        // Before peer/DTLS construction or any spawned transport task can use Rustls.
+        ensure_crypto_provider();
         let pc = Arc::new(api.new_peer_connection(config).await.map_err(backend)?);
         let peer = Arc::new(Peer {
             budget: self.budget.clone(),

@@ -7,8 +7,19 @@ license = "MIT"
 [lib]
 crate-type = ["rlib", "cdylib", "staticlib"]
 
+[features]
+# Opt-in regression matches Root's additive rustls provider feature unification.
+# Normal standalone builds retain the existing ring-only dependency set.
+combined-runtime-crypto = ["rustls/aws_lc_rs"]
+
+[[test]]
+name = "crypto_provider"
+path = "tests/crypto_provider.rs"
+required-features = ["combined-runtime-crypto"]
+
 [dependencies]
 webrtc = "=0.17.3"
+rustls = { version = "=0.23.48", default-features = false, features = ["std", "ring"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
