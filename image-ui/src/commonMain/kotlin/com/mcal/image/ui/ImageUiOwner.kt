@@ -121,9 +121,9 @@ public class ImageUiOwner internal constructor(
         val task=scope.async(start=CoroutineStart.ATOMIC) {
             var lease:ImageUiLease?=null
             try {
-                ensureActive();if(!current(entry))throw CancellationException()
+                ensureActive();if(!current(entry))throw CancellationException("Image request is no longer current")
                 onUpdate(ImageUiUpdate.Loading)
-                ensureActive();if(!current(entry))throw CancellationException()
+                ensureActive();if(!current(entry))throw CancellationException("Image request is no longer current")
                 lease=backend.open(source,policy);ensureActive()
                 val info=lease.info;val size=info.width.toLong()*info.height*4
                 require(info.width in 1..limits.maxDimension&&info.height in 1..limits.maxDimension&&size in 1..Int.MAX_VALUE.toLong()&&size*8<=limits.maxDecodeBytes)
@@ -131,7 +131,7 @@ public class ImageUiOwner internal constructor(
                 var passes=1;var frame=lease.next() ?: throw ImageException("Image has no frames")
                 var deadline=clock.now()
                 while(true) {
-                    ensureActive();if(!current(entry))throw CancellationException()
+                    ensureActive();if(!current(entry))throw CancellationException("Image request is no longer current")
                     require(frame.durationMillis in 0..limits.maxFrameDurationMillis)
                     publish(entry,info,frame,size)
                     onUpdate(ImageUiUpdate.Ready(image))
@@ -142,9 +142,9 @@ public class ImageUiOwner internal constructor(
                     if(deadline>Long.MAX_VALUE-delay)throw ImageException("Animation clock exhausted")
                     deadline+=delay
                     var now=clock.now()
-                    while(now<deadline){ensureActive();if(!current(entry))throw CancellationException();val next=clock.frame();require(next>=now){"Animation clock moved backwards"};now=next}
+                    while(now<deadline){ensureActive();if(!current(entry))throw CancellationException("Image request is no longer current");val next=clock.frame();require(next>=now){"Animation clock moved backwards"};now=next}
                     deadline=maxOf(deadline,now) // Decode latency never creates an unbounded catch-up burst.
-                    ensureActive();if(!current(entry))throw CancellationException()
+                    ensureActive();if(!current(entry))throw CancellationException("Image request is no longer current")
                     val next=lease.next()
                     if(next!=null){frame=next;continue}
                     val repeat=when(playback){ImagePlayback.Once->false;is ImagePlayback.Repeat->passes<playback.count;ImagePlayback.Forever->true}

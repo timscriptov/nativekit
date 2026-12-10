@@ -30,7 +30,7 @@ public fun UiScope.AsyncImage(
         DisposableEffect("attachment",generation){AutoCloseable{request.detach(generation)}}
         if(visible)LaunchedEffect("image",generation) {
             val session=request.begin(generation)
-            if(session<0)throw CancellationException()
+            if(session<0)throw CancellationException("Image attachment is no longer current")
             fun update(value:ImageUiUpdate){if(request.current(generation,session))render.value=WidgetRender(generation,value)}
             val owner=coroutineContext[ImageUiOwner]
             if(owner==null)update(ImageUiUpdate.Failed(AsyncImageFailure.MissingOwner))
