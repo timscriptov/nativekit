@@ -25,7 +25,7 @@ internal actual suspend fun desktopNotify(sdl: Sdl, window: COpaquePointer, titl
     val value = alloc<NOTIFYICONDATAW>(); notifyData(sdl, window, value)
     if (!installed) {
         value.uFlags = (NIF_ICON or NIF_TIP).toUInt()
-        value.hIcon = LoadIconW(null, interpretCPointer<UShortVar>(32512))
+        value.hIcon = LoadIconW(null, 32512L.toCPointer<UShortVar>())
         checkNotNull(value.hIcon) { "Cannot load the Windows notification icon" }
         writeText(value.szTip, 128, "NativeKit")
         check(Shell_NotifyIconW(NIM_ADD.toUInt(), value.ptr) != 0) { "Cannot add the Windows notification icon" }

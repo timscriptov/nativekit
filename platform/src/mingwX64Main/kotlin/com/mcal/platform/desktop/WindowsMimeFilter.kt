@@ -18,7 +18,7 @@ internal fun windowsPickerFilter(types: List<String>): String {
         val query = sym("RegQueryValueExW").reinterpret<CFunction<(COpaquePointer, CPointer<UShortVar>, COpaquePointer?, CPointer<UIntVar>, CPointer<ByteVar>, CPointer<UIntVar>) -> Int>>()
         val enumerate = sym("RegEnumKeyExW").reinterpret<CFunction<(COpaquePointer, UInt, CPointer<UShortVar>, CPointer<UIntVar>, COpaquePointer?, COpaquePointer?, COpaquePointer?, COpaquePointer?) -> Int>>()
         val close = sym("RegCloseKey").reinterpret<CFunction<(COpaquePointer) -> Int>>()
-        val root = interpretCPointer<ByteVar>(0xffffffff80000000UL.toLong())
+        val root = 0xffffffff80000000UL.toLong().toCPointer<ByteVar>()
         val base = alloc<COpaquePointerVar>()
         if (open(root, "MIME\\Database\\Content Type".wcstr.ptr, 0u, KEY_READ.toUInt(), base.ptr) != 0)
             throw SystemServiceUnavailableException("Windows MIME registry is unavailable")

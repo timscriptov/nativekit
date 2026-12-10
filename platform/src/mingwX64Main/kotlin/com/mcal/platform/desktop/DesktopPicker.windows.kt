@@ -16,7 +16,7 @@ private class DialogState {
     fun cancel() {
         cancelled.store(1)
         val handle = window.load()
-        if (handle != 0L) PostMessageW(interpretCPointer<ByteVar>(handle)?.reinterpret(), WM_CLOSE.toUInt(), 0u, 0)
+        if (handle != 0L) PostMessageW(handle.toCPointer<ByteVar>()?.reinterpret(), WM_CLOSE.toUInt(), 0u, 0)
     }
 }
 
@@ -50,7 +50,7 @@ private fun openWindowsDialog(parent: String, options: FilePickerOptions, state:
         val reference = StableRef.create(state)
         try {
             request.lStructSize = sizeOf<OPENFILENAMEW>().toUInt()
-            request.hwndOwner = interpretCPointer<ByteVar>(parent.toLong())?.reinterpret()
+            request.hwndOwner = parent.toLong().toCPointer<ByteVar>()?.reinterpret()
             request.lpstrFilter = filter; request.lpstrFile = buffer; request.nMaxFile = 32768u
             request.Flags = (OFN_EXPLORER or OFN_FILEMUSTEXIST or OFN_PATHMUSTEXIST or OFN_ENABLEHOOK or
                 (if (options.multiple) OFN_ALLOWMULTISELECT else 0)).toUInt()
@@ -68,7 +68,7 @@ private fun openWindowsDialog(parent: String, options: FilePickerOptions, state:
             if (!options.multiple || buffer[index].toInt() == 0) return@memScoped listOf(first)
             val paths = mutableListOf<String>()
             while (index < 32768 && buffer[index].toInt() != 0) {
-                val name = buffer.plus(index).toKStringFromUtf16()
+                val name = checkNotNull(buffer.plus(index)).toKStringFromUtf16()
                 check(paths.size < 256) { "Windows dialog returned too many files" }
                 paths.add(first.trimEnd('\\', '/') + "\\" + name); index += name.length + 1
             }
@@ -79,8 +79,8 @@ private fun openWindowsDialog(parent: String, options: FilePickerOptions, state:
 
 private fun windowsPickerHook(window: HWND?, message: UInt, wparam: ULong, lparam: Long): ULong {
     if (message == WM_INITDIALOG.toUInt()) {
-        val request = interpretCPointer<OPENFILENAMEW>(lparam)?.pointed ?: return 0u
-        val state = interpretCPointer<ByteVar>(request.lCustData)?.asStableRef<DialogState>()?.get() ?: return 0u
+        val request = lparam.toCPointer<OPENFILENAMEW>()?.pointed ?: return 0u
+        val state = request.lCustData.toCPointer<ByteVar>()?.asStableRef<DialogState>()?.get() ?: return 0u
         val dialog = GetParent(window) ?: window
         state.window.store(dialog?.rawValue?.toLong() ?: 0L)
         if (state.cancelled.load() != 0) state.cancel()
