@@ -117,6 +117,15 @@ class LinuxWindowTest {
         assertEquals(0, utf16Offset("A🦀Б", -1))
     }
 
+    @Test fun portalUrisDecodeUtf8AndRejectRemoteOrMalformedPaths() {
+        assertEquals("/tmp/hello 🦀.txt", portalFilePath("file:///tmp/hello%20%F0%9F%A6%80.txt"))
+        assertEquals("/tmp/a+b", portalFilePath("file://localhost/tmp/a+b"))
+        assertFailsWith<IllegalArgumentException> { portalFilePath("file://remote/tmp/file") }
+        assertFailsWith<IllegalArgumentException> { portalFilePath("file:///tmp/%00") }
+        assertFailsWith<IllegalArgumentException> { portalFilePath("file:///tmp/%FF") }
+        assertFailsWith<IllegalArgumentException> { portalFilePath("file:///tmp/%2") }
+    }
+
     @Test fun droppedFileKeepsItsOpenSourceAfterPathIsRemoved() {
         val path = memScoped {
             val name = "/tmp/nativekit-drop-XXXXXX".cstr.getPointer(this)
