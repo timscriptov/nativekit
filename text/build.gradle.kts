@@ -2,6 +2,19 @@
 
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 plugins { alias(libs.plugins.kotlin.multiplatform) }
+extensions.extraProperties.set("nativekitWasmSpec", mapOf(
+    "component" to "text", "crate" to "nativekit-text", "task" to "buildTextBrowserResources",
+    "output" to "nativekit-text.wasm", "modules" to listOf("nativekit-text.mjs", "nativekit-text-engine.mjs"),
+    "maxMemory" to 536870912L, "cargoProperty" to "nativekit.textCargoTargetDir",
+    "directory" to "wasm-resources", "recipe" to "build.gradle.kts",
+))
+apply(from = rootProject.file("gradle/native-wasm-resources.gradle.kts"))
+val buildTextResources = tasks.named("buildTextBrowserResources")
+val wasmResources = tasks.register<Jar>("wasmResourcesJar") {
+    dependsOn(buildTextResources)
+    archiveClassifier.set("wasm-resources"); isPreserveFileTimestamps = false; isReproducibleFileOrder = true
+    from(layout.buildDirectory.dir("wasm-resources"))
+}
 kotlin {
     sourceSets.commonMain.dependencies { implementation(libs.coroutines); implementation(libs.serialization.json) }
     sourceSets.commonTest.dependencies { implementation(libs.coroutines.test) }
@@ -17,22 +30,18 @@ kotlin {
     if(providers.gradleProperty("textTests").orNull=="true")sourceSets.matching{it.name=="linuxX64Test"}.configureEach{kotlin.srcDir("src/runtimeConformanceTest/kotlin")}
     if(providers.gradleProperty("textBrowserTests").orNull=="true") {
         sourceSets.getByName("wasmJsTest").kotlin.srcDirs("src/runtimeConformanceTest/kotlin","src/wasmFontTest/kotlin")
-        wasmJs { browser { testTask { useKarma { useChromeHeadless() } } } }
+        wasmJs { browser { testTask {
+            dependsOn(wasmResources)
+            val resources=layout.buildDirectory.dir("wasm-resources/nativekit/text")
+            inputs.dir(resources).withPropertyName("textBrowserRuntime")
+            inputs.dir(project.file("karma.config.d")).withPropertyName("textBrowserTestConfiguration")
+            environment("NATIVEKIT_TEXT_TEST_ASSETS",resources.get().asFile.absolutePath)
+            environment("NATIVEKIT_FONT_DIRECTORY",project.file("src/resources/fonts").absolutePath)
+            useKarma { useChromeHeadless() }
+        } } }
     }
 }
 val fonts=tasks.register<Jar>("fontResourcesJar") { archiveClassifier.set("resources");from("src/resources") }
 publishing.publications.withType<MavenPublication>().matching{it.name=="kotlinMultiplatform"}.configureEach{artifact(fonts)}
 
-evaluationDependsOn(":runtime")
-val wasmArchive=project(":runtime").tasks.named("fetchTextWasmRuntime")
-val unpackWasm=tasks.register<Sync>("unpackTextWasmResources") {
-    dependsOn(wasmArchive)
-    from(wasmArchive.map { zipTree(it.outputs.files.singleFile) })
-    into(layout.buildDirectory.dir("wasm-resources"))
-}
-val wasmResources=tasks.register<Jar>("wasmResourcesJar") {
-    dependsOn(unpackWasm)
-    archiveClassifier.set("wasm-resources")
-    from(unpackWasm)
-}
 publishing.publications.withType<MavenPublication>().matching{it.name=="kotlinMultiplatform"}.configureEach{artifact(wasmResources)}
