@@ -28,11 +28,23 @@ class AndroidPermissionQueueTest {
         assertFailsWith<IllegalStateException> { queue.add(1, 1) }
         queue.active(true)
         assertFailsWith<IllegalArgumentException> { queue.add(0, 1) }
-        assertFailsWith<IllegalArgumentException> { queue.add(1, 4) }
+        assertFailsWith<IllegalArgumentException> { queue.add(1, 8) }
         queue.add(1, 1)
         assertFailsWith<IllegalArgumentException> { queue.add(1, 2) }
         queue.cancel(1); assertNull(queue.next())
         queue.close(); queue.active(true)
         assertFailsWith<IllegalStateException> { queue.add(2, 1) }
+    }
+    @Test fun notificationAndCapturePromptsShareOneOutstandingDialog() {
+        val queue = NativeKitPermissionQueue(); queue.active(true)
+        queue.add(1, 3); queue.add(2, 4)
+        val capture = assertNotNull(queue.next()); capture.code = 901
+        assertNull(queue.next())
+        assertEquals(1L, assertNotNull(queue.complete(901)).token)
+        val notifications = assertNotNull(queue.next()); notifications.code = 902
+        assertEquals(4, notifications.mask)
+        assertNull(queue.next())
+        assertEquals(2L, assertNotNull(queue.complete(902)).token)
+        assertNull(queue.next())
     }
 }

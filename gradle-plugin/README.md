@@ -26,6 +26,10 @@ module. Use the same semantic SDK release for the plugin and its libraries.
 The extension requires `applicationFactory`, the qualified name of a public
 commonMain application class with a no-argument constructor. It also exposes
 `applicationId`, `label`, `versionName`, `versionCode` and `androidAbis`.
+`camera`, `microphone` and `notifications` default to `false`; enable the access
+the application uses to include its manifest permission. Permission dialogs are
+requested at runtime through SDK services, with one shared Android dialog queue.
+Document picking, dropped files and audio focus are packaged with the host.
 
 The default manifest describes a new NativeKit application. A fresh Maven-only
 consumer built a signed APK for both ABIs with only common application source.
@@ -33,9 +37,8 @@ Plugin generation and packaging tests passed; the APK passed signature,
 entrypoint, runtime/font/license and 16 KiB alignment checks. Physical device
 execution has not been verified.
 
-Integration with an existing custom Android manifest,
-camera/microphone permissions and the remaining system drivers is unfinished.
-Desktop launchers are separate remaining work. The Kotlin Gradle
+Integration with an existing custom Android manifest and some remaining system
+drivers is unfinished. The Kotlin Gradle
 plugin currently warns about a missing `androidTarget()` because this plugin
 uses Android Native targets rather than an Android/JVM target.
 

@@ -24,6 +24,8 @@ public abstract class NativeKitApplicationExtension {
     /** Declares access; the OS prompt occurs only when application code uses capture. */
     public abstract val camera: Property<Boolean>
     public abstract val microphone: Property<Boolean>
+    /** Declares notification access; the SDK requests permission only when explicitly used. */
+    public abstract val notifications: Property<Boolean>
     public abstract val windowWidth: Property<Int>
     public abstract val windowHeight: Property<Int>
     public abstract val desktopBackend: Property<String>
@@ -31,7 +33,7 @@ public abstract class NativeKitApplicationExtension {
 }
 
 internal val androidHostSources = listOf("NativeKitActivity", "NativeKitEditSession",
-    "NativeKitPermissionQueue", "NativeKitCapturePermissions")
+    "NativeKitPermissionQueue", "NativeKitCapturePermissions", "NativeKitDocumentPicker", "NativeKitAudioFocus")
 
 internal fun nativeKitVersion(): String = Properties().apply {
     NativeKitApplicationPlugin::class.java.getResourceAsStream("/nativekit-version.properties")!!.use(::load)
@@ -49,6 +51,7 @@ public class NativeKitBasePlugin : Plugin<Project> {
         extension.androidAbis.convention(setOf("arm64-v8a", "x86_64"))
         extension.camera.convention(false)
         extension.microphone.convention(false)
+        extension.notifications.convention(false)
         extension.windowWidth.convention(1080)
         extension.windowHeight.convention(720)
         extension.desktopBackend.convention("Auto")
@@ -66,9 +69,10 @@ public abstract class GenerateAndroidLauncher : DefaultTask() {
     @get:Input public abstract val label: Property<String>
     @get:Input public abstract val camera: Property<Boolean>
     @get:Input public abstract val microphone: Property<Boolean>
+    @get:Input public abstract val notifications: Property<Boolean>
     @get:OutputDirectory public abstract val directory: DirectoryProperty
 
-    init { camera.convention(false); microphone.convention(false) }
+    init { camera.convention(false); microphone.convention(false); notifications.convention(false) }
 
     @TaskAction public fun generate() {
         val factory = applicationFactory.get()
@@ -121,6 +125,7 @@ public abstract class GenerateAndroidLauncher : DefaultTask() {
                 <uses-permission android:name="android.permission.RECORD_AUDIO" />
                 <uses-feature android:name="android.hardware.microphone" android:required="false" />
             """.trimIndent())
+            if (notifications.get()) append("\n<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />")
         }
         File(root, "AndroidManifest.xml").writeText("""
             <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -200,6 +205,7 @@ public class NativeKitApplicationPlugin : Plugin<Project> {
             it.label.set(extension.label)
             it.camera.set(extension.camera)
             it.microphone.set(extension.microphone)
+            it.notifications.set(extension.notifications)
             it.directory.set(layout.buildDirectory.dir("generated/nativekit/launcher"))
         }
         val kotlin = extensions.getByType(KotlinMultiplatformExtension::class.java)

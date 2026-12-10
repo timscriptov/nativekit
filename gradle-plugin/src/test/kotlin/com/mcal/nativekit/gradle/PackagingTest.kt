@@ -43,6 +43,14 @@ class PackagingTest {
             (0 until permissions.length).map { permissions.item(it).attributes.getNamedItem("android:name").nodeValue }.toSet())
         val features = xml.getElementsByTagName("uses-feature")
         assertTrue((0 until features.length).all { features.item(it).attributes.getNamedItem("android:required").nodeValue == "false" })
+        task.notifications.set(true); task.generate()
+        val notificationsXml = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest)
+        val notificationPermissions = notificationsXml.getElementsByTagName("uses-permission")
+        assertEquals(1, (0 until notificationPermissions.length).count {
+            notificationPermissions.item(it).attributes.getNamedItem("android:name").nodeValue == "android.permission.POST_NOTIFICATIONS"
+        })
+        task.notifications.set(false); task.generate()
+        assertFalse("POST_NOTIFICATIONS" in manifest.readText())
         for (name in androidHostSources) assertTrue(File(task.directory.get().asFile,"java/com/mcal/nativekit/launcher/$name.java").isFile)
     }
     @Test fun launcherEscapesLabelsAndRequiresAClassNameRatherThanInjectedCode() {
