@@ -13,6 +13,20 @@ class NativeHttpClientTest {
     private fun url(path: String) = environment("NATIVEKIT_NET_TEST_URL") + path
     private suspend fun client(options: HttpClientOptions = HttpClientOptions(systemProxy = false)) = HttpClient.open(options)
 
+    @Test fun nonAsciiByteStringHeaderRoundTripsAsExactBytes() = runBlocking {
+        val client = client()
+        val raw = "caf\u00c3\u00a9-\u00e4\u00bd\u00a0"
+        try {
+            client.execute(HttpRequest(url("/header-echo"), headers = HttpHeaders().plusUtf8("X-Wire-Echo", "café-你"))).use {
+                assertContentEquals(byteArrayOf(99, 97, 102, -61, -87, 45, -28, -67, -96), it.body.readByteArray(100))
+                assertEquals(raw, it.headers["X-Header-Echo"])
+                assertEquals("café-你", it.headers.getUtf8("X-Header-Echo"))
+                assertContentEquals(byteArrayOf(-61, 40), headerValueBytes(checkNotNull(it.headers["X-Header-Invalid"])))
+                assertFailsWith<HttpHeaderEncodingException> { it.headers.getUtf8("X-Header-Invalid") }
+            }
+        } finally { client.closeAndJoin() }
+    }
+
     @Test fun defaultFactoryStreamsARealResponseAndRetiresClosedCalls() = runBlocking {
         val client = client(HttpClientOptions(systemProxy = false, maximumOpenResponses = 1))
         try {
@@ -53,7 +67,7 @@ class NativeHttpClientTest {
     @Test fun cancellationBeforeHeadersReleasesTheOnlyResponseSlot() = runBlocking {
         val client = client(HttpClientOptions(systemProxy = false, maximumOpenResponses = 1))
         try {
-            assertFailsWith<TimeoutCancellationException> { withTimeout(60) { client.execute(HttpRequest(url("/headers-slow"))) } }
+            assertFailsWith<TimeoutCancellationException> { withTimeout(60) { client.execute(HttpRequest(url("/headers-slow"), headers = HttpHeaders().plusUtf8("X-Wire-Echo", "你好"))) } }
             client.execute(HttpRequest(url("/bytes"))).use { assertEquals(300017, it.body.readByteArray(400000).size) }
         } finally { client.closeAndJoin() }
     }

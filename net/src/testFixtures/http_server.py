@@ -46,7 +46,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Length", str(length))
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Expose-Headers", "X-Repeat, Content-Length, Content-Range, ETag, Content-Encoding, Tus-Version, Tus-Extension, Tus-Max-Size, Tus-Resumable, Upload-Length, Upload-Offset, Upload-Metadata, Location")
+        self.send_header("Access-Control-Expose-Headers", "X-Repeat, X-Header-Echo, X-Header-Invalid, Content-Length, Content-Range, ETag, Content-Encoding, Tus-Version, Tus-Extension, Tus-Max-Size, Tus-Resumable, Upload-Length, Upload-Offset, Upload-Metadata, Location")
         self.send_header("Connection", "close")
 
     def do_OPTIONS(self):
@@ -63,6 +63,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.record_request()
         try:
+            if self.path.startswith("/header-echo"):
+                # HTTP parser preserves arbitrary field bytes as Latin-1 code points.
+                value = self.headers.get("X-Wire-Echo", "")
+                data = value.encode("latin-1")
+                self.headers_for(200, len(data))
+                self.send_header("X-Header-Echo", value)
+                self.send_header("X-Header-Invalid", "\xc3(")
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if self.path.startswith("/ws/"):
                 self.websocket()
                 return

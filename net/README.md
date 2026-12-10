@@ -29,6 +29,23 @@ Import the streaming helpers from `com.mcal.io`. `destination` is an owned
 memory limit. Requests validate URLs and headers before network I/O. URL
 credentials and caller-controlled body framing are rejected.
 
+HTTP field names are ASCII tokens. Header values in the original `HttpHeaders`
+constructor and getters are byte strings: each character U+0000..U+00FF maps to
+one wire byte, without implicit UTF-8 conversion. This preserves existing binary
+field values. For protocols that specify UTF-8, use
+`HttpHeaders().plusUtf8("X-Name", "café-你好")` and `headers.getUtf8("X-Name")`;
+the latter throws `HttpHeaderEncodingException` for malformed UTF-8. Use
+`headerValueFromBytes` and `headerValueBytes` for exact byte access. These helpers
+reject invalid field bytes and injection attempts; UTF-8 text helpers also reject
+Unicode controls. They apply the
+header size limit to encoded bytes. Do not pass an already encoded byte string to
+`plusUtf8`: it expects Unicode text. `rfc8187FilenameParameter` creates an ASCII
+`filename*=UTF-8''...` parameter for use in `Content-Disposition`.
+
+The browser uses Fetch's byte-string header rules. CORS still determines which
+request fields may be sent and which response fields are visible; browsers also
+combine some repeated response fields and do not support custom WebSocket headers.
+
 Responses and WebSocket connections share the `maximumOpenResponses` budget.
 Each response owns its body and a slot. Close it even
 after EOF. Completed, closed responses retire from the client rather than
