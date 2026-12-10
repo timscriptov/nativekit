@@ -2,6 +2,7 @@
 package com.mcal.capture.android
 
 import com.mcal.capture.*
+import com.mcal.capture.engine.NativeCaptureEngine
 import com.mcal.io.nativeFilePath
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
