@@ -46,3 +46,17 @@ public class LazyListState(
         invalidate()
     }
 }
+
+/** Restores the viewport anchor without persisting list content or native resources. */
+public val LazyListStateSaver: com.mcal.ui.runtime.UiSaver<LazyListState> = object : com.mcal.ui.runtime.UiSaver<LazyListState> {
+    override fun save(value: LazyListState): kotlinx.serialization.json.JsonElement = kotlinx.serialization.json.buildJsonObject {
+        put("index", kotlinx.serialization.json.JsonPrimitive(value.firstVisibleItemIndex))
+        put("offset", kotlinx.serialization.json.JsonPrimitive(value.firstVisibleItemScrollOffset))
+    }
+    override fun restore(value: kotlinx.serialization.json.JsonElement): LazyListState {
+        val data = value as kotlinx.serialization.json.JsonObject
+        val index = (data.getValue("index") as kotlinx.serialization.json.JsonPrimitive).content.toInt()
+        val offset = (data.getValue("offset") as kotlinx.serialization.json.JsonPrimitive).content.toFloat()
+        return LazyListState(index, offset)
+    }
+}

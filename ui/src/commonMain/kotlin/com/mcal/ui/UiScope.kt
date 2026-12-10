@@ -108,15 +108,48 @@ internal constructor(
 
     @PublishedApi
     internal fun <T> rememberValue(type:KType, calculation: () -> T): T =
-        rememberTyped(autoKey(), type, calculation).value.also {
-            if (it is UiState<*>) it.bindInvalidation(scene::invalidate)
-        }
+        rememberTyped(autoKey(), type, calculation).value
+
+    /** Disposes when the keys change, this declaration leaves composition, or the scene closes. */
+    public fun DisposableEffect(key: String, vararg keys: Any?, effect: () -> AutoCloseable) {
+        scene.effect("$path:effect:$key", keys.toList(), effect)
+    }
+
+    public fun LaunchedEffect(
+        key: String,
+        vararg keys: Any?,
+        minimum: com.mcal.lifecycle.LifecycleState = com.mcal.lifecycle.LifecycleState.Started,
+        block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit,
+    ) {
+        scene.launchedEffect("$path:effect:$key", keys.toList(), minimum, block)
+    }
+
+    public inline fun <reified T> rememberSaveable(
+        key: String,
+        saver: com.mcal.ui.runtime.UiSaver<T>,
+        noinline initial: () -> T,
+    ): UiState<T> = rememberSaveableTyped(key, typeOf<T>(), saver, initial)
+
+    @PublishedApi
+    internal fun <T> rememberSaveableTyped(key: String, type: KType, saver: com.mcal.ui.runtime.UiSaver<T>, initial: () -> T): UiState<T> {
+        require(stateKeys.add(key)) { "Duplicate state key: $key" }
+        return scene.rememberSaveable("$path:state:$key:$type", saver, initial)
+    }
 
     public fun rememberLazyListState(
         initialFirstVisibleItemIndex: Int = 0,
         initialFirstVisibleItemScrollOffset: Float = 0f,
-    ): LazyListState = remember {
-        LazyListState(initialFirstVisibleItemIndex, initialFirstVisibleItemScrollOffset)
+    ): LazyListState = rememberLazyListState(autoKey(), initialFirstVisibleItemIndex, initialFirstVisibleItemScrollOffset)
+
+    public fun rememberLazyListState(
+        key: String,
+        initialFirstVisibleItemIndex: Int = 0,
+        initialFirstVisibleItemScrollOffset: Float = 0f,
+    ): LazyListState {
+        require(stateKeys.add(key)) { "Duplicate state key: $key" }
+        return scene.rememberListState("$path:state:$key:LazyListState") {
+            LazyListState(initialFirstVisibleItemIndex, initialFirstVisibleItemScrollOffset)
+        }
     }
 
     public fun Column(
@@ -472,7 +505,7 @@ internal constructor(
     ) {
         require(gap.isFinite() && gap >= 0f)
         val identity = modifier.testTag ?: key ?: autoKey()
-        val listState = state ?: remember("lazy:$identity") { LazyListState() }.value
+        val listState = state ?: scene.rememberListState("$path:state:lazy:$identity:LazyListState") { LazyListState() }
         children.add(
             scene.lazyList(
                 identity,
@@ -494,7 +527,7 @@ internal constructor(
     ) {
         require(gap.isFinite() && gap >= 0f)
         val identity = modifier.testTag ?: key ?: autoKey()
-        val listState = state ?: remember("lazy:$identity") { LazyListState() }.value
+        val listState = state ?: scene.rememberListState("$path:state:lazy:$identity:LazyListState") { LazyListState() }
         children.add(
             scene.lazyList(
                 identity,
@@ -1510,13 +1543,41 @@ internal constructor(
                     .remember("$path:key-identities") { KeyGroups() }
                     .value
                     .also { keyRegistry = it }
-        val token = registry.identities.getOrPut(identity) { registry.serial++ }
+        val token = stableKeyToken(identity) ?: registry.identities.getOrPut(identity) { registry.serial++ }.toString()
         val scope =
             UiScope(scene, theme, "$path@key:$token/", textStyle, textColor, centeredText, tabWidth)
         val result = scope.block()
         scope.finish()
         children.addAll(scope.children)
         return result
+    }
+
+    /** A stable, independently observed vertical content group with no spacing. */
+    public fun RecomposeScope(key: String, content: UiScope.() -> Unit) {
+        group(key, UiModifier(), UiNode.Axis.Vertical, 0f, content = content)
+    }
+
+    // Primitive keys survive process recreation and ordering changes; arbitrary object keys
+    // retain normal in-memory identity for the lifetime of this composition.
+    private fun stableKeyToken(keys: List<Any?>): String? {
+        val parts = keys.map { key ->
+            when (key) {
+                null -> "n"
+                is String -> "s$key"
+                is Char -> "c$key"
+                is Boolean -> "b$key"
+                is Byte -> "y$key"
+                is Short -> "h$key"
+                is Int -> "i$key"
+                is Long -> "l$key"
+                is Float -> "f$key"
+                is Double -> "d$key"
+                else -> return null
+            }
+        }
+        return "p" + parts.joinToString("z") { value ->
+            value.map { it.code.toString(16).padStart(4, '0') }.joinToString("")
+        }
     }
 
     private class KeyGroups {
@@ -1530,6 +1591,7 @@ internal constructor(
     internal fun compose(content: UiScope.() -> Unit): UiScope {
         content()
         finish()
+        if (theme != scene.theme) children.forEach { if (it.localTheme == null) it.localTheme = theme }
         return this
     }
 
@@ -1602,7 +1664,7 @@ internal constructor(
         content: UiScope.() -> Unit,
     ) {
         require(gap.isFinite() && gap >= 0f)
-        val scope =
+        val nodes = scene.recomposeNodes(childPath(key)) {
             UiScope(
                     scene,
                     theme,
@@ -1613,14 +1675,15 @@ internal constructor(
                     if (axis == UiNode.Axis.Overlay) false else centeredText,
                     tabWidth,
                 )
-                .compose(content)
+                .compose(content).children.toList()
+        }
         children.add(
             UiNode.Group(
                 key,
                 modifier,
                 axis,
                 gap,
-                scope.children.toList(),
+                nodes,
                 card,
                 scroll,
                 verticalAlignment = verticalAlignment,

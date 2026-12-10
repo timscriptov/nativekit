@@ -26,6 +26,10 @@ import com.mcal.ui.theme.UiTextStyle
 import com.mcal.ui.theme.UiTheme
 import com.mcal.ui.widget.UiButtonStyle
 import com.mcal.ui.widget.UiNode
+import com.mcal.lifecycle.LifecycleObservation
+import com.mcal.lifecycle.LifecycleState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.serialization.json.*
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
@@ -34,7 +38,134 @@ import kotlin.math.sin
 /**
  * Single-owner retained runtime. No per-frame composition, layout, text measurement, or GPU calls.
  */
-public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInput? = null) {
+public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInput? = null) : AutoCloseable {
+    private var closed = false
+    private var owner: UiCompositionOwner? = null
+    private var lifecycleObservation: LifecycleObservation? = null
+    private var savedStateRegistration: AutoCloseable? = null
+    private val restoredSaveable = LinkedHashMap<String, JsonElement>()
+    private val saveableProviders = LinkedHashMap<String, () -> JsonElement>()
+    private class Effect(val keys: List<Any?>, val resource: AutoCloseable)
+    private class PendingEffect(val keys: List<Any?>, val start: () -> AutoCloseable)
+    private val effects = LinkedHashMap<String, Effect>()
+    private val pendingEffects = LinkedHashMap<String, PendingEffect>()
+    private val usedEffects = HashSet<String>()
+
+    /** Attach before the first composition. This scene owns the owner's effect scope. */
+    public fun attachOwner(value: UiCompositionOwner) {
+        check(!closed && owner == null && compositionCount == 0L) { "Attach one owner before composing" }
+        value.attach(::close)
+        owner = value
+        value.savedStateRegistry?.let { registry ->
+            val restored = registry.consume(value.savedStateKey)?.jsonObject
+            restored?.get("state")?.jsonObject?.let { restoredSaveable.putAll(it) }
+            restored?.get("scroll")?.jsonObject?.forEach { (key, offset) ->
+                val number = offset.jsonPrimitive.float
+                if (number.isFinite() && number >= 0f) scroll[key] = number
+            }
+            pendingFocus = restored?.get("focus")?.jsonPrimitive?.contentOrNull
+            savedStateRegistration = registry.register(value.savedStateKey) { saveState() }
+        }
+        val observation = value.lifecycle.observe { if (it == LifecycleState.Destroyed) close() }
+        if (closed) observation.close() else lifecycleObservation = observation
+    }
+
+    private fun saveState(): JsonElement = buildJsonObject {
+        put("state", JsonObject(restoredSaveable.toMutableMap().apply {
+            saveableProviders.forEach { (key, provider) -> put(key, provider()) }
+        }))
+        put("scroll", JsonObject(scroll.mapValues { JsonPrimitive(it.value) }))
+        (focusedKey ?: pendingFocus)?.let { put("focus", JsonPrimitive(it)) }
+    }
+
+    /** Composition, layout and drawing are independently invalidated on the host UI thread. */
+    public val needsDraw: Boolean get() = !closed && (drawDirty || dirty || layoutDirty || recomposeGroups.values.any { it.dirty })
+    public fun invalidateLayout() { if (!closed) { layoutDirty = true; drawDirty = true } }
+    public fun invalidateDraw() { if (!closed) drawDirty = true }
+
+    internal fun effect(key: String, keys: List<Any?>, start: () -> AutoCloseable) {
+        check(!closed && composing) { "Effects must be declared during composition" }
+        require(usedEffects.add(key)) { "Duplicate effect key: $key" }
+        recordInGroups { it.effects.add(key) }
+        pendingEffects[key] = PendingEffect(keys, start)
+    }
+
+    internal fun launchedEffect(key: String, keys: List<Any?>, minimum: LifecycleState, block: suspend CoroutineScope.() -> Unit) {
+        val effectOwner = checkNotNull(owner) { "LaunchedEffect requires a UiCompositionOwner" }
+        effect(key, keys + minimum) { effectOwner.launchEffect(key, minimum, block) }
+    }
+
+    private fun commitEffects() {
+        var failure: Throwable? = null
+        effects.keys.filter { it !in usedEffects || pendingEffects[it]?.keys?.let { keys -> keys != effects[it]?.keys } == true }
+            .forEach { key ->
+                val resource = effects.remove(key)?.resource
+                try { resource?.close() } catch (error: Throwable) {
+                    if (failure == null) failure = error else if (failure !== error) failure?.addSuppressed(error)
+                }
+            }
+        failure?.let { throw it }
+        pendingEffects.toList().forEach { (key, pending) ->
+            if (!closed && key in usedEffects && key !in effects) {
+                val resource = pending.start()
+                if (closed) resource.close() else effects[key] = Effect(pending.keys, resource)
+            }
+        }
+        pendingEffects.clear()
+    }
+
+    internal fun rememberListState(key: String, initial: () -> LazyListState): LazyListState =
+        if (owner?.savedStateRegistry != null) rememberSaveable(key, com.mcal.ui.lazy.LazyListStateSaver, initial).value
+        else remember(key, initial).value
+
+    internal fun <T> rememberSaveable(key: String, saver: UiSaver<T>, initial: () -> T): UiState<T> {
+        check(owner?.savedStateRegistry != null) { "rememberSaveable requires an owner's saved-state registry" }
+        val state = remember(key) {
+            val encoded = restoredSaveable[key]
+            if (encoded != null) saver.restore(encoded) else initial()
+        }
+        restoredSaveable.remove(key)
+        saveableProviders[key] = { saver.save(state.value) }
+        return state
+    }
+
+    /** Detaches callbacks synchronously and cancels all composition-owned work. */
+    override fun close() {
+        if (closed) return
+        closed = true
+        var failure: Throwable? = null
+        fun release(block: () -> Unit) {
+            try { block() } catch (error: Throwable) {
+                if (failure == null) failure = error else if (failure !== error) failure?.addSuppressed(error)
+            }
+        }
+        release { lifecycleObservation?.close() }; lifecycleObservation = null
+        release { savedStateRegistration?.close() }; savedStateRegistration = null
+        release { owner?.close() }
+        release { cancelPointer() }
+        release { setFocus(null, false) }
+        release { textFields.update(emptyList(), null, theme, rightToLeft, viewport) }
+        compositionReads.close()
+        drawingReads.close()
+        recomposeGroups.values.forEach { it.reads.close() }
+        recomposeGroups.clear()
+        effects.values.toList().forEach { release { it.resource.close() } }
+        effects.clear(); pendingEffects.clear(); usedEffects.clear()
+        lazyLists.values.forEach { runtime -> runtime.state.invalidate = {}; release { runtime.pager?.detach() } }
+        lazyLists.clear()
+        remembered.values.forEach { it.bindInvalidation {} }
+        remembered.clear(); saveableProviders.clear(); restoredSaveable.clear()
+        snapshotReads.clear(); overlays.clear(); contentNodes = emptyList(); flat.clear(); inputFlat = emptyList(); placed = null
+        root = UiNode.Group("@root", UiModifier(), UiNode.Axis.Overlay, 0f, emptyList())
+        scroll.clear(); springs.clear(); anchorReads.clear(); usedRemembered.clear(); usedLazyLists.clear(); usedRecomposeGroups.clear()
+        measurer.clear(); tooltipPresenter.clear()
+        content = {}; onActivation = {}; onTextFieldFocus = {}; emojiImages = { null }
+        dirty = false; layoutDirty = false; drawDirty = false
+        failure?.let { throw it }
+    }
+
+    public suspend fun closeAndJoin() { try { close() } finally { owner?.closeAndJoin() } }
+
     private val emojiText=com.mcal.ui.render.UiEmojiText(measurer)
     private val measurer = UiTextCache(emojiText)
     public var emojiImages:(com.mcal.emoji.Emoji)->com.mcal.ui.widget.UiImage?={null}
@@ -89,14 +220,21 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         private set
     private var continuousAnimation=false
     /** Keep VSync for pending placement as well as visible indeterminate animations. */
-    public val needsAnimationFrame:Boolean get()=dirty || layoutDirty || lazyLists.values.any { it.pager?.needsFrame == true } || theme.motionEnabled && continuousAnimation
+    public val needsAnimationFrame:Boolean get()=!closed && (dirty || layoutDirty || recomposeGroups.values.any { it.dirty } || lazyLists.values.any { it.pager?.needsFrame == true } || theme.motionEnabled && continuousAnimation)
 
     public var layoutCount: Long = 0
+        private set
+    public var subtreeCompositionCount: Long = 0
+        private set
+    public var drawCount: Long = 0
         private set
 
     private var content: UiScope.() -> Unit = {}
     private val overlays=ArrayList<UiNode>()
-    internal fun addOverlay(node:UiNode){overlays.add(node)}
+    private var contentNodes: List<UiNode> = emptyList()
+    internal fun addOverlay(node: UiNode) {
+        (composingGroups.lastOrNull()?.overlays ?: overlays).add(node)
+    }
     private val anchorReads=HashMap<String,UiRect?>()
     internal fun anchorBounds(key:String):UiRect?=bounds(key).also{anchorReads[key]=it}
 
@@ -111,6 +249,27 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     private var preparedInsets = UiInsets()
     private var layoutContentHeight = 0f
     private var dirty = true
+    private var drawDirty = true
+    private val compositionReads = UiReadObserver(::invalidate)
+    private val drawingReads = UiReadObserver { drawDirty = true }
+    private class RecomposeGroup(val path: String, val nodes: ArrayList<UiNode>, val reads: UiReadObserver) {
+        var dirty = true
+        var parent: RecomposeGroup? = null
+        var compose: () -> List<UiNode> = { emptyList() }
+        val remembered = HashSet<String>()
+        val lazyLists = HashSet<String>()
+        val groups = HashSet<String>()
+        val effects = HashSet<String>()
+        val snapshots = ArrayList<SnapshotRead<*>>()
+        val overlays = ArrayList<UiNode>()
+    }
+    private val composingGroups = ArrayList<RecomposeGroup>()
+    private fun recordInGroups(record: (RecomposeGroup) -> Unit) {
+        var group = composingGroups.lastOrNull()
+        while (group != null) { record(group); group = group.parent }
+    }
+    private val recomposeGroups = LinkedHashMap<String, RecomposeGroup>()
+    private val usedRecomposeGroups = HashSet<String>()
     private var layoutDirty = true
     private var viewport = UiRect(0f, 0f, 0f, 0f)
     private var lastCaretKey: String? = null
@@ -169,6 +328,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     private var animationTime = 0f
 
     public fun setContent(content: UiScope.() -> Unit) {
+        check(!closed) { "Scene is closed" }
         this.content = content
         snapshotReads.clear()
         invalidate()
@@ -177,20 +337,23 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     /**
      * Runtime adapters observe immutable external state while composing content. Providers are
      * checked before preparation/input, including conflated A -> B -> A updates. The runtime needs
-     * no platform, coroutine or Flow dependency.
+     * no polling coroutine or platform dependency.
      */
     public fun <T> readSnapshot(read: () -> T): T {
         check(composing) { "Snapshots must be read during composition" }
-        return read().also { snapshotReads.add(SnapshotRead(read, it)) }
+        return read().also { (composingGroups.lastOrNull()?.snapshots ?: snapshotReads).add(SnapshotRead(read, it)) }
     }
 
     private fun synchronizeSnapshots() {
         if (!dirty && snapshotReads.any { it.changed() }) invalidate()
+        recomposeGroups.values.forEach { group -> if (group.snapshots.any { it.changed() }) group.dirty = true }
     }
 
     public fun invalidate() {
+        if (closed) return
         dirty = true
         layoutDirty = true
+        drawDirty = true
     }
 
     public fun invalidateFontMetrics() {
@@ -203,7 +366,67 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     @Suppress("UNCHECKED_CAST")
     internal fun <T> remember(key: String, initial: () -> T): UiState<T> {
         usedRemembered.add(key)
-        return remembered.getOrPut(key) { UiState(initial(), ::invalidate) } as UiState<T>
+        recordInGroups { it.remembered.add(key) }
+        return remembered.getOrPut(key) { UiState(initial()) {} } as UiState<T>
+    }
+
+    internal fun recomposeNodes(path: String, compose: () -> List<UiNode>): List<UiNode> {
+        usedRecomposeGroups.add(path)
+        recordInGroups { it.groups.add(path) }
+        val group = recomposeGroups.getOrPut(path) {
+            RecomposeGroup(path, ArrayList(), UiReadObserver {
+                recomposeGroups[path]?.dirty = true
+                drawDirty = true
+            })
+        }
+        group.parent = composingGroups.lastOrNull()
+        group.compose = compose
+        composeGroup(group)
+        return group.nodes
+    }
+
+    private fun composeGroup(group: RecomposeGroup) {
+        val previousComposing = composing
+        group.dirty = false
+        usedRemembered.removeAll(group.remembered)
+        usedLazyLists.removeAll(group.lazyLists)
+        usedRecomposeGroups.removeAll(group.groups)
+        group.remembered.clear()
+        group.lazyLists.clear()
+        group.groups.clear()
+        group.snapshots.clear()
+        group.overlays.clear()
+        usedEffects.removeAll(group.effects)
+        group.effects.clear()
+        composingGroups.add(group)
+        try {
+            composing = true
+            val nodes = group.reads.observe(group.compose)
+            group.nodes.clear()
+            group.nodes.addAll(nodes)
+            subtreeCompositionCount++
+            layoutDirty = true
+        } catch (error: Throwable) {
+            group.dirty = true
+            throw error
+        } finally {
+            composingGroups.removeAt(composingGroups.lastIndex)
+            composing = previousComposing
+        }
+    }
+
+    private fun forgetPrefix(prefix: String, forgetState: Boolean) {
+        recomposeGroups.keys.filter { it.startsWith(prefix) }.forEach { key ->
+            recomposeGroups.remove(key)?.reads?.close()
+            usedRecomposeGroups.remove(key)
+        }
+        usedEffects.removeAll { it.startsWith(prefix) }
+        pendingEffects.keys.removeAll { it.startsWith(prefix) }
+        if (forgetState) {
+            remembered.keys.removeAll { it.startsWith(prefix) }
+            usedRemembered.removeAll { it.startsWith(prefix) }
+            saveableProviders.keys.removeAll { it.startsWith(prefix) }
+        }
     }
 
     internal fun lazyList(
@@ -218,6 +441,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         userScrollEnabled: Boolean = true,
     ): UiNode {
         usedLazyLists.add(key)
+        recordInGroups { it.lazyLists.add(key) }
         state.invalidate = { layoutDirty = true }
         val runtime =
             lazyLists[key]?.also { it.update(provider, state) }
@@ -227,17 +451,19 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                         state,
                         compose = { items, index, prefix ->
                             val entry = items.interval(index)
-                            val scope = UiScope(this, theme, prefix)
-                            scope.compose { entry.content.invoke(this, index - entry.start) }
+                            val nodes = recomposeNodes(prefix) {
+                                UiScope(this, theme, prefix).compose { entry.content.invoke(this, index - entry.start) }.children.toList()
+                            }
                             UiNode.Group(
                                 prefix,
                                 UiModifier(),
                                 UiNode.Axis.Vertical,
                                 0f,
-                                scope.children.toList(),
+                                nodes,
                             )
                         },
-                        forget = { prefix -> remembered.keys.removeAll { it.startsWith(prefix) } },
+                        forget = { prefix -> forgetPrefix(prefix, forgetState = true) },
+                        deactivate = { prefix -> forgetPrefix(prefix, forgetState = false) },
                     )
                     .also { lazyLists[key] = it }
         if (runtime.pager !== pager) runtime.pager?.detach()
@@ -257,6 +483,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         insets: UiInsets = UiInsets(),
         minimumContentHeight: Float = 0f,
     ) {
+        check(!closed) { "Scene is closed" }
         require(width.isFinite() && height.isFinite() && width >= 0f && height >= 0f)
         require(minimumContentHeight.isFinite() && minimumContentHeight >= 0f)
         synchronizeSnapshots()
@@ -284,17 +511,24 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             // Clear before composition so a model update during composition is not lost.
             dirty = false
             usedRemembered.clear()
+            usedEffects.clear()
+            pendingEffects.clear()
             usedLazyLists.clear()
+            usedRecomposeGroups.clear()
             snapshotReads.clear()
             overlays.clear()
             anchorReads.clear()
             val scope =
                 try {
                     composing = true
-                    UiScope(this, theme).compose(content)
+                    compositionReads.observe { UiScope(this, theme).compose(content) }
+                } catch (error: Throwable) {
+                    dirty = true
+                    throw error
                 } finally {
                     composing = false
                 }
+            if (closed) return
             val keys = HashSet<String>()
             fun validate(node: UiNode) {
                 require(node.key.isNotEmpty() && node.key != "@root" && keys.add(node.key)) {
@@ -302,8 +536,12 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                 }
                 if (node is UiNode.Group) node.children.forEach(::validate)
             }
-            val nodes=scope.children+overlays
-            nodes.forEach(::validate)
+            contentNodes = scope.children.toList()
+            val nodes = contentNodes + overlays + recomposeGroups.values.filter { it.path in usedRecomposeGroups }.flatMap { it.overlays }
+            try { nodes.forEach(::validate) } catch (error: Throwable) {
+                dirty = true
+                throw error
+            }
             root =
                 UiNode.Group(
                     "@root",
@@ -315,17 +553,18 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             compositionCount++
             layoutDirty = true
         }
+        // A state read inside a retained group invalidates only that group.
+        for (group in recomposeGroups.values.toList()) {
+            if (group.dirty && (group.path in usedRecomposeGroups || lazyLists.values.any { it.key in usedLazyLists && group.path.startsWith(it.prefix) })) composeGroup(group)
+        }
         if (layoutDirty) {
-            root =
-                (root as UiNode.Group).let {
-                    UiNode.Group(
-                        it.key,
-                        UiModifier().height(viewport.height),
-                        it.axis,
-                        it.gap,
-                        it.children,
-                    )
-                }
+            drawDirty = true
+            root = UiNode.Group(
+                "@root", UiModifier().height(viewport.height), UiNode.Axis.Overlay, 0f,
+                contentNodes + overlays + recomposeGroups.values.filter { group ->
+                    group.path in usedRecomposeGroups || lazyLists.values.any { it.key in usedLazyLists && group.path.startsWith(it.prefix) }
+                }.flatMap { it.overlays },
+            )
             placed =
                 UiLayout(measurer, theme, scroll, rightToLeft)
                     .layout(root, viewport, layoutContentHeight)
@@ -355,13 +594,14 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                 else {
                     value.state.invalidate = {}
                     value.pager?.detach()
-                    remembered.keys.removeAll { it.startsWith(value.prefix) }
+                    forgetPrefix(value.prefix, forgetState = true)
                     true
                 }
             }
             remembered.keys.removeAll { key ->
                 key !in usedRemembered && lazyLists.values.none { key.startsWith(it.prefix) }
             }
+            saveableProviders.keys.retainAll(remembered.keys)
             springs.keys.retainAll(keys)
             scroll.keys.retainAll(keys)
             textFields.update(flat, focusedKey, theme, rightToLeft, viewport)
@@ -405,6 +645,10 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             // Recompose once after that placement; a stable anchor has no per-frame work.
             if(anchorReads.any{(key,value)->bounds(key)!=value})dirty=true
         }
+        recomposeGroups.keys.filter { key ->
+            key !in usedRecomposeGroups && lazyLists.values.none { key.startsWith(it.prefix) }
+        }.forEach { key -> recomposeGroups.remove(key)?.reads?.close() }
+        commitEffects()
     }
 
     public fun bounds(key: String): UiRect? = flat.firstOrNull { it.node.key == key }?.bounds
@@ -677,11 +921,12 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         sliderDragging = false
     }
 
-    public fun pointerExit() { hoverKey = null }
+    public fun pointerExit() { hoverKey = null; invalidateDraw() }
 
     public fun pointerHover(x: Float, y: Float) {
         useInputMode(UiInputMode.Pointer)
         hoverKey = inputFlat.lastOrNull { interactive(it.node) && hit(it, x, y) }?.node?.key
+        invalidateDraw()
     }
 
     public fun wheel(x: Float, y: Float, delta: Float): Boolean = scrollAt(x,y,0f,delta)
@@ -739,6 +984,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         }
         if (key != null && modal != null && inputFlat.none { it.node.key == key }) return
         focusedKey = key
+        invalidateDraw()
         lazyLists.values.forEach { it.pinnedIndex = key?.let(it::indexOfNode) }
         val p = flat.firstOrNull { it.node.key == key }
         val n = p?.node
@@ -1110,11 +1356,12 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     // controlled value before applying another edit; never edit an obsolete UiNode snapshot.
     private fun prepareInput() {
         synchronizeSnapshots()
-        if (dirty || layoutDirty)
+        if (dirty || layoutDirty || recomposeGroups.values.any { it.dirty })
             prepare(preparedWidth, preparedHeight, preparedInsets, layoutContentHeight)
     }
 
     public fun draw(canvas: UiCanvas, elapsedSeconds: Float = 1f / 60f) {
+        if (closed) return
         require(elapsedSeconds.isFinite() && elapsedSeconds >= 0f)
         if(pointerId!=null && !dragging && !holdFired && gestureModifier?.onLongClick!=null){
             holdElapsed+=elapsedSeconds.coerceIn(0f,.1f)
@@ -1129,8 +1376,15 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         canvas.pushClip(viewport)
         try {
             val colorText=emojiText.canvas(canvas,emojiImages)
-            drawNode(colorText, p, elapsedSeconds)
-            textFields.drawOverlay(colorText)
+            drawDirty = false
+            drawCount++
+            drawingReads.observe {
+                drawNode(colorText, p, elapsedSeconds)
+                textFields.drawOverlay(colorText)
+            }
+        } catch (error: Throwable) {
+            drawDirty = true
+            throw error
         } finally {
             canvas.popClip()
         }

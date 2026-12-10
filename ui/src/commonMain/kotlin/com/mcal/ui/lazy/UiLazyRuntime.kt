@@ -8,6 +8,7 @@ internal class UiLazyRuntime(
     var state: LazyListState,
     val compose: (LazyListScope, Int, String) -> UiNode.Group,
     private val forget: (String) -> Unit,
+    private val deactivate: (String) -> Unit = {},
 ) {
     private data class Identity(var index: Int, val token: Int)
 
@@ -68,6 +69,7 @@ internal class UiLazyRuntime(
         }
         provider = next
         state = nextState
+        cache.values.toList().forEach { deactivate(it.key) }
         cache.clear()
         width = -1f
         pinnedIndex = pinnedKey?.let { identities[it]?.index ?: findKey(next, it) }
@@ -98,7 +100,10 @@ internal class UiLazyRuntime(
         }
 
     fun trim(retained: Set<Int>) {
-        cache.keys.retainAll(retained + listOfNotNull(pinnedIndex))
+        val keep = retained + listOfNotNull(pinnedIndex)
+        cache.keys.filter { it !in keep }.forEach { index ->
+            cache.remove(index)?.let { deactivate(it.key) }
+        }
     }
 
     fun indexOfNode(key: String): Int? = cache.entries.firstOrNull { contains(it.value, key) }?.key
