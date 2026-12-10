@@ -99,3 +99,12 @@ entrypoints, runtime/font/license packaging and 16 KiB alignment passed
 inspection. All fourteen system-text JNI methods survived R8 with their
 original descriptors. Shared UI/input, editing protocol, JNI ABI and plugin
 tests passed; both Android Native targets compiled. Physical Android device execution has not been verified.
+
+Browser `Auto` selects WebGPU, WebGL 2, then Canvas 2D when neither GPU API is
+available. The compatibility driver uses the same UI layout, Rust font rasterization,
+input and image commands. Capabilities report `Canvas2D`; acceleration remains
+unknown. Its drawable/image dimensions are limited to 4096 and 64 MiB per resource
+budget. Glass uses Canvas blur/tint; GPU refraction is unavailable. An explicit
+WebGPU/WebGL 2 request still reports failure instead of silently changing backend.
+The host replaces an irreversibly GPU-bound canvas while retaining the window,
+application state, input handlers and lifecycle before opening the fallback.

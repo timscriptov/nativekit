@@ -1,7 +1,7 @@
 package com.mcal.rhi
 
 /** Stable backend identifiers; a platform rejects backends it cannot provide. */
-public enum class WgpuBackend(public val id: Int) { Auto(0), Vulkan(1), Metal(2), DirectX12(3), OpenGL(4), WebGPU(5), WebGL2(6) }
+public enum class WgpuBackend(public val id: Int) { Auto(0), Vulkan(1), Metal(2), DirectX12(3), OpenGL(4), WebGPU(5), WebGL2(6), Canvas2D(7) }
 public enum class WgpuBrush { Solid, Stroke, Glyph, Glass, Image }
 public enum class WgpuFrame { Presented, Retry, Suspended }
 

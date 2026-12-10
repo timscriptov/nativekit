@@ -98,7 +98,36 @@ private class Demo : NativeKitApplication {
     }
     override fun closed() { assertTrue(stopped); closes++ }
 }
+private external interface NoGpuFixture : JsAny { fun restore() }
+private fun noGpuFixture(): NoGpuFixture = js("""{
+    const prototype=HTMLCanvasElement.prototype,original=prototype.getContext;
+    const descriptor=Object.getOwnPropertyDescriptor(navigator,'gpu');
+    Object.defineProperty(navigator,'gpu',{configurable:true,value:undefined});
+    prototype.getContext=function(kind,...args){if(kind==='webgl2'||kind==='webgl'||kind==='experimental-webgl'||kind==='webgpu')return null;return original.call(this,kind,...args);};
+    return {restore(){prototype.getContext=original;if(descriptor)Object.defineProperty(navigator,'gpu',descriptor);else delete navigator.gpu;}};
+}""")
+
 class BrowserWindowTest {
+    @Test fun noGpuStillRendersTextAcceptsInputAndResizes() = runTest {
+        val unavailable=noGpuFixture();val foreground=foregroundFixture();val mount=mount()
+        val app=Demo();val errors=mutableListOf<Throwable>();var running:BrowserApplication?=null
+        try {
+            val host=NativeKitBrowser.open(app,BrowserWindowOptions(mount,onError=errors::add));running=host
+            assertEquals(WgpuBackend.Canvas2D,host.capabilities.backend);assertNull(host.capabilities.hardwareAccelerated)
+            val first=host.readSnapshot();assertTrue(first.pixels.toSet().size>10,"Real fonts/widgets must render without a GPU")
+            val button=assertNotNull(host.window.scene.bounds("increase"));tap(mount,button.x+20,button.y+20)
+            assertEquals(1,app.count.value);host.readSnapshot()
+            val field=assertNotNull(host.window.scene.bounds("field"));tap(mount,field.x+20,field.y+20)
+            edit(mount,"Без GPU · Кириллица 😀",false);assertEquals("Без GPU · Кириллица 😀",app.text.value)
+            host.readSnapshot();tap(mount,button.x+20,button.y+20);assertEquals(2,app.count.value)
+            document.getElementById(mount)!!.setAttribute("style","position:fixed;left:0;top:0;width:500px;height:420px")
+            pause().await();val resized=host.readSnapshot();assertTrue(resized.width>first.width&&resized.height<first.height)
+            assertEquals(1,app.creates);assertTrue(errors.isEmpty(),errors.toString())
+            println("BROWSER_CANVAS2D_UI_DONE")
+        } finally {try {running?.close();running?.awaitClosed()}finally{removeMount(mount);foreground.restore();unavailable.restore()}}
+        assertEquals(1,app.closes);assertTrue(app.stopped)
+    }
+
     @Test fun autoBackendPreservesStateAndWaitsForCanvasRecovery() = runTest {
         val mount = mount(); val application = Demo()
         val errors = mutableListOf<Throwable>()

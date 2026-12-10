@@ -112,8 +112,8 @@ public class NativeWgpuContext private constructor(private val api: Api, private
     public companion object {
         public fun open(width: Int,height: Int,scale: Float = 1f,surface: WgpuSurface = WgpuSurface(WgpuSurface.Kind.Offscreen),backend: WgpuBackend = WgpuBackend.Auto,software: Boolean = false,libraryPath: String? = null): NativeWgpuContext {
             require(width > 0 && height > 0 && scale.isFinite() && scale > 0f)
-            if (backend == WgpuBackend.WebGPU || backend == WgpuBackend.WebGL2)
-                throw WgpuException(-6, "Browser GPU backends are unavailable on native platforms")
+            if (backend == WgpuBackend.WebGPU || backend == WgpuBackend.WebGL2 || backend == WgpuBackend.Canvas2D)
+                throw WgpuException(-6, "Browser rendering backends are unavailable on native platforms")
             check(sizeOf<COpaquePointerVar>() == 8L) { "NativeKit currently targets 64-bit native platforms" }
             val library=openWgpuLibrary(libraryPath)
             var api:Api?=null;var handle=0uL

@@ -1,3 +1,4 @@
+import {createCanvasRenderer, canvasRendererInUse, browserGpuAvailable} from "./nativekit-canvas2d.mjs";
 export const abiVersion = 1;
 let loaded = null;
 const empty = new Int8Array(0);
@@ -89,8 +90,19 @@ function bridge(owner) {
 export async function openRenderer(canvasId, width, height, scale, backend, software) {
     try {
         if (typeof document === "undefined") throw {status: -6, message: "A browser document is required"};
+        if (![0,5,6,7].includes(backend)) throw {status:-6,message:"Unsupported browser renderer backend"};
+        if (canvasRendererInUse(canvasId)) throw {status:-6,message:"Canvas already has an active NativeKit renderer"};
+        if (backend===7 || backend===0&&!browserGpuAvailable())
+            return reply({bridge:bridge(createCanvasRenderer(canvasId,width,height,scale))});
         loaded ??= load().catch(error => { loaded = null; throw error; });
         const module = await loaded;
-        return reply({bridge: bridge(await module.WebRenderer.open(canvasId, width, height, scale, backend, software))});
+        try {return reply({bridge: bridge(await module.WebRenderer.open(canvasId, width, height, scale, backend, software))});}
+        catch (error) {
+            if (backend===0 && error?.status===-4) {
+                try {return reply({bridge:bridge(createCanvasRenderer(canvasId,width,height,scale))});}
+                catch (_) { /* The window host can replace an irreversibly GPU-bound canvas. */ }
+            }
+            throw error;
+        }
     } catch (error) { return failure(error); }
 }

@@ -204,6 +204,7 @@ public class NativeKitBrowserPlugin : Plugin<Project> {
             }.getProperty("rendererWasm.release").removePrefix("renderer-wasm-")
             it.requiredPaths.set(sdkModules.map { modules -> listOf(
                 "nativekit/renderer/$rendererVersion/nativekit-renderer.mjs",
+                "nativekit/renderer/$rendererVersion/nativekit-canvas2d.mjs",
                 "nativekit/renderer/$rendererVersion/renderer_bg.wasm",
                 "nativekit/text/nativekit-text.wasm", "nativekit/text/nativekit-text-engine.mjs",
                 "fonts/Inter.ttf", "fonts/JetBrainsMono-Regular.ttf", "fonts/NotoSerif.ttf",

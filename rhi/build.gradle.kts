@@ -36,7 +36,10 @@ evaluationDependsOn(":runtime")
 val rendererArchive = project(":runtime").tasks.named("fetchRendererWasmRuntime")
 val unpackRenderer = tasks.register<Sync>("unpackRendererWasmResources") {
     dependsOn(rendererArchive)
-    from(rendererArchive.map { zipTree(it.outputs.files.singleFile) })
+    from(rendererArchive.map { zipTree(it.outputs.files.singleFile) }) {
+        exclude("nativekit/renderer/**/nativekit-renderer.mjs")
+    }
+    from(layout.projectDirectory.dir("src/wasmJsMain/resources"))
     into(layout.buildDirectory.dir("wasm-resources"))
 }
 val rendererResources = tasks.register<Jar>("wasmResourcesJar") {

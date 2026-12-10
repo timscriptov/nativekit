@@ -39,7 +39,7 @@ class BrowserResourceIntegrationTest {
         val renderer=Properties().apply {
             NativeKitBrowserPlugin::class.java.getResourceAsStream("/nativekit-runtime.properties")!!.use(::load)
         }.getProperty("rendererWasm.release").removePrefix("renderer-wasm-")
-        resources("rhi","wasm-resources",listOf("nativekit/renderer/$renderer/nativekit-renderer.mjs","nativekit/renderer/$renderer/renderer_bg.wasm"))
+        resources("rhi","wasm-resources",listOf("nativekit/renderer/$renderer/nativekit-renderer.mjs","nativekit/renderer/$renderer/nativekit-canvas2d.mjs","nativekit/renderer/$renderer/renderer_bg.wasm"))
         resources("text","wasm-resources",listOf("nativekit/text/nativekit-text.wasm","nativekit/text/nativekit-text-engine.mjs"))
         resources("text","resources",listOf("Inter","JetBrainsMono-Regular","NotoSerif","NotoSansArabic","NotoSansHebrew").map { "fonts/$it.ttf" })
         resources("media","resources",listOf("nativekit-media.mjs","nativekit-media-worker.mjs","nativekit-media-engine.mjs",

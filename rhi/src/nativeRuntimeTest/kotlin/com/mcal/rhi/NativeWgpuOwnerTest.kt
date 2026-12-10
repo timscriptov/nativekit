@@ -5,7 +5,7 @@ import kotlinx.coroutines.*
 
 class NativeWgpuOwnerTest {
     @Test fun browserBackendsFailWithATypedUnsupportedErrorOnNative() = runBlocking {
-        for (backend in listOf(WgpuBackend.WebGPU, WgpuBackend.WebGL2)) {
+        for (backend in listOf(WgpuBackend.WebGPU, WgpuBackend.WebGL2, WgpuBackend.Canvas2D)) {
             assertEquals(-6, assertFailsWith<WgpuException> { WgpuContext.open(16, 16, backend = backend) }.status)
         }
     }

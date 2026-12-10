@@ -246,7 +246,14 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
     }
     private suspend fun openGraphics() {
         // Probe limits before allocating the full viewport, including very large/DPI-scaled mounts.
-        val context = WgpuContext.openForCanvas(dom.canvasId, 1, 1, 1f, effectiveBackend, options.software)
+        val context = try { WgpuContext.openForCanvas(dom.canvasId, 1, 1, 1f, effectiveBackend, options.software) }
+        catch (error: WgpuException) {
+            if (error.status != -4 || options.backend != WgpuBackend.Auto || effectiveBackend == WgpuBackend.Canvas2D) throw error
+            // Context selection is irreversible in browsers. Keep the SDK root/input owner,
+            // replace its canvas, then select the compatibility driver on the fresh surface.
+            dom.replaceCanvas(); effectiveBackend = WgpuBackend.Canvas2D
+            WgpuContext.openForCanvas(dom.canvasId, 1, 1, 1f, effectiveBackend)
+        }
         try {
             currentCoroutineContext().ensureActive(); checkOpen()
             val (width, height, scale) = viewport(context)

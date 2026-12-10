@@ -23,8 +23,8 @@ public suspend fun WgpuContext.Companion.openForCanvas(
 private suspend fun browserWgpuDriver(
     canvasId: String?, width: Int, height: Int, scale: Float, backend: WgpuBackend, software: Boolean,
 ): WgpuDriver {
-    if (backend !in listOf(WgpuBackend.Auto, WgpuBackend.WebGPU, WgpuBackend.WebGL2)) {
-        throw WgpuException(-6, "Browser GPU backend must be Auto, WebGPU or WebGL2")
+    if (backend !in listOf(WgpuBackend.Auto, WgpuBackend.WebGPU, WgpuBackend.WebGL2, WgpuBackend.Canvas2D)) {
+        throw WgpuException(-6, "Browser GPU backend must be Auto, WebGPU, WebGL2 or Canvas2D")
     }
     val module = importWgpuModule().await()
     if (module.abiVersion != 1) throw WgpuException(-6, "Unsupported browser renderer bridge ABI")
@@ -37,7 +37,7 @@ private suspend fun browserWgpuDriver(
         currentCoroutineContext().ensureActive()
         val info = checkNotNull(checkWgpu(bridge.info()).capabilities)
         val selected = WgpuBackend.entries.first { it.id == info.backend }
-        check(selected == WgpuBackend.WebGPU || selected == WgpuBackend.WebGL2)
+        check(selected == WgpuBackend.WebGPU || selected == WgpuBackend.WebGL2 || selected == WgpuBackend.Canvas2D)
         check(info.maxTextureSize > 0)
         return BrowserWgpuDriver(bridge, WgpuCapabilities(selected, info.renderer,
             info.hardwareAccelerated?.toBoolean(), info.maxTextureSize))
