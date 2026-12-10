@@ -1,6 +1,5 @@
 package com.mcal.nativekit.gradle
 
-import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import java.io.File
 import java.nio.file.Files
@@ -23,11 +22,8 @@ class BrowserPluginTest {
             val environment = System.getenv().toMutableMap().apply {
                 remove("ANDROID_HOME"); remove("ANDROID_SDK_ROOT")
             }
-            val result = GradleRunner.create().withProjectDir(root).withPluginClasspath()
+            val result = pluginTestRunner(root, "generateNativeKitBrowserLauncher")
                 .withEnvironment(environment)
-                .withArguments("generateNativeKitBrowserLauncher", "--max-workers=1", "--stacktrace",
-                    "--gradle-user-home", System.getProperty("gradle.user.home", "${System.getProperty("user.home")}/.gradle"),
-                    "-Dorg.gradle.jvmargs=-Xmx1g -XX:ActiveProcessorCount=1")
                 .build()
             assertEquals(TaskOutcome.SUCCESS, result.task(":generateNativeKitBrowserLauncher")?.outcome)
             assertTrue(File(root, "build/generated/nativekit/browser-launcher/resources/index.html").isFile)

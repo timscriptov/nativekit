@@ -1,6 +1,5 @@
 package com.mcal.nativekit.gradle
 
-import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import java.io.File
 import java.nio.file.Files
@@ -32,11 +31,8 @@ class DesktopPluginTest {
                     }
                 }
             """.trimIndent())
-            val result = GradleRunner.create().withProjectDir(root).withPluginClasspath()
-                .withEnvironment(System.getenv().toMutableMap().apply { remove("ANDROID_HOME"); remove("ANDROID_SDK_ROOT") })
-                .withArguments("generateNativeKitDesktopLauncher", "generateNativeKitWindowsLauncher", "generateNativeKitMacOSLauncher", "--max-workers=1", "--stacktrace",
-                    "--gradle-user-home", System.getProperty("gradle.user.home", "${System.getProperty("user.home")}/.gradle"),
-                    "-Dorg.gradle.jvmargs=-Xmx1g -XX:ActiveProcessorCount=1").build()
+            val result = pluginTestRunner(root, "generateNativeKitDesktopLauncher", "generateNativeKitWindowsLauncher", "generateNativeKitMacOSLauncher")
+                .withEnvironment(System.getenv().toMutableMap().apply { remove("ANDROID_HOME"); remove("ANDROID_SDK_ROOT") }).build()
             assertEquals(TaskOutcome.SUCCESS, result.task(":generateNativeKitDesktopLauncher")?.outcome)
             assertEquals(TaskOutcome.SUCCESS, result.task(":generateNativeKitWindowsLauncher")?.outcome)
             assertEquals(TaskOutcome.SUCCESS, result.task(":generateNativeKitMacOSLauncher")?.outcome)

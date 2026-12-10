@@ -55,4 +55,12 @@ tasks.processResources {
     from(rootProject.file("storage/src/androidHost/resources")) { into("nativekit/android-storage") }
     from(rootProject.file("webview/native/exports.txt")) { into("nativekit/webview") }
 }
-tasks.test { systemProperty("nativekit.sourceRoot", rootProject.projectDir.absolutePath) }
+tasks.test {
+    // ProjectBuilder retains Kotlin/AGP models; release each class before starting the next one.
+    maxParallelForks = 1
+    forkEvery = 1L
+    maxHeapSize = "512m"
+    jvmArgs("-XX:MaxMetaspaceSize=256m", "-XX:ActiveProcessorCount=2")
+    systemProperty("nativekit.sourceRoot", rootProject.projectDir.absolutePath)
+    systemProperty("nativekit.testKitDir", layout.buildDirectory.dir("test-kit").get().asFile.absolutePath)
+}

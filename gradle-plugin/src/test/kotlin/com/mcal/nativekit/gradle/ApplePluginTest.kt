@@ -1,6 +1,5 @@
 package com.mcal.nativekit.gradle
 
-import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import org.gradle.testfixtures.ProjectBuilder
 import java.io.File
@@ -17,8 +16,7 @@ class ApplePluginTest {
                 nativekit { applicationFactory.set("example.Demo"); camera.set(true) }
                 check(kotlin.targets.names.containsAll(listOf("iosArm64", "iosSimulatorArm64")))
             """.trimIndent())
-            val result = GradleRunner.create().withProjectDir(root).withPluginClasspath()
-                .withArguments("generateNativeKitIOSLauncher", "--max-workers=1", "--stacktrace").build()
+            val result = pluginTestRunner(root, "generateNativeKitIOSLauncher").build()
             assertEquals(TaskOutcome.SUCCESS, result.task(":generateNativeKitIOSLauncher")?.outcome)
             val source = File(root, "build/generated/nativekit/ios-launcher/NativeKitIOSLauncher.kt").readText()
             assertTrue("NativeKitIOS.createController(example.Demo().withIdentity(" in source)

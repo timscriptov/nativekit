@@ -1,7 +1,6 @@
 package com.mcal.nativekit.gradle
 
 import groovy.json.JsonOutput
-import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import java.io.File
 import java.nio.file.Files
@@ -56,11 +55,8 @@ class BrowserResourceIntegrationTest {
             }
         """.trimIndent())
     }
-    private fun runner(root: File)=GradleRunner.create().withProjectDir(root).withPluginClasspath()
+    private fun runner(root: File)=pluginTestRunner(root, "wasmJsProcessResources", "--offline")
         .withEnvironment(System.getenv().toMutableMap().apply { remove("ANDROID_HOME"); remove("ANDROID_SDK_ROOT") })
-        .withArguments("wasmJsProcessResources","--offline","--max-workers=1","--stacktrace",
-            "--gradle-user-home",System.getProperty("gradle.user.home","${System.getProperty("user.home")}/.gradle"),
-            "-Dorg.gradle.jvmargs=-Xmx1g -XX:ActiveProcessorCount=1")
     @Test fun transitiveMediaPacksItsDriverAndNoticesWithoutApplicationAdapters() {
         val root=Files.createTempDirectory("nativekit-browser-media-").toFile()
         try {

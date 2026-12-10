@@ -1,6 +1,5 @@
 package com.mcal.nativekit.gradle
 
-import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import java.io.File
 import java.nio.file.Files
@@ -118,8 +117,7 @@ class MacRuntimeLinkageTest {
                     }
                 }
             """.trimIndent())
-            val result = GradleRunner.create().withProjectDir(root).withPluginClasspath()
-                .withArguments("inspectAppleRuntimeLinkage", "--max-workers=1", "--stacktrace").build()
+            val result = pluginTestRunner(root, "inspectAppleRuntimeLinkage").build()
             assertEquals(TaskOutcome.SUCCESS, result.task(":inspectAppleRuntimeLinkage")?.outcome)
         } finally { root.deleteRecursively() }
     }
