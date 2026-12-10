@@ -35,7 +35,10 @@ reference count. Incomplete/malformed SPS is a configuration error.
 SPS validation also scans the final assembled Annex-B access unit, including three/four-byte
 prefixes, before native decode. A malformed slice/FU payload cannot inject an unbudgeted SPS via
 an embedded start code. One access unit is limited to 1024 NALs and cannot contain conflicting
-SPS dimensions. Existing fragmented-SPS rejection and encoded-frame bounds remain enforced.
+SPS dimensions. Only AVC NAL types 1..12 can reach native decode. Subset/SVC/MVC SPS,
+SPS extension and coded slice extension NALs (including 13/15/20) are rejected in single,
+STAP-A, reconstructed FU-A and final Annex-B paths, even after a decoder is warm. Existing
+fragmented-SPS rejection and encoded-frame bounds remain enforced.
 
 The public Rust transport fixture now uses the exact 33554432-byte Kotlin budget and public C ABI
 for runtime/peer creation, offer/answer, locally exchanged ICE, state/events, PCM/RGBA writes,
@@ -45,10 +48,11 @@ job ownership returned after close. The same setup reserves approximately 29.3MB
 including raw/reorder/assembly envelopes, instead of reserving unused maximum-resolution pixels.
 No runtime option, public Kotlin gate deadline/assertion, stable API or C ABI changed.
 
-Three source regression cases additionally exercise real encoded/decoded resolution changes,
+Four source regression cases additionally exercise real encoded/decoded resolution changes,
 retained frame ownership, denied growth with intact prior state, high-water accounting, repeated
 open/close release, hostile/truncated SPS fields, VUI/ref-buffer limits and Annex-B injection/NAL
-count limits. Source formatting and diff checks do not prove these cases pass; this source lane
+count limits, and extension injection into a real warm decoder without changing budget or
+previous frames. Source formatting and diff checks do not prove these cases pass; this source lane
 has not run Cargo, compiler, tests or a new runtime.
 
 Root verification:
@@ -61,6 +65,6 @@ nativekit-task cargo test --manifest-path webrtc/native/Cargo.toml --locked --of
 ```
 
 The library suite retains the four previous test names (its transport case now crosses the public
-C ABI at 32MiB) and adds three decoder budget/SPS cases. After these pass, root must rebuild and
+C ABI at 32MiB) and adds four decoder budget/SPS cases. After these pass, root must rebuild and
 snapshot/hash the fresh combined runtime and rerun the unchanged public Kotlin Native two-case
 gate. Browser, native↔browser, STUN/TURN/device and other-host gates remain separate work.

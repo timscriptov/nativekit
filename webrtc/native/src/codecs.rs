@@ -66,10 +66,8 @@ impl VideoDecoder {
         let mut sps = None;
         let mut dimensions = None;
         for unit in annexb_units(access)? {
-            if unit[0] & 0x80 != 0 {
-                return Err(failure("Configuration", "Invalid H264 forbidden bit"));
-            }
-            if unit[0] & 31 == 7 {
+            let kind = avc_nal_kind(unit[0])?;
+            if kind == 7 {
                 if unit[0] & 0x60 == 0 {
                     return Err(failure("Configuration", "Invalid H264 SPS reference idc"));
                 }
@@ -518,17 +516,31 @@ fn annexb_units(bytes: &[u8]) -> Result<Vec<&[u8]>> {
         }
     }
 }
+// The reservation/SPS model covers AVC only. Subset SPS, SPS extensions and
+// coded slice extensions can configure additional codec state; never pass them
+// to the native decoder, including when a previously approved decoder is warm.
+fn avc_nal_kind(header: u8) -> Result<u8> {
+    if header & 0x80 != 0 {
+        return Err(failure("Configuration", "Invalid H264 forbidden bit"));
+    }
+    let kind = header & 31;
+    if !(1..=12).contains(&kind) {
+        return Err(failure(
+            "Configuration",
+            "Unsupported H264 configuration or extension NAL",
+        ));
+    }
+    Ok(kind)
+}
 fn nal(output: &mut Vec<u8>, bytes: &[u8], maximum: usize) -> Result<()> {
     if bytes.is_empty() {
         return Err(failure("Backend", "Empty H264 NAL"));
     }
-    if bytes[0] & 0x80 != 0 {
-        return Err(failure("Configuration", "Invalid H264 forbidden bit"));
-    }
+    let kind = avc_nal_kind(bytes[0])?;
     if output.len().saturating_add(bytes.len() + 4) > maximum {
         return Err(failure("Limit", "H264 assembly exceeded its bound"));
     }
-    if bytes[0] & 31 == 7 {
+    if kind == 7 {
         if bytes[0] & 0x60 == 0 {
             return Err(failure("Configuration", "Invalid H264 SPS reference idc"));
         }
@@ -546,7 +558,7 @@ fn append_h264(output: &mut Vec<u8>, fu: &mut bool, payload: &[u8], maximum: usi
         return Err(failure("Backend", "Empty H264 RTP payload"));
     }
     match payload[0] & 31 {
-        1..=23 => {
+        1..=12 => {
             *fu = false;
             nal(output, payload, maximum)
         }
@@ -572,14 +584,15 @@ fn append_h264(output: &mut Vec<u8>, fu: &mut bool, payload: &[u8], maximum: usi
             }
             let start = payload[1] & 128 != 0;
             let end = payload[1] & 64 != 0;
+            let header = (payload[0] & 224) | (payload[1] & 31);
+            let kind = avc_nal_kind(header)?;
+            if kind == 7 {
+                return Err(failure(
+                    "Configuration",
+                    "Fragmented SPS is not accepted by the bounded H264 decoder",
+                ));
+            }
             if start {
-                let header = (payload[0] & 224) | (payload[1] & 31);
-                if header & 31 == 7 {
-                    return Err(failure(
-                        "Configuration",
-                        "Fragmented SPS is not accepted by the bounded H264 decoder",
-                    ));
-                }
                 nal(output, &[header], maximum)?;
                 *fu = true;
             }
@@ -1240,5 +1253,78 @@ mod budget_tests {
         assert_eq!(decoder.decode(&access, 0).unwrap_err().0, "Configuration");
         assert!(decoder.decoder.is_none());
         assert_eq!(budget.used.load(Ordering::Acquire), 0);
+    }
+    #[test]
+    fn warm_avc_decoder_rejects_configuration_extensions_before_native_decode() {
+        let budget = budget(1024 * 1024);
+        let mut receiver = Receiver::new("video/H264", 4 * 1024 * 1024, budget.clone()).unwrap();
+        let mut sequence = 0;
+        send(&mut receiver, 64, 48, &mut sequence);
+        let retained = receiver.video_ref().unwrap().rgba.clone();
+        let previous = retained.clone();
+        let used = budget.used.load(Ordering::Acquire);
+        assert_eq!(used, 64 * 48 * 48);
+        for kind in [13u8, 15, 20] {
+            let header = 0x60 | kind;
+            // Single NAL, STAP-A and a reconstructed FU-A extension are all rejected.
+            for payload in [
+                vec![header, 0x80],
+                vec![0x78, 0, 2, header, 0x80],
+                vec![0x7c, 0x80 | kind, 0x80],
+            ] {
+                let error = receiver
+                    .push(Packet {
+                        header: Header {
+                            sequence_number: sequence,
+                            timestamp: u32::from(sequence) * 3000,
+                            marker: true,
+                            ..Default::default()
+                        },
+                        payload: Bytes::from(payload),
+                    })
+                    .unwrap_err();
+                sequence = sequence.wrapping_add(1);
+                assert_eq!(error.0, "Configuration");
+                assert_eq!(budget.used.load(Ordering::Acquire), used);
+                assert_eq!(receiver.video_ref().unwrap().rgba, previous);
+            }
+            let Receiver::Video { codec, .. } = &mut receiver else {
+                unreachable!()
+            };
+            // A hidden Annex-B extension following a valid larger SPS must fail before
+            // even approving/funding that SPS or replacing the existing native decoder.
+            for prefix in [vec![0, 0, 1], vec![0, 0, 0, 1]] {
+                let mut access = vec![0, 0, 0, 1, 0x67];
+                access.extend(sps(Sps {
+                    width_mbs: 8,
+                    height_mbs: 4,
+                    ..Sps::default()
+                }));
+                access.extend(prefix);
+                access.extend([header, 0x80]);
+                assert_eq!(codec.decode(&access, 0).unwrap_err().0, "Configuration");
+                assert!(codec.decoder.is_some());
+                assert_eq!(codec.dimensions, Some((64, 48)));
+                assert_eq!(codec.latest.as_ref().unwrap().rgba, previous);
+                assert_eq!(budget.used.load(Ordering::Acquire), used);
+            }
+        }
+        assert_eq!(
+            retained, previous,
+            "Previously copied caller frame was mutated"
+        );
+        drop(receiver);
+        assert_eq!(budget.used.load(Ordering::Acquire), 0);
+        let mut cold = decoder(budget.clone());
+        for kind in [13u8, 15, 20] {
+            assert_eq!(
+                cold.decode(&[0, 0, 0, 1, 0x60 | kind, 0x80], 0)
+                    .unwrap_err()
+                    .0,
+                "Configuration"
+            );
+            assert!(cold.decoder.is_none());
+            assert_eq!(budget.used.load(Ordering::Acquire), 0);
+        }
     }
 }
