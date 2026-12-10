@@ -63,6 +63,26 @@ its runtime and SDL dylibs live in `Contents/Frameworks`, with fonts in
 relative bundle symlinks. `signNativeKitMacosArm64Release` signs a separate copy
 only when `nativekit.appleSigningIdentity` is supplied.
 
+Generated Android, browser, desktop and iOS entrypoints wrap the common application
+with the configured `applicationId` and the default public asset namespace. An
+application may supply its own account namespace through `ApplicationIdentity`;
+its ID must agree with the generated ID. The Android SDK host initializes private
+file and secret storage, and the launcher packages the SDK secure-storage Java
+helper and its JNI keep rules.
+
+Set `nativekit.webView` to true to package the matching pinned Android, Linux or
+Windows native WebView helper. On Linux this selects the GTK host by default;
+`linuxHost` can be `gtk` or `auto`. Explicit `linuxHost=sdl` with WebView enabled
+is rejected because the SDL host cannot embed the GTK view. A default SDL-only
+application does not resolve or stage the helper or require GTK/WebKit libraries.
+Android helper builds use `libc++_shared.so` from the exact NDK revision recorded
+in the artifact and retain the NDK notice; duplicate app-provided C++ runtimes
+must be resolved explicitly. Linux WebView needs the matching GTK/WebKitGTK
+system runtime, and Windows needs the Microsoft WebView2 Runtime and any external
+loader noted by the artifact. Apple and browser WebViews use their native SDK
+adapters without this helper ZIP. A requested helper without a trusted SDK pin
+fails rather than downloading an unverified binary.
+
 `com.mcal.nativekit.apple` generates an iOS UIKit delegate, entrypoint and
 `Info.plist` from the same common application factory for `iosArm64` and
 `iosSimulatorArm64`. Use `generateNativeKitIOSLauncher` to inspect generated

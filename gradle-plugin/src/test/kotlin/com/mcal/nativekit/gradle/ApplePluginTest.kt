@@ -21,7 +21,7 @@ class ApplePluginTest {
                 .withArguments("generateNativeKitIOSLauncher", "--max-workers=1", "--stacktrace").build()
             assertEquals(TaskOutcome.SUCCESS, result.task(":generateNativeKitIOSLauncher")?.outcome)
             val source = File(root, "build/generated/nativekit/ios-launcher/NativeKitIOSLauncher.kt").readText()
-            assertTrue("NativeKitIOS.createController(example.Demo())" in source)
+            assertTrue("NativeKitIOS.createController(example.Demo().withIdentity(" in source)
             assertTrue(File(root, "build/generated/nativekit/ios-launcher/Info.plist").readText().contains("NSCameraUsageDescription"))
             assertFalse(File(root, "src/iosMain").exists())
         } finally { root.deleteRecursively() }

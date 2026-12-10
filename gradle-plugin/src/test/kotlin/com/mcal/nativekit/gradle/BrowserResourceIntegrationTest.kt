@@ -35,7 +35,7 @@ class BrowserResourceIntegrationTest {
                 }
             }
         }
-        module("platform",listOf("media-wasm-js")); module("media-wasm-js"); module("media"); module("rhi"); module("text")
+        module("platform",listOf("media-wasm-js", "image-wasm-js")); module("media-wasm-js"); module("media"); module("image-wasm-js"); module("image"); module("rhi"); module("text")
         val renderer=Properties().apply {
             NativeKitBrowserPlugin::class.java.getResourceAsStream("/nativekit-runtime.properties")!!.use(::load)
         }.getProperty("rendererWasm.release").removePrefix("renderer-wasm-")
@@ -45,6 +45,7 @@ class BrowserResourceIntegrationTest {
         resources("media","resources",listOf("nativekit-media.mjs","nativekit-media-worker.mjs","nativekit-media-engine.mjs","nativekit-video-color.mjs",
             "LICENSE.txt","SOURCE.txt","Cargo.lock","licenses/dependencies.json").map { "nativekit/media/$it" } +
             if (complete) listOf("nativekit/media/nativekit-media.wasm") else emptyList())
+        resources("image", "resources", listOf("nativekit/image/nativekit-image.mjs", "nativekit/image/nativekit-image-worker.mjs", "nativekit/image/nativekit-image.wasm"))
         File(root,"settings.gradle").writeText("rootProject.name = 'nativekit-browser-resources-test'\n")
         File(root,"build.gradle").writeText("""
             plugins { id 'com.mcal.nativekit.browser' }
@@ -68,6 +69,7 @@ class BrowserResourceIntegrationTest {
             val resources=File(root,"build/processedResources/wasmJs/main")
             assertTrue(File(resources,"nativekit/media/nativekit-media.wasm").isFile)
             assertTrue(File(resources,"nativekit/media/nativekit-media-worker.mjs").isFile)
+            assertTrue(File(resources,"nativekit/image/nativekit-image.wasm").isFile)
             assertTrue(File(resources,"nativekit/media/licenses/dependencies.json").isFile)
             assertTrue(File(resources,"index.html").isFile)
             assertFalse(File(root,"src/wasmJsMain").exists()); assertFalse(File(root,"local.properties").exists())

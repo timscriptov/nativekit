@@ -52,6 +52,10 @@ class PackagingTest {
         task.notifications.set(false); task.generate()
         assertFalse("POST_NOTIFICATIONS" in manifest.readText())
         for (name in androidHostSources) assertTrue(File(task.directory.get().asFile,"java/com/mcal/nativekit/launcher/$name.java").isFile)
+        val secureHost = File(task.directory.get().asFile, "java/com/mcal/storage/NativeKitSecrets.java")
+        assertTrue(secureHost.isFile)
+        assertTrue("getApplicationContext()" in secureHost.readText())
+        assertTrue("-keep class com.mcal.storage.NativeKitSecrets" in File(task.directory.get().asFile, "nativekit-android.pro").readText())
         assertTrue(File(task.directory.get().asFile, "java/com/mcal/nativekit/webview/NativeKitWebView.java").isFile)
     }
     @Test fun launcherEscapesLabelsAndRequiresAClassNameRatherThanInjectedCode() {
@@ -59,6 +63,7 @@ class PackagingTest {
         val task = project.tasks.create("launcher", GenerateAndroidLauncher::class.java)
         task.directory.set(File(project.projectDir, "launcher"))
         task.applicationFactory.set("example.DemoApplication")
+        task.applicationId.set("example.photos")
         task.label.set("My & your <app> \"test\"")
         task.generate()
         val xml = DocumentBuilderFactory.newInstance().newDocumentBuilder()
@@ -73,6 +78,8 @@ class PackagingTest {
             File(task.directory.get().asFile, "nativekit-android.pro").readText())
         val source = File(task.directory.get().asFile, "kotlin/NativeKitAndroidEntry.kt").readText()
         assertTrue("example.DemoApplication()" in source)
+        assertTrue("ApplicationIdentity(\"example.photos\", \"public\")" in source)
+        assertFalse("AndroidSecretStorage.initialize" in source)
         task.applicationFactory.set("example.DemoApplication(); error(\"injected\")")
         assertFailsWith<IllegalArgumentException> { task.generate() }
     }

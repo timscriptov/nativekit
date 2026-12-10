@@ -12,6 +12,7 @@ class BrowserPackagingTest {
         val task = project.tasks.create("launcher", GenerateBrowserLauncher::class.java)
         task.directory.set(File(project.projectDir, "launcher"))
         task.applicationFactory.set("example.DemoApplication")
+        task.applicationId.set("example.2-demo")
         task.label.set("Demo </title><script>bad()</script> & \"test\"")
         task.generate()
         val root = task.directory.get().asFile
@@ -20,8 +21,9 @@ class BrowserPackagingTest {
         assertFalse("<script>bad()" in html)
         assertTrue("nativekit-loader.js" in html)
         assertTrue("unhandledrejection" in File(root, "resources/nativekit-loader.js").readText())
-        assertTrue("NativeKitBrowser.launchPage { example.DemoApplication() }" in
+        assertTrue("NativeKitBrowser.launchPage { example.DemoApplication().withIdentity(" in
             File(root, "kotlin/NativeKitBrowserEntry.kt").readText())
+        assertTrue("ApplicationIdentity(\"example.2-demo\", \"public\")" in File(root, "kotlin/NativeKitBrowserEntry.kt").readText())
         task.applicationFactory.set("example.Factory(); bad()")
         assertFailsWith<IllegalArgumentException> { task.generate() }
     }

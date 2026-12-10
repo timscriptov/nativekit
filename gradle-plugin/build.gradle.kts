@@ -34,6 +34,12 @@ gradlePlugin {
         displayName = "NativeKit desktop application"
         description = "Linux native launcher, system window and runtime packaging for commonMain applications"
     }
+    plugins.create("nativeKitApple") {
+        id = "com.mcal.nativekit.apple"
+        implementationClass = "com.mcal.nativekit.gradle.NativeKitApplePlugin"
+        displayName = "NativeKit Apple application"
+        description = "Generated UIKit launcher and Apple app bundle tasks for commonMain applications"
+    }
 }
 val pluginVersion = tasks.register<WriteProperties>("writeNativeKitVersion") {
     destinationFile.set(layout.buildDirectory.file("generated/plugin-version/nativekit-version.properties"))
@@ -45,5 +51,8 @@ tasks.processResources {
     from(rootProject.file("platform/src/androidHost/java")) { into("nativekit/android") }
     from(rootProject.file("ui/src/androidHost/java")) { into("nativekit/android") }
     from(rootProject.file("webview/src/androidHost/java")) { into("nativekit/android") }
+    from(rootProject.file("storage/src/androidHost/java")) { into("nativekit/android") }
+    from(rootProject.file("storage/src/androidHost/resources")) { into("nativekit/android-storage") }
+    from(rootProject.file("webview/native/exports.txt")) { into("nativekit/webview") }
 }
 tasks.test { systemProperty("nativekit.sourceRoot", rootProject.projectDir.absolutePath) }

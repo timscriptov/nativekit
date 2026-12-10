@@ -15,21 +15,27 @@ import java.util.zip.ZipFile
 @CacheableTask
 public abstract class GenerateDesktopLauncher : DefaultTask() {
     @get:Input public abstract val applicationFactory: Property<String>
+    @get:Input public abstract val applicationId: Property<String>
     @get:Input public abstract val label: Property<String>
     @get:Input public abstract val width: Property<Int>
     @get:Input public abstract val height: Property<Int>
     @get:Input public abstract val backend: Property<String>
     @get:Input public abstract val software: Property<Boolean>
     @get:Input public abstract val host: Property<String>
+    @get:Input public abstract val linuxHost: Property<String>
+    @get:Input public abstract val webView: Property<Boolean>
     @get:OutputDirectory public abstract val directory: DirectoryProperty
-    init { host.convention("linux") }
+    init { host.convention("linux"); linuxHost.convention("sdl"); webView.convention(false); applicationId.convention("com.example.nativekit") }
     @TaskAction public fun generate() {
         val factory = applicationFactory.get()
+        val id = validatedLauncherId(applicationId.get())
         validateAppleFactory(factory)
         require(width.get() in 1..8192 && height.get() in 1..8192) { "Window dimensions must be in 1..8192" }
         require(host.get() in setOf("linux", "windows", "macos")) { "Unsupported NativeKit desktop host" }
         val windows = host.get() == "windows"
         val macos = host.get() == "macos"
+        require(linuxHost.get() in setOf("sdl", "gtk", "auto")) { "nativekit.linuxHost must be sdl, gtk or auto" }
+        require(windows || macos || !webView.get() || linuxHost.get() != "sdl") { "Linux WebView requires nativekit.linuxHost=gtk or auto" }
         if (macos) { require(label.get().isNotBlank() && label.get().length <= 256); appleXml(label.get()) }
         val backends = if (windows) setOf("Auto", "DirectX12", "Vulkan", "OpenGL") else if (macos) setOf("Auto", "Metal", "OpenGL") else setOf("Auto", "Vulkan", "OpenGL")
         require(backend.get() in backends) { "Unsupported ${host.get()} backend: ${backend.get()}" }
@@ -42,14 +48,17 @@ public abstract class GenerateDesktopLauncher : DefaultTask() {
         }
         val entry = if (windows) "com.mcal.platform.windows.NativeKitWindows" else if (macos) "com.mcal.platform.macos.NativeKitMacOS" else "com.mcal.platform.linux.NativeKitLinux"
         val options = if (windows) "com.mcal.platform.windows.WindowsWindowOptions" else if (macos) "com.mcal.platform.macos.MacOSWindowOptions" else "com.mcal.platform.linux.LinuxWindowOptions"
+        val linuxSelection = if (windows || macos) "" else ", hostBackend = com.mcal.platform.linux.LinuxHostBackend." +
+            when (linuxHost.get()) { "gtk" -> "GTK"; "auto" -> "Auto"; else -> "SDL" }
         File(directory.get().asFile, "NativeKitDesktopEntry.kt").apply {
             parentFile.mkdirs()
             writeText("""
                 package com.mcal.nativekit.launcher
+                import com.mcal.platform.withIdentity
                 fun main() {
-                    $entry.run($factory(), $options(
+                    $entry.run($factory().withIdentity(com.mcal.platform.ApplicationIdentity("$id", "public")), $options(
                         title = "$title", width = ${width.get()}, height = ${height.get()},
-                        backend = com.mcal.rhi.WgpuBackend.${backend.get()}, software = ${software.get()},
+                        backend = com.mcal.rhi.WgpuBackend.${backend.get()}, software = ${software.get()}$linuxSelection,
                     ))
                 }
             """.trimIndent() + "\n")
@@ -139,9 +148,11 @@ public class NativeKitDesktopPlugin : Plugin<Project> {
         val version = nativeKitVersion()
         val manifest = Properties().apply { NativeKitDesktopPlugin::class.java.getResourceAsStream("/nativekit-runtime.properties")!!.use(::load) }
         fun launcher(name: String, host: String, path: String) = tasks.register(name, GenerateDesktopLauncher::class.java) {
-            it.applicationFactory.set(extension.applicationFactory); it.label.set(extension.label)
+            it.applicationFactory.set(extension.applicationFactory); it.applicationId.set(extension.applicationId); it.label.set(extension.label)
             it.width.set(extension.windowWidth); it.height.set(extension.windowHeight)
             it.backend.set(extension.desktopBackend); it.software.set(extension.desktopSoftware); it.host.set(host)
+            it.linuxHost.set(extension.linuxHost)
+            it.webView.set(extension.webView)
             it.directory.set(layout.buildDirectory.dir(path))
         }
         val linuxLauncher = launcher("generateNativeKitDesktopLauncher", "linux", "generated/nativekit/desktop-launcher")
@@ -176,8 +187,14 @@ public class NativeKitDesktopPlugin : Plugin<Project> {
                 it.sha256.set(manifest.getProperty("$name.sha256")); it.host.set(if (windows) "windows" else if (macos) "macos" else "linux")
                 if (sdl != null) {
                     if (macos) {
-                        it.sdl.set(extension.macosSdlArchive.orElse(layout.file(provider { sdl.singleFile })))
-                        it.sdlSha256.set(extension.macosSdlSha256.orElse(provider { checkNotNull(manifest.getProperty("sdlMacOS.sha256")) { "Missing pinned macOS SDL checksum; use matching macosSdlArchive and macosSdlSha256 overrides" } }))
+                        fun selectedHash(): String {
+                            val customArchive = extension.macosSdlArchive.orNull
+                            val customHash = extension.macosSdlSha256.orNull
+                            check((customArchive == null) == (customHash == null)) { "Set both macosSdlArchive and macosSdlSha256 together" }
+                            return customHash ?: checkNotNull(manifest.getProperty("sdlMacOS.sha256")) { "Missing pinned macOS SDL checksum; use matching macosSdlArchive and macosSdlSha256 overrides" }
+                        }
+                        it.sdl.set(layout.file(provider { selectedHash(); extension.macosSdlArchive.orNull?.asFile ?: sdl.singleFile }))
+                        it.sdlSha256.set(provider { selectedHash() })
                     } else { it.sdl.set(layout.file(provider { sdl.singleFile })); it.sdlSha256.set(manifest.getProperty("desktopSdl.mingwX64.sha256")) }
                 }
                 it.directory.set(layout.buildDirectory.dir("generated/nativekit/desktop-resources/$name"))
@@ -188,6 +205,28 @@ public class NativeKitDesktopPlugin : Plugin<Project> {
                     check(selected.all { component -> component.version == version }) { "NativeKit desktop plugin and SDK libraries must use the same release ($version)" }
                 }
             }
+            val helper = if (!macos) {
+                val artifact = configurations.create("nativeKitDesktopWebView$capital") { it.isCanBeConsumed = false; it.isTransitive = false }
+                dependencies.add(artifact.name, "com.github.timscriptov.nativekit:runtime-webview-${name.lowercase()}:$version@zip")
+                tasks.register("prepareNativeKitDesktopWebView$capital", PrepareWebViewHelper::class.java) {
+                    val selected = provider {
+                        val host = extension.linuxHost.get()
+                        require(host in setOf("sdl", "gtk", "auto")) { "nativekit.linuxHost must be sdl, gtk or auto" }
+                        require(windows || !extension.webView.get() || host != "sdl") { "Linux WebView requires nativekit.linuxHost=gtk or auto" }
+                        extension.webView.get() || !windows && host in setOf("gtk", "auto")
+                    }
+                    it.requested.set(selected)
+                    it.archives.from(provider {
+                        if (selected.get()) {
+                            checkNotNull(manifest.getProperty("webview.$name.sha256")) { "Missing trusted WebView helper pin for $name; rebuild and publish a matching SDK artifact" }
+                            listOf(artifact.singleFile)
+                        } else emptyList<File>()
+                    })
+                    it.sha256.set(provider { if (selected.get()) checkNotNull(manifest.getProperty("webview.$name.sha256")) { "Missing trusted WebView helper pin for $name; rebuild and publish a matching SDK artifact" } else "" })
+                    it.target.set(name); it.sdkVersion.set(version)
+                    it.directory.set(layout.buildDirectory.dir("generated/nativekit/desktop-webview/$name"))
+                }
+            } else null
             target.binaries.executable {
                 baseName = "nativekit-app"; entryPoint = "com.mcal.nativekit.launcher.main"
                 if (windows) linkerOpts("-Wl,--subsystem,windows")
@@ -219,6 +258,7 @@ public class NativeKitDesktopPlugin : Plugin<Project> {
                 val install = tasks.register("installNativeKit$capital$variant", Sync::class.java) {
                     it.dependsOn(linkTaskProvider, resources)
                     it.from(outputFile); it.from(resources)
+                    if (helper != null) { it.dependsOn(helper); it.from(helper) }
                     it.into(layout.buildDirectory.dir("install/$name/${buildType.name.lowercase()}"))
                     it.doLast { task ->
                         val root = (task as Sync).destinationDir

@@ -86,6 +86,7 @@ public abstract class GenerateAppleLauncher : DefaultTask() {
     @get:OutputDirectory public abstract val directory: DirectoryProperty
     @TaskAction public fun generate() {
         val factory = applicationFactory.get()
+        val id = validatedLauncherId(applicationId.get())
         validateAppleFactory(factory)
         val plist = appleInfoPlist(applicationId.get(), label.get(), versionName.get(), versionCode.get(), minimumVersion.get(),
             camera.get(), microphone.get(), cameraUsageDescription.get(), microphoneUsageDescription.get(), true)
@@ -100,13 +101,14 @@ public abstract class GenerateAppleLauncher : DefaultTask() {
             import platform.UIKit.*
             import com.mcal.platform.ios.NativeKitIOS
             import com.mcal.platform.ios.IOSWindowController
+            import com.mcal.platform.withIdentity
 
             @ExportObjCClass("NativeKitGeneratedAppDelegate")
             class NativeKitGeneratedAppDelegate : UIResponder(), UIApplicationDelegateProtocol {
                 private var hostWindow: UIWindow? = null
                 private var controller: IOSWindowController? = null
                 override fun application(application: UIApplication, didFinishLaunchingWithOptions: Map<Any?, *>?): Boolean {
-                    val view = NativeKitIOS.createController($factory())
+                    val view = NativeKitIOS.createController($factory().withIdentity(com.mcal.platform.ApplicationIdentity("$id", "public")))
                     controller = view
                     hostWindow = UIWindow(frame = UIScreen.mainScreen.bounds).also {
                         it.rootViewController = view

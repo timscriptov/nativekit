@@ -24,7 +24,8 @@ class AppleLauncherTest {
         task.directory.set(File(project.projectDir, "generated-ios")); task.generate()
         val source = File(task.directory.get().asFile, "NativeKitIOSLauncher.kt").readText()
         val plist = File(task.directory.get().asFile, "Info.plist").readText()
-        assertTrue("NativeKitIOS.createController(example.Demo())" in source)
+        assertTrue("NativeKitIOS.createController(example.Demo().withIdentity(" in source)
+        assertTrue("ApplicationIdentity(\"example.demo\", \"public\")" in source)
         assertTrue("applicationDidBecomeActive" in source && "applicationWillResignActive" in source && "controller?.close()" in source)
         assertTrue("Demo &amp; &lt;one&gt;" in plist && "Camera &amp; photos" in plist && "Record &lt;audio&gt;" in plist)
         task.applicationFactory.set("example.Demo(); attack()"); assertFailsWith<IllegalArgumentException> { task.generate() }

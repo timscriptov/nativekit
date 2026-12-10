@@ -21,10 +21,21 @@ class DesktopPackagingTest {
         task.backend.set("Auto"); task.software.set(false); task.generate()
         val source = File(task.directory.get().asFile, "NativeKitDesktopEntry.kt").readText()
         assertTrue("NativeKitLinux.run(example.Demo()" in source)
+        assertTrue("ApplicationIdentity(\"com.example.nativekit\", \"public\")" in source)
         assertTrue("\\\"test\\\" \\${'$'}value\\u000a" in source)
         task.backend.set("WebGPU"); assertFailsWith<IllegalArgumentException> { task.generate() }
         task.backend.set("Auto"); task.applicationFactory.set("example.Demo(); bad()")
         assertFailsWith<IllegalArgumentException> { task.generate() }
+    }
+    @Test fun linuxWebViewDefaultsNeedGtkAndExplicitSdlIsRejected() {
+        val project = ProjectBuilder.builder().build()
+        val task = project.tasks.create("gtkLauncher", GenerateDesktopLauncher::class.java)
+        task.directory.set(File(project.projectDir, "gtk-launcher")); task.applicationFactory.set("example.Demo")
+        task.label.set("Demo"); task.width.set(640); task.height.set(480); task.backend.set("Auto"); task.software.set(false)
+        task.webView.set(true); task.linuxHost.set("sdl")
+        assertFailsWith<IllegalArgumentException> { task.generate() }
+        task.linuxHost.set("gtk"); task.generate()
+        assertTrue("LinuxHostBackend.GTK" in File(task.directory.get().asFile, "NativeKitDesktopEntry.kt").readText())
     }
     @Test fun resourcesValidatePinsPreserveOutputOnFailureAndKeepNotices() {
         val project = ProjectBuilder.builder().build()

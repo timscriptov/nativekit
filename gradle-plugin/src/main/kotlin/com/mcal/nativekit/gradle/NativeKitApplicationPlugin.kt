@@ -30,10 +30,29 @@ public abstract class NativeKitApplicationExtension {
     public abstract val windowHeight: Property<Int>
     public abstract val desktopBackend: Property<String>
     public abstract val desktopSoftware: Property<Boolean>
+    public abstract val cameraUsageDescription: Property<String>
+    public abstract val microphoneUsageDescription: Property<String>
+    public abstract val appleSigningIdentity: Property<String>
+    public abstract val iosDevelopmentTeam: Property<String>
+    public abstract val iosProvisioningProfile: RegularFileProperty
+    public abstract val iosMinimumVersion: Property<String>
+    public abstract val macosMinimumVersion: Property<String>
+    public abstract val macosSdlArchive: RegularFileProperty
+    public abstract val macosSdlSha256: Property<String>
+    /** Package the platform WebView helper on platforms that support it. */
+    public abstract val webView: Property<Boolean>
+    /** Select SDL (default) or the optional GTK desktop host on Linux. */
+    public abstract val linuxHost: Property<String>
 }
 
 internal val androidHostSources = listOf("NativeKitActivity", "NativeKitEditSession",
     "NativeKitPermissionQueue", "NativeKitCapturePermissions", "NativeKitDocumentPicker", "NativeKitAudioFocus", "NativeKitAccessibility")
+internal fun validatedLauncherId(id: String): String {
+    val reserved = setOf("CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$") + (1..9).flatMap { listOf("COM$it", "LPT$it") }
+    require(id.length in 1..128 && id.matches(Regex("[A-Za-z][A-Za-z0-9._-]*")) &&
+        !id.endsWith('.') && id.substringBefore('.').uppercase() !in reserved) { "Invalid NativeKit applicationId" }
+    return id
+}
 
 internal fun nativeKitVersion(): String = Properties().apply {
     NativeKitApplicationPlugin::class.java.getResourceAsStream("/nativekit-version.properties")!!.use(::load)
@@ -56,6 +75,12 @@ public class NativeKitBasePlugin : Plugin<Project> {
         extension.windowHeight.convention(720)
         extension.desktopBackend.convention("Auto")
         extension.desktopSoftware.convention(false)
+        extension.cameraUsageDescription.convention("Camera access is used to capture photos and video.")
+        extension.microphoneUsageDescription.convention("Microphone access is used to record audio.")
+        extension.iosMinimumVersion.convention("13.0")
+        extension.macosMinimumVersion.convention("11.0")
+        extension.webView.convention(false)
+        extension.linuxHost.convention(extension.webView.map { if (it) "gtk" else "sdl" })
         extensions.getByType(KotlinMultiplatformExtension::class.java)
             .sourceSets.getByName("commonMain").dependencies {
                 api("com.github.timscriptov.nativekit:platform:${nativeKitVersion()}")
@@ -66,16 +91,19 @@ public class NativeKitBasePlugin : Plugin<Project> {
 @CacheableTask
 public abstract class GenerateAndroidLauncher : DefaultTask() {
     @get:Input public abstract val applicationFactory: Property<String>
+    @get:Input public abstract val applicationId: Property<String>
     @get:Input public abstract val label: Property<String>
     @get:Input public abstract val camera: Property<Boolean>
     @get:Input public abstract val microphone: Property<Boolean>
     @get:Input public abstract val notifications: Property<Boolean>
     @get:OutputDirectory public abstract val directory: DirectoryProperty
 
-    init { camera.convention(false); microphone.convention(false); notifications.convention(false) }
+    init { applicationId.convention("com.example.nativekit"); camera.convention(false); microphone.convention(false); notifications.convention(false) }
 
     @TaskAction public fun generate() {
         val factory = applicationFactory.get()
+        val id = validatedLauncherId(applicationId.get())
+        require(id.matches(Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+"))) { "Invalid Android applicationId" }
         require(factory.matches(Regex("[A-Za-z_][A-Za-z_0-9]*(\\.[A-Za-z_][A-Za-z_0-9]*)+"))) {
             "nativekit.applicationFactory must be the qualified name of a commonMain application class"
         }
@@ -88,11 +116,12 @@ public abstract class GenerateAndroidLauncher : DefaultTask() {
                 package com.mcal.nativekit.launcher
                 import kotlinx.cinterop.*
                 import platform.posix.size_t
+                import com.mcal.platform.withIdentity
                 @CName("ANativeActivity_onCreate")
                 fun nativeKitOnCreate(activity: COpaquePointer?, state: COpaquePointer?, size: size_t) {
                     if (activity == null) return
                     try {
-                        com.mcal.platform.android.NativeKitAndroid.start(activity, $factory())
+                        com.mcal.platform.android.NativeKitAndroid.start(activity, $factory().withIdentity(com.mcal.platform.ApplicationIdentity("$id", "public")))
                     } catch (error: Throwable) {
                         platform.android.__android_log_write(platform.android.ANDROID_LOG_ERROR.toInt(), "NativeKit", error.stackTraceToString())
                         platform.android.ANativeActivity_finish(activity.reinterpret())
@@ -113,11 +142,19 @@ public abstract class GenerateAndroidLauncher : DefaultTask() {
             "Missing NativeKit Android WebView host"
         }.use { it.reader(Charsets.UTF_8).readText() }
         File(root, "java/$webViewPath").apply { parentFile.mkdirs(); writeText(webViewSource) }
+        val storagePath = "com/mcal/storage/NativeKitSecrets.java"
+        val storageSource = checkNotNull(GenerateAndroidLauncher::class.java.getResourceAsStream("/nativekit/android/$storagePath")) {
+            "Missing NativeKit Android secure storage host"
+        }.use { it.reader(Charsets.UTF_8).readText() }
+        File(root, "java/$storagePath").apply { parentFile.mkdirs(); writeText(storageSource) }
+        val storageRules = checkNotNull(GenerateAndroidLauncher::class.java.getResourceAsStream("/nativekit/android-storage/META-INF/proguard/nativekit-storage.pro")) {
+            "Missing NativeKit Android secure storage JNI keep rules"
+        }.use { it.reader(Charsets.UTF_8).readText() }
         File(root, "nativekit-android.pro").writeText("""
             # Called through JNI from the native application library.
             -keep class com.mcal.nativekit.launcher.NativeKitActivity { *; }
             -keep class com.mcal.nativekit.webview.NativeKitWebView { *; }
-        """.trimIndent() + "\n")
+        """.trimIndent() + "\n" + storageRules.trimEnd() + "\n")
         val escaped = label.get().replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
         val permissions = buildString {
@@ -208,6 +245,7 @@ public class NativeKitApplicationPlugin : Plugin<Project> {
         val extension = extensions.getByType(NativeKitApplicationExtension::class.java)
         val launcher = tasks.register("generateNativeKitAndroidLauncher", GenerateAndroidLauncher::class.java) {
             it.applicationFactory.set(extension.applicationFactory)
+            it.applicationId.set(extension.applicationId)
             it.label.set(extension.label)
             it.camera.set(extension.camera)
             it.microphone.set(extension.microphone)
@@ -275,6 +313,28 @@ public class NativeKitApplicationPlugin : Plugin<Project> {
             }
             }
         }
+        val webViewTasks = targets.map { (abi, target) ->
+            val capital = target.name.replaceFirstChar(Char::uppercaseChar)
+            val artifact = configurations.create("nativeKit${capital}WebView") { it.isCanBeConsumed = false; it.isTransitive = false }
+            dependencies.add(artifact.name, "com.github.timscriptov.nativekit:runtime-webview-${target.name.lowercase()}:$version@zip")
+            tasks.register("prepareNativeKit${capital}WebView", PrepareWebViewHelper::class.java) {
+                val selected = provider { extension.webView.get() && abi in extension.androidAbis.get() }
+                it.requested.set(selected)
+                it.archives.from(provider {
+                    if (selected.get()) {
+                        checkNotNull(manifest.getProperty("webview.${target.name}.sha256")) { "Missing trusted WebView helper pin for ${target.name}; rebuild and publish a matching SDK artifact" }
+                        listOf(artifact.singleFile)
+                    } else emptyList<File>()
+                })
+                it.androidRuntimeFiles.from(provider { if (selected.get()) androidWebViewNdkFiles(components.sdkComponents.ndkDirectory.get().asFile, abi) else emptyList<File>() })
+                it.sha256.set(provider { if (selected.get()) checkNotNull(manifest.getProperty("webview.${target.name}.sha256")) { "Missing trusted WebView helper pin for ${target.name}; rebuild and publish a matching SDK artifact" } else "" })
+                it.target.set(target.name); it.sdkVersion.set(version); it.androidAbi.set(abi)
+                it.directory.set(layout.buildDirectory.dir("generated/nativekit/webview/${target.name}"))
+            }.also { task ->
+                android.sourceSets.getByName("main").jniLibs.srcDir(task.flatMap { it.directory.dir("jni") })
+                android.sourceSets.getByName("main").assets.srcDir(task.flatMap { it.directory.dir("assets") })
+            }
+        }
         for (type in listOf(NativeBuildType.DEBUG, NativeBuildType.RELEASE)) {
             val name = type.name.lowercase().replaceFirstChar(Char::uppercaseChar)
             val libraries = tasks.register("prepareNativeKit${name}Libraries", Sync::class.java) { sync ->
@@ -289,7 +349,7 @@ public class NativeKitApplicationPlugin : Plugin<Project> {
             }
             android.sourceSets.getByName(type.name.lowercase()).jniLibs.srcDir(libraries)
             tasks.matching { it.name == "pre${name}Build" }.configureEach {
-                it.dependsOn(launcher, prepareFonts, libraries, runtimeTasks)
+                it.dependsOn(launcher, prepareFonts, libraries, runtimeTasks, webViewTasks)
             }
         }
     }
