@@ -56,6 +56,8 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     private var closed = false
     private var active = false
     private var visible = false
+    private var focused = false
+    private val touches = mutableMapOf<Long, Pair<Float, Float>>()
     private var lastTime = 0.0
 
     override fun loadView() { view = content }
@@ -90,7 +92,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         super.viewDidAppear(animated); visible = true; syncLifecycle(); startFrames()
     }
     override fun viewWillDisappear(animated: Boolean) {
-        super.viewWillDisappear(animated); visible = false; stopFrames(); syncLifecycle()
+        super.viewWillDisappear(animated); visible = false; textInput?.active(false); stopFrames(); syncLifecycle()
     }
     public fun setApplicationActive(value: Boolean) {
         check(NSThread.isMainThread); if (closed) return
@@ -99,7 +101,18 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         if (value && visible) startFrames() else stopFrames()
     }
     private fun syncLifecycle() {
-        if (!closed) lifecycleOwner.moveTo(if (!visible) LifecycleState.Created else if (active) LifecycleState.Resumed else LifecycleState.Started)
+        if (closed) return
+        val nextFocus = visible && active
+        if (focused != nextFocus) {
+            focused = nextFocus
+            if (!focused) {
+                for ((id, point) in touches) input.dispatch(InputEvent.Pointer(touchDevice, id, PointerKind.Touch,
+                    PointerAction.Cancel, point.first, point.second))
+                touches.clear()
+            }
+            input.dispatch(InputEvent.Focus(focused))
+        }
+        lifecycleOwner.moveTo(if (!visible) LifecycleState.Created else if (active) LifecycleState.Resumed else LifecycleState.Started)
     }
     private fun startFrames() {
         if (closed || !active || !visible || frameLink != null) return
@@ -147,18 +160,20 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         device.present()
     }
     internal fun touch(touch: UITouch, action: PointerAction) {
-        if (closed) return
+        if (closed || !focused) return
         val point = touch.locationInView(content)
         val pressure = if (touch.maximumPossibleForce > 0.0) (touch.force / touch.maximumPossibleForce).toFloat().coerceIn(0f, 1f) else 0f
         point.useContents {
-            input.dispatch(InputEvent.Pointer(touchDevice, touch.objcPtr().toLong(), PointerKind.Touch, action,
-                x.toFloat(), y.toFloat(), pressure = pressure))
+            val id = touch.objcPtr().toLong(); val location = x.toFloat() to y.toFloat()
+            if (action == PointerAction.Up || action == PointerAction.Cancel) touches.remove(id) else touches[id] = location
+            input.dispatch(InputEvent.Pointer(touchDevice, id, PointerKind.Touch, action, location.first, location.second, pressure = pressure))
         }
     }
     public fun close() {
         check(NSThread.isMainThread); if (closed) return
-        closed = true; stopFrames()
         fun release(action: () -> Unit) { try { action() } catch (error: Throwable) { println(error.stackTraceToString()) } }
+        active = false; visible = false; release { syncLifecycle() }
+        closed = true; stopFrames()
         release { lifecycleOwner.moveTo(LifecycleState.Destroyed) }
         release { accessibility?.close() }; accessibility = null
         release { webViewHost?.dispose() }; webViewHost = null
