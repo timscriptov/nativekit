@@ -8,6 +8,13 @@ import platform.android.*
 /** NativeKit's NativeActivity host installs one process ApplicationContext, never an Activity. */
 @AudioHostApi
 public object AndroidAudio {
+    /** Installed by NativeKitAndroid; callbacks use its SDK UI dispatcher. Detach before
+     * releasing the Activity JNI references, and abandon all Java requests on host disposal.
+     */
+    public fun installFocusBroker(request: suspend (Long, Boolean) -> Int, abandon: suspend (Long) -> Unit): AutoCloseable =
+        AndroidAudioFocus.install(request, abandon)
+    public fun onFocusChanged(token: Long, change: Int) { AndroidAudioFocus.changed(token, change) }
+
     // Access belongs to Android's process main looper. Pin code together with the JNI global
     // because CPAL/NDK retains the context for the process, including activity recreation.
     private class ProcessContext(val vm: COpaquePointer, val context: jobject, val abi: NativeAudioAbi)

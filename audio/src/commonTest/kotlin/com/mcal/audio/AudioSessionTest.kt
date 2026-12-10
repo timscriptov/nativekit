@@ -1,0 +1,48 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+package com.mcal.audio
+
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
+import kotlin.test.*
+
+class AudioSessionTest {
+    private class Driver : DefaultAudioSessionDriver() {
+        override val capabilities = AudioSessionCapabilities(false, false, true, true)
+        private val permission = MutableStateFlow(AudioMicrophonePermission.Unknown)
+        override val microphonePermission = permission.asStateFlow()
+        var requests = 0
+        var closed = false
+        var waiting: CompletableDeferred<Unit>? = null
+        override suspend fun requestMicrophonePermission(): AudioMicrophonePermission {
+            requests++; waiting?.await(); permission.value = AudioMicrophonePermission.Granted
+            return permission.value
+        }
+        override suspend fun close() { closed = true }
+    }
+    @Test fun playbackDoesNotRequestMicrophoneAndDeactivateJoinsStreams() = runTest {
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val driver = Driver(); var stopped = 0
+        val session = SdkAudioSession(scope, { stopped++ }) { driver }
+        session.open(false) { }
+        assertEquals(0, driver.requests)
+        assertEquals(AudioSessionState.Active, session.state.value)
+        session.open(true) { }
+        assertEquals(1, driver.requests)
+        session.deactivate(); assertEquals(1, stopped)
+        assertEquals(AudioSessionState.Inactive, session.state.value)
+        session.closeAndJoin(); session.closeAndJoin()
+        assertEquals(AudioSessionState.Closed, session.state.value); assertTrue(driver.closed)
+        scope.cancel()
+    }
+    @Test fun runtimeCancellationReleasesPendingPermissionBeforeSessionClose() = runTest {
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val driver = Driver().also { it.waiting = CompletableDeferred() }
+        val session = SdkAudioSession(scope, {}) { driver }
+        val request = async { session.requestMicrophonePermission() }
+        runCurrent(); assertFalse(request.isCompleted)
+        scope.cancel(); scope.coroutineContext[Job]?.join()
+        assertFailsWith<CancellationException> { request.await() }
+        session.closeAndJoin(); assertTrue(driver.closed)
+    }
+}

@@ -33,6 +33,7 @@ internal class NativeAudio(val abi: NativeAudioAbi, val id: ULong, options: Audi
     override val capabilities = AudioCapabilities(true, true, true, true, false)
     val lifetime = AudioLifetime(options)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    override val session = SdkAudioSession(scope, { lifetime.closeChildren() }) { changed -> platformAudioSessionDriver(changed) }
     val pulse = AudioPulse()
     private val reference = StableRef.create(pulse)
     private val deviceLock = Mutex()
@@ -50,7 +51,7 @@ internal class NativeAudio(val abi: NativeAudioAbi, val id: ULong, options: Audi
         }
     }
     override fun nowNanos(): Long = synchronized(clockLock) { lifetime.alive(); abi.now(id) }
-    override suspend fun activate(): Boolean { lifetime.alive(); return true }
+    override suspend fun activate(): Boolean { lifetime.alive(); session.activate(); return true }
     override suspend fun devices(refresh: Boolean): AudioDeviceCatalog = deviceLock.withLock {
         lifetime.alive()
         val old = checkNotNull(abi.devices(id))
@@ -67,6 +68,7 @@ internal class NativeAudio(val abi: NativeAudioAbi, val id: ULong, options: Audi
         @Suppress("UNREACHABLE_CODE") error("unreachable")
     }
     private suspend fun stream(input: Boolean, options: AudioStreamOptions): NativeAudioStream = openAudio(lifetime, scope, options) { lease ->
+        session.open(input) {
         var stream: NativeAudioStream? = null
         try {
             stream = lifetime.create { NativeAudioStream(this, abi.open(id, input, options), lease) }
@@ -76,11 +78,13 @@ internal class NativeAudio(val abi: NativeAudioAbi, val id: ULong, options: Audi
             throw error
         }
     }
+    }
     override suspend fun openOutput(options: AudioStreamOptions): AudioOutput = stream(false, options)
     override suspend fun openMixer(options: AudioMixerOptions): AudioMixer = openAudioMixer(lifetime, scope, options) { openOutput(options.output) }
     override suspend fun openInput(options: AudioStreamOptions): AudioInput = stream(true, options)
     override suspend fun closeAndJoin() = lifetime.close(before = { deviceMonitor.close(); scope.cancel(); abi.close(id); pulse.signal() }) {
         scope.coroutineContext[Job]?.join()
+        session.closeAndJoin()
         deviceLock.withLock {
             while (true) {
                 val previous = pulse.value

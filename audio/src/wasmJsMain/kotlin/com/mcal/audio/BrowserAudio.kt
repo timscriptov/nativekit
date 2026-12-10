@@ -25,13 +25,21 @@ private class BrowserAudio(options: AudioRuntimeOptions) : AudioRuntime {
     override val capabilities = AudioCapabilities(bridge.available, bridge.input, bridge.inputSelection, bridge.outputSelection, true)
     val lifetime = AudioLifetime(options)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    override val session = SdkAudioSession(scope, { lifetime.closeChildren() }, activateBeforeOpen = false) { _ -> object : DefaultAudioSessionDriver() {
+        override suspend fun activate() { if (!bridge.activate().await().toBoolean()) throw AudioException(AudioFailure.Interrupted, "Browser audio requires user activation") }
+    } }
     private val deviceGate = Mutex()
     private val deviceMonitor = AudioDeviceMonitor(scope) { devices(false) }
     override val deviceCatalog: StateFlow<AudioDeviceCatalog?> get() = deviceMonitor.catalog
     override val deviceEvents: SharedFlow<AudioDeviceEvent> get() = deviceMonitor.events
     init { deviceMonitor.start() }
     override fun nowNanos(): Long { lifetime.alive(); return bridge.now().toLong() }
-    override suspend fun activate(): Boolean { lifetime.alive(); return bridge.activate().await().toBoolean() }
+    override suspend fun activate(): Boolean {
+        lifetime.alive()
+        return try { session.activate(); true } catch (error: AudioException) {
+            if (error.kind == AudioFailure.Interrupted) false else throw error
+        }
+    }
     override suspend fun devices(refresh: Boolean): AudioDeviceCatalog = deviceGate.withLock {
         lifetime.alive()
         val text = try { bridge.devices(refresh).await().toString() } catch (error: CancellationException) { throw error } catch (error: Throwable) {
@@ -40,6 +48,7 @@ private class BrowserAudio(options: AudioRuntimeOptions) : AudioRuntime {
         lifetime.alive(); audioDevices(Json.parseToJsonElement(text).jsonObject).also(deviceMonitor::publish)
     }
     private suspend fun stream(input: Boolean, options: AudioStreamOptions): BrowserAudioStream = openAudio(lifetime, scope, options) { lease ->
+        session.open(input) {
         var stream: BrowserAudioStream? = null
         try {
             val request = buildJsonObject {
@@ -50,11 +59,12 @@ private class BrowserAudio(options: AudioRuntimeOptions) : AudioRuntime {
             stream.initialize();stream
         } catch (error: Throwable) { withContext(NonCancellable) { stream?.closeAndJoin() };throw error }
     }
+    }
     override suspend fun openOutput(options: AudioStreamOptions): AudioOutput = stream(false,options)
     override suspend fun openMixer(options: AudioMixerOptions): AudioMixer = openAudioMixer(lifetime, scope, options) { openOutput(options.output) }
     override suspend fun openInput(options: AudioStreamOptions): AudioInput = stream(true,options)
     override suspend fun closeAndJoin() = lifetime.close(before = { deviceMonitor.close();scope.cancel();pulse.signal() }) {
-        scope.coroutineContext[Job]?.join();bridge.close().await()
+        scope.coroutineContext[Job]?.join();session.closeAndJoin();bridge.close().await()
     }
 }
 private class BrowserAudioStream(private val owner: BrowserAudio, private val bridge: AudioJsStream, private val lease: AudioLease) : AudioOutput, AudioInput {

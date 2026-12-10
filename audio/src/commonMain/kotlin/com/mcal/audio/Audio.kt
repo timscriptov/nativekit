@@ -73,6 +73,8 @@ public interface AudioRuntime : AsyncCloseable {
     public val deviceCatalog: StateFlow<AudioDeviceCatalog?> get() = emptyAudioDeviceCatalog
     /** Bounded/coalesced device changes and monitoring failures; slow readers may skip changes. */
     public val deviceEvents: SharedFlow<AudioDeviceEvent> get() = emptyAudioDeviceEvents
+    /** Session controls supplied by SDK runtimes; absent on custom runtimes without session ownership. */
+    public val session: AudioSession? get() = null
     public val capabilities: AudioCapabilities
     public suspend fun devices(refresh: Boolean = false): AudioDeviceCatalog
     public suspend fun openOutput(options: AudioStreamOptions = AudioStreamOptions()): AudioOutput

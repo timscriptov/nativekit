@@ -41,6 +41,14 @@ internal class AudioLifetime(private val options: AudioRuntimeOptions) {
         AudioLease { synchronized(lock) { pendingOpens-- } }
     }
     fun retire(resource: AsyncCloseable) { synchronized(lock) { children.removeAll { it === resource } } }
+    suspend fun closeChildren() = withContext(NonCancellable) {
+        var failure: Throwable? = null
+        for (resource in synchronized(lock) { children.asReversed().toList() }) {
+            try { resource.closeAndJoin() }
+            catch (error: Throwable) { if (failure == null) failure = error else if (failure !== error) failure!!.addSuppressed(error) }
+        }
+        failure?.let { throw it }
+    }
     suspend fun close(before: () -> Unit, after: suspend () -> Unit) = withContext(NonCancellable) {
         var first = false
         val done = synchronized(lock) { completion ?: CompletableDeferred<Unit>().also { completion = it; first = true } }

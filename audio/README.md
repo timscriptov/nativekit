@@ -299,7 +299,7 @@ bounded. A lost, rerouted or invalidated device terminates that stream; reopenin
 is explicit. The engine does not silently switch or restart a microphone.
 
 Native driver compilation and tests do not establish device behavior on another
-OS. Apple audio-session and microphone permission integration remain unfinished.
+OS. Apple audio-session and microphone permission drivers require native host execution.
 Android device execution and
 Apple/Windows host execution have not been verified.
 
@@ -328,3 +328,40 @@ SDK observation within the next polling interval. Closing the runtime cancels an
 joins this observer and removes the browser listener. Monitoring does not open a
 microphone or request permission. A failed/lost stream still requires explicit
 close/reopen; catalog observation alone does not silently change a selected device.
+
+`runtime.session` is supplied by the SDK runtimes. Session capabilities distinguish
+category and route controls, microphone permission requests, and interruption
+notifications. Default activation works with the SDK's stream ownership on all
+platforms; deactivation closes and joins existing streams and pending opens, then
+permits new streams. Closing the session prevents future stream opens. The browser
+keeps autoplay suspension on its streams; explicit activation invokes the real
+AudioContext resume operation from the caller's gesture. Logical session Active
+means streams are permitted, independent of each stream's OS running state.
+
+On iOS, the SDK configures and activates AVAudioSession. Automatic chooses Playback
+until input is requested, then PlayAndRecord for the session's active period.
+Explicit categories, mixing, default-speaker and Bluetooth input options map to
+Apple category options. Process-wide activation is shared only by SDK runtimes
+with compatible policies; conflicting live policies return DeviceBusy. Interruptions
+and lost/reset media services close the runtime's streams and publish Interrupted;
+recovery explicitly activates and reopens streams. Observers unregister on joined
+close, and one runtime cannot deactivate another compatible active runtime.
+macOS uses AVCaptureDevice microphone authorization; its unavailable iOS category
+and route controls return Unsupported. Playback does not request microphone access.
+
+Apple hosts must provide a nonblank Info.plist NSMicrophoneUsageDescription for
+microphone use. Sandboxed macOS hosts also need the
+com.apple.security.device.audio-input entitlement. Background audio is an explicit
+host opt-in: iOS UIBackgroundModes includes audio only when background playback or
+recording is intended. These packaging/lifecycle settings belong to SDK hosts.
+
+Android sessions use the SDK NativeKitAndroid focus broker. The module owns
+process-unique request tokens, waits for actual delayed focus grants, abandons on
+cancel/deactivate/close, and interrupts on permanent/transient/duck focus loss.
+The host installs suspend request/abandon callbacks using its UI dispatcher and
+forwards real AudioManager changes through AndroidAudio.onFocusChanged. Host
+recreation detaches the broker before releasing JNI references and abandons Java
+requests; old callback tokens cannot activate a new session. Route options are
+reported unsupported. Runtime microphone permission continues through the existing
+SDK window permission host. Android focus host wiring and all target OS execution
+remain separate integration requirements.
