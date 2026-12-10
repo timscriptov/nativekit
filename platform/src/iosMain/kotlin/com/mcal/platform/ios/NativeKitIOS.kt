@@ -75,7 +75,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         val webHost = PlatformWebViewHost(WebViewHostKind.IOSView, content.objcPtr().toLong(),
             dispatcher = Dispatchers.Main.immediate, checkThread = { check(NSThread.isMainThread) { "Web views belong to the UIKit main thread" } })
         webViewHost = webHost
-        val system = IOSSystemServices(); services = system
+        val system = IOSSystemServices(this); services = system
         val owner = ApplicationWindow(ui, input, scope, lifecycleOwner, system = system, webViewHost = webHost,
             requestClose = { dispatch_async(dispatch_get_main_queue()) { close() } })
         window = owner
@@ -162,7 +162,8 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         release { lifecycleOwner.moveTo(LifecycleState.Destroyed) }
         release { accessibility?.close() }; accessibility = null
         release { webViewHost?.dispose() }; webViewHost = null
-        release { services?.close() }; services = null
+        val system = services; services = null
+        release { system?.close() }
         release { scope.cancel() }; release { inputController?.close() }; inputController = null; release { input.close() }
         release { textInput?.dispose() }; textInput = null
         val oldScene = scene; scene = null
@@ -172,6 +173,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         window?.clearImageCache(); window = null
         CoroutineScope(Dispatchers.Main.immediate).launch {
             scope.coroutineContext[Job]?.join()
+            try { system?.awaitClosed() } catch (error: Throwable) { println(error.stackTraceToString()) }
             try { if (created) application.closed() } finally {
                 try { oldGraphics?.close() } finally {
                     try { oldGpu?.close() } finally { try { oldScene?.close() } finally { oldText?.close() } }

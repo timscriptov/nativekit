@@ -15,13 +15,14 @@ import kotlin.native.ref.WeakReference
 import kotlin.coroutines.resumeWithException
 
 /** Window-owned UIKit services; late system completions cannot retain or access a closed owner. */
-internal class IOSSystemServices : SystemServices by UnavailableSystemServices {
+internal class IOSSystemServices(private val controller: IOSWindowController) : SystemServices by UnavailableSystemServices {
     private interface Pending { fun cancel() }
     private class Token<T>(var continuation: CancellableContinuation<T>?) : Pending {
         override fun cancel() { continuation?.cancel(CancellationException("Window closed")); continuation = null }
     }
     private val pending = mutableSetOf<Pending>()
     private var closed = false
+    private val picker = IOSDocumentPicker(controller)
     private fun alive() { check(NSThread.isMainThread && !closed) { "System services belong to their active UIKit window" } }
     private suspend fun <T> await(register: ((Result<T>) -> Unit) -> Unit): T = withContext(Dispatchers.Main.immediate) {
         alive()
@@ -54,6 +55,7 @@ internal class IOSSystemServices : SystemServices by UnavailableSystemServices {
             else done(Result.success(if (granted) PermissionStatus.Granted else PermissionStatus.Denied))
         }
     }
+    override suspend fun pickFiles(options: FilePickerOptions): List<PickedFile> = picker.pick(options)
     override suspend fun notify(notification: SystemNotification) = withContext(Dispatchers.Main.immediate) {
         alive()
         val content = UNMutableNotificationContent()
@@ -74,6 +76,8 @@ internal class IOSSystemServices : SystemServices by UnavailableSystemServices {
     fun close() {
         if (closed) return
         alive(); closed = true
+        picker.close()
         val requests = pending.toList(); pending.clear(); requests.forEach { it.cancel() }
     }
+    suspend fun awaitClosed() { picker.awaitClosed() }
 }
