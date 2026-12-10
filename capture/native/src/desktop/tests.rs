@@ -12,9 +12,12 @@ fn path(suffix: &str) -> std::path::PathBuf {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ))
 }
-fn wait(ready: impl Fn() -> bool) {
+fn wait(ready: impl Fn() -> bool, worker: &mut Running) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !ready() {
+        if worker.worker.as_ref().is_some_and(thread::JoinHandle::is_finished) {
+            panic!("capture worker ended before the requested progress: {:?}", worker.join());
+        }
         assert!(Instant::now() < deadline, "capture fixture timed out");
         thread::sleep(Duration::from_millis(5));
     }
@@ -209,7 +212,7 @@ fn fixture(target: &Path, kind: u32, pause: bool, audio_offset: u64) -> (u64, u6
         owner: owner.clone(),
         worker: Some(worker),
     };
-    wait(|| crate::lock(&owner.progress).duration >= 350);
+    wait(|| crate::lock(&owner.progress).duration >= 350, &mut running);
     if pause {
         owner.paused.store(true, Ordering::Release);
         thread::sleep(Duration::from_millis(150));
@@ -222,7 +225,7 @@ fn fixture(target: &Path, kind: u32, pause: bool, audio_offset: u64) -> (u64, u6
         );
         owner.paused.store(false, Ordering::Release);
     }
-    wait(|| crate::lock(&owner.progress).duration >= 800);
+    wait(|| crate::lock(&owner.progress).duration >= 800, &mut running);
     owner.command.store(crate::FINISH, Ordering::Release);
     running.join().unwrap();
     let duration = crate::lock(&owner.progress).duration;
@@ -287,7 +290,7 @@ fn cancelling_live_input_joins_and_never_publishes_output() {
         owner: owner.clone(),
         worker: Some(worker),
     };
-    wait(|| crate::lock(&owner.progress).started);
+    wait(|| crate::lock(&owner.progress).started, &mut running);
     let cancelled = Instant::now();
     owner.cancel();
     running.join().unwrap();

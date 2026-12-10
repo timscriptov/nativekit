@@ -158,7 +158,7 @@ impl Input {
         Self::build(video, audio, |camera| {
             let description = if camera {
                 format!(
-                    "videotestsrc is-live=true pattern=solid-color foreground-color=0xff112233 timestamp-offset={video_delay} ! video/x-raw,format=RGBA,width=640,height=480,framerate=30/1"
+                    "videotestsrc is-live=true pattern=solid-color foreground-color=0xff112233 timestamp-offset={video_delay} ! capsfilter caps=video/x-raw,format=RGBA,width=640,height=480,framerate=30/1"
                 )
             } else {
                 format!(
