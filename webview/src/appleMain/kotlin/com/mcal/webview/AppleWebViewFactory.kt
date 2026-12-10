@@ -9,7 +9,7 @@ internal actual fun createPlatformWebView(
     navigation: (NavigationRequest) -> NavigationDecision, openExternal: (String) -> Unit,
 ): WebView {
     host.checkUiThread()
-    val owner = requireNotNull(interpretCPointer<COpaque>(host.handle)) { "Missing native web view parent" }
+    val owner = requireNotNull(host.handle.toCPointer<COpaque>()) { "Missing native web view parent" }
     return AppleWebView(options, navigation, openExternal).also { webView ->
         try { attachAppleWebView(webView.nativeView, owner); webView.setVisible(false) }
         catch (failure: Throwable) { webView.close(); throw failure }
