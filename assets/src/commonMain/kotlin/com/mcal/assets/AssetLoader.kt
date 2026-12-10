@@ -59,6 +59,7 @@ public class AssetLoader private constructor(
     private val memory = linkedMapOf<String, AssetBytes>()
     private var memorySize = 0L
     private var serial = 0L
+    private var cacheOperations = 0
     private var closed = false
     private var closing: CompletableDeferred<Unit>? = null
 
@@ -73,7 +74,7 @@ public class AssetLoader private constructor(
             val existing = pending[key]
             if (existing != null) { existing.waiters++; key to existing }
             else {
-                check(pending.size < limits.pendingLoads) { "Asset load queue is full" }
+                check(pending.size + cacheOperations < limits.pendingLoads) { "Asset load queue is full" }
                 val task = scope.async(start = CoroutineStart.LAZY) { lane.withPermit { fetch(source, policy, identity) } }
                 val entry = Pending(task, 1); pending[key] = entry; key to entry
             }
@@ -122,7 +123,37 @@ public class AssetLoader private constructor(
             memory[key] = value; memorySize += value.size
         }
     }
-    public suspend fun clearCache() { lock.withLock { memory.clear(); memorySize = 0 }; disk.clear() }
+    /** Stores an application-owned encoded value in this account namespace. */
+    public suspend fun putCached(key: String, bytes: AssetBytes) = owned {
+        require(key.length in 1..65536 && bytes.size <= limits.maximumAssetBytes)
+        val cacheKey = hash(("application:" + key).encodeToByteArray())
+        disk.write(cacheKey, bytes)
+        remember(cacheKey, bytes)
+    }
+    /** Returns an independent snapshot or null when the entry is absent. */
+    public suspend fun readCached(key: String): AssetBytes? = owned {
+        require(key.length in 1..65536)
+        val cacheKey = hash(("application:" + key).encodeToByteArray())
+        val cached = lock.withLock {
+            check(!closed && owner.isActive) { "Asset loader is closed" }
+            memory.remove(cacheKey)?.also { memory[cacheKey] = it }
+        } ?: disk.read(cacheKey)?.also { remember(cacheKey, it) }
+        cached?.let { AssetBytes(it.copy()) }
+    }
+    public suspend fun clearCache() = owned { lock.withLock { memory.clear(); memorySize = 0 }; disk.clear() }
+    private suspend fun <T> owned(block: suspend () -> T): T {
+        val task = lock.withLock {
+            check(!closed && owner.isActive) { "Asset loader is closed" }
+            check(pending.size + cacheOperations < limits.pendingLoads) { "Asset load queue is full" }
+            cacheOperations++
+            scope.async(start = CoroutineStart.LAZY) { block() }
+        }
+        try { task.start(); return task.await() }
+        finally { withContext(NonCancellable) {
+            if (!task.isCompleted) task.cancelAndJoin()
+            lock.withLock { cacheOperations-- }
+        } }
+    }
     override suspend fun closeAndJoin() = withContext(NonCancellable) {
         val (completion, initiator) = lock.withLock {
             closing?.let { return@withLock it to false }
