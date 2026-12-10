@@ -32,20 +32,27 @@ public class Definition @PublishedApi internal constructor(
     public val lifetime: Lifetime,
     public val scopeKind: String?,
     public val alias: DependencyKey?,
+    public val dependencies: List<DependencyKey>? = null,
     internal val create: Scope.(Parameters) -> Any,
 )
 
 public class Module {
     @PublishedApi internal val definitions = mutableListOf<Definition>()
-    public inline fun <reified T : Any> single(qualifier: Qualifier? = null, noinline create: Scope.() -> T) {
-        definitions += Definition(DependencyKey(T::class, qualifier), Lifetime.SINGLE, null, null) { create() }
+    public inline fun <reified T : Any> single(qualifier: Qualifier? = null, noinline create: Scope.() -> T): Unit =
+        single(qualifier, null, create)
+    public inline fun <reified T : Any> single(qualifier: Qualifier? = null, dependencies: List<DependencyKey>?, noinline create: Scope.() -> T) {
+        definitions += Definition(DependencyKey(T::class, qualifier), Lifetime.SINGLE, null, null, dependencies?.toList()) { create() }
     }
-    public inline fun <reified T : Any> factory(qualifier: Qualifier? = null, noinline create: Scope.(Parameters) -> T) {
-        definitions += Definition(DependencyKey(T::class, qualifier), Lifetime.FACTORY, null, null, create)
+    public inline fun <reified T : Any> factory(qualifier: Qualifier? = null, noinline create: Scope.(Parameters) -> T): Unit =
+        factory(qualifier, null, create)
+    public inline fun <reified T : Any> factory(qualifier: Qualifier? = null, dependencies: List<DependencyKey>?, noinline create: Scope.(Parameters) -> T) {
+        definitions += Definition(DependencyKey(T::class, qualifier), Lifetime.FACTORY, null, null, dependencies?.toList(), create)
     }
-    public inline fun <reified T : Any> scoped(qualifier: Qualifier? = null, kind: String? = null, noinline create: Scope.() -> T) {
+    public inline fun <reified T : Any> scoped(qualifier: Qualifier? = null, kind: String? = null, noinline create: Scope.() -> T): Unit =
+        scoped(qualifier, kind, null, create)
+    public inline fun <reified T : Any> scoped(qualifier: Qualifier? = null, kind: String? = null, dependencies: List<DependencyKey>?, noinline create: Scope.() -> T) {
         require(kind == null || kind.isNotBlank())
-        definitions += Definition(DependencyKey(T::class, qualifier), Lifetime.SCOPED, kind, null) { create() }
+        definitions += Definition(DependencyKey(T::class, qualifier), Lifetime.SCOPED, kind, null, dependencies?.toList()) { create() }
     }
     public inline fun <reified T : Any, reified Implementation : T> bind(qualifier: Qualifier? = null, target: Qualifier? = null) {
         definitions += Definition(DependencyKey(T::class, qualifier), Lifetime.FACTORY, null, DependencyKey(Implementation::class, target)) { error("Alias provider cannot be invoked") }
@@ -62,6 +69,9 @@ public class NativeContainer(modules: List<Module>) : SuspendCloseable {
     private val resolving = mutableListOf<Pair<String, DependencyKey>>()
     private var closed = false
     public val root: Scope = Scope("root", "root", null, this)
+
+    /** Validates declared metadata only; factories are never invoked. Null metadata is reported as unchecked. */
+    public fun validateGraph(externals: Set<DependencyKey> = emptySet()): List<GraphIssue> = validateDefinitions(definitions, externals)
 
     internal fun definition(key: DependencyKey): Definition = definitions[key] ?: error("Missing dependency: ${chain(key)}")
     private fun chain(key: DependencyKey): String = (resolving.map { "${it.second}@${it.first}" } + key.toString()).joinToString(" -> ")

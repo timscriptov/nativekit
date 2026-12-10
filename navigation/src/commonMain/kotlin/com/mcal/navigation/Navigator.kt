@@ -42,6 +42,21 @@ public class Navigator private constructor(initial: NavigationState) {
         if (it.canGoBack) it.copy(backStack = it.backStack.dropLast(1)) else null
     }
 
+    internal fun popExpected(entryIds: List<Long>): Boolean = change { before ->
+        if (before.canGoBack && before.backStack.map { it.id } == entryIds)
+            before.copy(backStack = before.backStack.dropLast(1)) else null
+    }
+
+    /** The replacement is atomic, including when a deep link supplies several ancestors. */
+    internal fun resetStack(routes: List<NavKey>) {
+        require(routes.isNotEmpty()) { "Navigation requires a root entry" }
+        val snapshot = routes.toList()
+        change { before ->
+            check(before.nextId <= Long.MAX_VALUE - snapshot.size)
+            NavigationState(snapshot.mapIndexed { index, route -> NavEntry(before.nextId + index, route) }, before.nextId + snapshot.size)
+        }
+    }
+
     public fun replace(route: NavKey): Unit {
         change { before ->
             check(before.nextId < Long.MAX_VALUE)
