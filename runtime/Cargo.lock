@@ -2635,6 +2635,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "openh264",
+ "rustls",
  "openh264-sys2",
  "opus",
  "opusic-sys",
