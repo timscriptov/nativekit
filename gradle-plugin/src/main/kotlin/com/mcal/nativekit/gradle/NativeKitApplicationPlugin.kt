@@ -326,7 +326,12 @@ public class NativeKitApplicationPlugin : Plugin<Project> {
                         listOf(artifact.singleFile)
                     } else emptyList<File>()
                 })
-                it.androidRuntimeFiles.from(provider { if (selected.get()) androidWebViewNdkFiles(components.sdkComponents.ndkDirectory.get().asFile, abi) else emptyList<File>() })
+                it.androidRuntimeFiles.from(provider {
+                    if (selected.get()) {
+                        checkNotNull(manifest.getProperty("webview.${target.name}.sha256")) { "Missing trusted WebView helper pin for ${target.name}; rebuild and publish a matching SDK artifact" }
+                        androidWebViewNdkFiles(components.sdkComponents.ndkDirectory.get().asFile, abi)
+                    } else emptyList<File>()
+                })
                 it.sha256.set(provider { if (selected.get()) checkNotNull(manifest.getProperty("webview.${target.name}.sha256")) { "Missing trusted WebView helper pin for ${target.name}; rebuild and publish a matching SDK artifact" } else "" })
                 it.target.set(target.name); it.sdkVersion.set(version); it.androidAbi.set(abi)
                 it.directory.set(layout.buildDirectory.dir("generated/nativekit/webview/${target.name}"))
