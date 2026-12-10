@@ -247,6 +247,7 @@ public class NativeKitDesktopPlugin : Plugin<Project> {
             val sdl = if (windows || macos) configurations.create("nativeKitDesktopSdl$capital") {
                 it.isCanBeConsumed = false; it.isTransitive = false
             }.also { dependencies.add(it.name, "com.github.timscriptov.nativekit:${if (windows) "runtime-sdl2-mingwx64" else "runtime-sdl2-macos"}:$version@zip") } else null
+            val resourcesDirectory = layout.buildDirectory.dir("generated/nativekit/desktop-resources/$name")
             val resources = tasks.register("prepareNativeKitDesktopResources$capital", PrepareDesktopResources::class.java) {
                 if (macos) it.dependsOn(appleTools)
                 it.runtime.set(layout.file(provider { runtime.singleFile })); it.fonts.set(layout.file(provider { fonts.singleFile }))
@@ -263,7 +264,7 @@ public class NativeKitDesktopPlugin : Plugin<Project> {
                         it.sdlSha256.set(provider { selectedHash() })
                     } else { it.sdl.set(layout.file(provider { sdl.singleFile })); it.sdlSha256.set(manifest.getProperty("desktopSdl.mingwX64.sha256")) }
                 }
-                it.directory.set(layout.buildDirectory.dir("generated/nativekit/desktop-resources/$name"))
+                it.directory.set(resourcesDirectory)
                 it.doFirst {
                     val selected = configurations.getByName(main.compileDependencyConfigurationName).incoming.resolutionResult.allComponents
                         .mapNotNull { component -> component.id as? ModuleComponentIdentifier }
@@ -309,11 +310,13 @@ public class NativeKitDesktopPlugin : Plugin<Project> {
                     linkerOpts("-rpath", "@executable_path/../Frameworks")
                     listOf("Cocoa", "AppKit", "Foundation", "QuartzCore", "CoreGraphics", "Metal", "AVFoundation", "AudioToolbox", "CoreAudio", "Security").forEach { linkerOpts("-framework", it) }
                     val stagedRuntime = resources.flatMap { it.directory.file("Frameworks/libnativekit_runtime.dylib") }
+                    // A location provider is safe when KGP queries arguments before task execution.
+                    val runtimePath = resourcesDirectory.map { it.file("Frameworks/libnativekit_runtime.dylib") }
                     linkTaskProvider.configure { link ->
                         link.dependsOn(appleTools, resources, checkNotNull(runtimeLinkage))
                         // Track bytes as well as arguments: changing Root must invalidate an otherwise unchanged link.
                         link.inputs.file(stagedRuntime).withPropertyName("nativeKitMacRuntime").withPathSensitivity(PathSensitivity.NONE)
-                        link.toolOptions.freeCompilerArgs.addAll(stagedRuntime.map { macRuntimeCompilerArguments(it.asFile) })
+                        link.toolOptions.freeCompilerArgs.addAll(runtimePath.map { macRuntimeCompilerArguments(it.asFile) })
                     }
                 } else linkerOpts("-Wl,-rpath,\$ORIGIN/lib")
                 val variant = buildType.name.lowercase().replaceFirstChar(Char::uppercaseChar)

@@ -71,8 +71,30 @@ class MacRuntimeLinkageTest {
                 }
                 // Set after plugin application: eagerly captured build paths would point to the wrong directory.
                 layout.buildDirectory.set(layout.projectDirectory.dir("relocated build, output"))
+                var checkedBeforeStaging = false
+                gradle.projectsEvaluated {
+                    val mpp = project.extensions.getByType(org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension::class.java)
+                    for (name in listOf("macosArm64", "macosX64", "iosArm64", "iosSimulatorArm64")) {
+                        val mac = name.startsWith("macos")
+                        val capital = name.replaceFirstChar(Char::uppercaseChar)
+                        val stagingName = if (mac) "prepareNativeKitDesktopResources" + capital else "prepareNativeKitAppleResources" + capital
+                        check(!tasks.getByName(stagingName).state.executed)
+                        val expected = layout.buildDirectory.file(if (mac)
+                            "generated/nativekit/desktop-resources/" + name + "/Frameworks/libnativekit_runtime.dylib"
+                            else "generated/nativekit/apple-resources/" + name + "/lib/libnativekit_runtime.a").get().asFile
+                        check(!expected.exists())
+                        val target = mpp.targets.getByName(name) as org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+                        for (app in target.binaries.filterIsInstance<org.jetbrains.kotlin.gradle.plugin.mpp.Executable>()) {
+                            // Configuration reads must work while the producer has never run and no Root file exists.
+                            val args = app.linkTaskProvider.get().toolOptions.freeCompilerArgs.get()
+                            check(args.windowed(2).contains(listOf("-linker-option", expected.absolutePath)))
+                        }
+                    }
+                    checkedBeforeStaging = true
+                }
                 tasks.register("inspectAppleRuntimeLinkage") {
                     doLast {
+                        check(checkedBeforeStaging)
                         val mpp = project.extensions.getByType(org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension::class.java)
                         for (name in listOf("macosArm64", "macosX64", "iosArm64", "iosSimulatorArm64")) {
                             val mac = name.startsWith("macos")
@@ -98,7 +120,7 @@ class MacRuntimeLinkageTest {
                                     val verifyName = "verifyNativeKitMacRuntime" + capital
                                     val verify = tasks.getByName(verifyName) as com.mcal.nativekit.gradle.VerifyMacRuntimeLinkage
                                     check(link.dependsOn.any { it is org.gradle.api.tasks.TaskProvider<*> && it.name == verifyName })
-                                    check(verify.runtime.get().asFile.absolutePath == expected)
+                                    check(verify.runtime.locationOnly.get().asFile.absolutePath == expected)
                                     check(verify.dependsOn.any { it is org.gradle.api.tasks.TaskProvider<*> && it.name == stagingName })
                                     check(app.linkerOpts.windowed(2).contains(listOf("-rpath", "@executable_path/../Frameworks")))
                                 } else {

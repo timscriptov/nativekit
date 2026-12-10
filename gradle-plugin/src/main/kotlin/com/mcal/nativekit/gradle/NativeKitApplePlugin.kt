@@ -367,11 +367,12 @@ public class NativeKitApplePlugin : Plugin<Project> {
             main.defaultSourceSet.kotlin.srcDir(generated.flatMap { it.directory })
             val runtime = configurations.create("nativeKitAppleRuntime$capital") { it.isCanBeConsumed = false; it.isTransitive = false }
             dependencies.add(runtime.name, "com.github.timscriptov.nativekit:runtime-${name.lowercase()}:$version@zip")
+            val resourcesDirectory = layout.buildDirectory.dir("generated/nativekit/apple-resources/$name")
             val resources = tasks.register("prepareNativeKitAppleResources$capital", PrepareAppleResources::class.java) {
                 it.dependsOn(tools)
                 it.runtime.set(layout.file(provider { runtime.singleFile })); it.fonts.set(layout.file(provider { fonts.singleFile }))
                 it.sha256.set(manifest.getProperty("$name.sha256"))
-                it.directory.set(layout.buildDirectory.dir("generated/nativekit/apple-resources/$name"))
+                it.directory.set(resourcesDirectory)
                 it.doFirst {
                     val selected = configurations.getByName(main.compileDependencyConfigurationName).incoming.resolutionResult.allComponents
                         .mapNotNull { component -> component.id as? ModuleComponentIdentifier }
@@ -387,12 +388,14 @@ public class NativeKitApplePlugin : Plugin<Project> {
                     binary.freeCompilerArgs += "-Xoverride-konan-properties=minVersion.ios=$minimum"
                 }
                 val archive = resources.flatMap { it.directory.file("lib/libnativekit_runtime.a") }
+                // KGP queries compiler arguments during configuration, before staging may execute.
+                val archivePath = resourcesDirectory.map { it.file("lib/libnativekit_runtime.a") }
                 listOf("UIKit", "Foundation", "QuartzCore", "CoreGraphics", "Metal", "CoreVideo", "CoreMedia", "AVFoundation", "AudioToolbox", "CoreAudio", "Security", "UserNotifications", "MobileCoreServices").forEach { linkerOpts("-framework", it) }
                 linkerOpts("-weak_framework", "UniformTypeIdentifiers")
                 linkTaskProvider.configure { link ->
                     link.dependsOn(tools, resources, generated)
                     link.inputs.file(archive).withPropertyName("nativeKitIOSRuntime").withPathSensitivity(PathSensitivity.NONE)
-                    link.toolOptions.freeCompilerArgs.addAll(archive.map { iosRuntimeCompilerArguments(it.asFile) })
+                    link.toolOptions.freeCompilerArgs.addAll(archivePath.map { iosRuntimeCompilerArguments(it.asFile) })
                 }
                 val variant = buildType.name.lowercase().replaceFirstChar(Char::uppercaseChar)
                 val unsigned = tasks.register("assembleNativeKit${capital}${variant}Unsigned", AssembleAppleBundle::class.java) {
