@@ -228,10 +228,11 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         dispose { input.close() }
         CoroutineScope(Dispatchers.Main).launch {
             scope.coroutineContext[Job]?.join()
+            try { scene?.closeAndJoin() } catch (error: Throwable) { dispose { throw error } }
             try { window?.webViews?.closeAndJoin() } catch (error: Throwable) { dispose { throw error } }
             dispose { dom.close() }
             dispose { if (created) application.closed() }
-            dispose { scene?.close() }; scene = null
+            scene = null
             dispose { fonts?.close() }; fonts = null
             failure?.let {
                 if (!failureReported) { failureReported = true; report(it) }

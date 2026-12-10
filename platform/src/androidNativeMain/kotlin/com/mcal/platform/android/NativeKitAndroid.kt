@@ -268,9 +268,9 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
         // suspend, so retain the CPU/font owner until its children finish on the process looper.
         CoroutineScope(AndroidUiDispatcher.main()).launch {
             tasks?.coroutineContext?.get(Job)?.join()
+            try { closingScene?.closeAndJoin() } catch (error: Throwable) { androidLog(error.stackTraceToString()) }
             try { webOwner?.closeAndJoin() } catch (error: Throwable) { androidLog(error.stackTraceToString()) }
             try { system?.awaitClosed() } catch (error: Throwable) { androidLog(error.stackTraceToString()) }
-            release { closingScene?.close() }
             release { fonts?.close() }
             release { if (created) application.closed() }
         }

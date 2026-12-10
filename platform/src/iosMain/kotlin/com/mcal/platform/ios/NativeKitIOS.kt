@@ -191,11 +191,12 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         window?.clearImageCache(); window = null
         CoroutineScope(Dispatchers.Main.immediate).launch {
             scope.coroutineContext[Job]?.join()
+            try { oldScene?.closeAndJoin() } catch (error: Throwable) { println(error.stackTraceToString()) }
             try { webOwner?.closeAndJoin() } catch (error: Throwable) { println(error.stackTraceToString()) }
             try { system?.awaitClosed() } catch (error: Throwable) { println(error.stackTraceToString()) }
             try { if (created) application.closed() } finally {
                 try { oldGraphics?.close() } finally {
-                    try { oldGpu?.close() } finally { try { oldScene?.close() } finally { oldText?.close() } }
+                    try { oldGpu?.close() } finally { oldText?.close() }
                 }
             }
         }

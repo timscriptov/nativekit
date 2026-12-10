@@ -269,6 +269,10 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         val job = scope?.coroutineContext?.get(Job)
         while (job != null && !job.isCompleted) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
         while (system?.hasPendingServices == true) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
+        val sceneJoin = dispatcher?.let { queue -> ui?.let { scene ->
+            CoroutineScope(queue).launch { try { scene.closeAndJoin() } catch (error: Throwable) { fail(error) } }
+        } }
+        while (sceneJoin != null && !sceneJoin.isCompleted) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
         val webOwner = window?.webViews
         val webJoin = dispatcher?.let { queue -> webOwner?.let { owner ->
             CoroutineScope(queue).launch { try { owner.closeAndJoin() } catch (error: Throwable) { fail(error) } }
@@ -283,7 +287,6 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         dispose { input.close() }
         dispose { if (created) application.closed() }
         dispose { closeGraphics() }
-        dispose { ui?.close() }
         dispose { text?.close() }; text = null
         nativeWindow?.let { native -> dispose { sdl.destroy(native) } }; nativeWindow = null
         dispose { dispatcher?.close() }; dispatcher = null
