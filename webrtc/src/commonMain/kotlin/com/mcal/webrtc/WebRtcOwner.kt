@@ -156,17 +156,17 @@ private class OwnedPeer(parent: CoroutineScope,private val options: WebRtcRuntim
     override suspend fun activate(): Boolean = request("activate").jsonPrimitive.boolean
     override suspend fun writeAudio(trackId: String,samples: FloatArray,channels: Int): Boolean {
         require(channels in 1..2&&samples.isNotEmpty()&&samples.size%channels==0&&samples.size<=4800*channels&&samples.all{it.isFinite()})
-        val owned=samples.copyOf();return operation{driver.writeAudio(id,checkedTrack(trackId),owned,channels)}
+        return operation{driver.writeAudio(id,checkedTrack(trackId),samples,channels)}
     }
     override suspend fun readAudio(trackId: String): WebRtcAudioBlock? = operation{driver.readAudio(id,checkedTrack(trackId))}
     override suspend fun writeVideo(trackId: String,frame: VideoFrame) {
         require(frame.width in 1..1920&&frame.height in 1..1920&&frame.rgba.size.toLong()==frame.width.toLong()*frame.height*4)
-        val owned=frame.copy(rgba=frame.rgba.copyOf(),resource=null);operation{driver.writeVideo(id,checkedTrack(trackId),owned)}
+        operation{driver.writeVideo(id,checkedTrack(trackId),frame.copy(resource=null))}
     }
     override suspend fun readVideo(trackId: String): VideoFrame? = operation{driver.readVideo(id,checkedTrack(trackId))?.copy(serial=++frameSerial)}
     override suspend fun writeEncoded(trackId: String,bytes: ByteArray,durationNanos: Long) {
-        require(bytes.isNotEmpty()&&bytes.size<=options.maximumEncodedFrameBytes&&durationNanos in 1..1_000_000_000L);val owned=bytes.copyOf()
-        operation{driver.writeEncoded(id,checkedTrack(trackId),owned,durationNanos)}
+        require(bytes.isNotEmpty()&&bytes.size<=options.maximumEncodedFrameBytes&&durationNanos in 1..1_000_000_000L)
+        operation{driver.writeEncoded(id,checkedTrack(trackId),bytes,durationNanos)}
     }
     override suspend fun readRtp(trackId: String): WebRtcRtpPacket? = operation{driver.readRtp(id,checkedTrack(trackId))}
     override suspend fun closeAndJoin() {

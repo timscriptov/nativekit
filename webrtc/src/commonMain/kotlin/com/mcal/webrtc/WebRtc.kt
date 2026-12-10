@@ -98,17 +98,26 @@ public interface WebRtcPeer : AsyncCloseable {
     public suspend fun selectDevice(trackId: String, deviceId: String)
     /** Call from a browser user action before PCM audio playback/capture. */
     public suspend fun activate(): Boolean
-    /** 48kHz interleaved Float32, one/two channels, up to 100ms. False applies backpressure. Input is copied. */
+    /** 48kHz interleaved Float32, one/two channels, up to 100ms. False applies backpressure.
+     * Input is borrowed until this call returns; do not mutate it during the call.
+     * The backend admits and copies accepted input before retaining it for asynchronous work.
+     */
     public suspend fun writeAudio(trackId: String, samples: FloatArray, channels: Int): Boolean
     /** Latest bounded PCM receive block, or null until audio is available. */
     public suspend fun readAudio(trackId: String): WebRtcAudioBlock?
+    /** Borrows pixels until return; asynchronous backend work retains an admitted, independent copy. */
     public suspend fun writeVideo(trackId: String, frame: com.mcal.capture.VideoFrame)
     /** Latest decoded remote video frame; null while no frame is ready. */
     public suspend fun readVideo(trackId: String): com.mcal.capture.VideoFrame?
+    /** Borrows bytes until return; do not mutate them while this call is active. */
     public suspend fun writeEncoded(trackId: String, bytes: ByteArray, durationNanos: Long)
     /** Bounded native RTP receive queue, newest packets retained on overflow. Null means no packet yet. */
     public suspend fun readRtp(trackId: String): WebRtcRtpPacket?
 }
+/** Input writes must reserve their backend budget before allocating an ownership copy.
+ * Borrowed input must be consumed/copied before the first suspension and never retained.
+ * The owner serializes peer operations before calling these methods, without eager media copies.
+ */
 internal interface WebRtcDriver : AsyncCloseable {
     val capabilities: WebRtcCapabilities
     suspend fun request(json: String): String
