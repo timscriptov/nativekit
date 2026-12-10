@@ -1,0 +1,14 @@
+{
+  "name": "dunce",
+  "version": "1.0.5",
+  "checksum": "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813",
+  "license": "CC0-1.0 OR MIT-0 OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/dunce/1.0.5/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected",
+  "noticeSha256": {
+    "LICENSE": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+  }
+}

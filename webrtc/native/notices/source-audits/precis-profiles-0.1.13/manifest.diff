@@ -1,0 +1,24 @@
+--- official/ec2cce9c85efa44bb1486566132968d6f4fa14dc/precis-profiles/Cargo.toml
++++ locked/precis-profiles-0.1.13/Cargo.toml.orig
+@@ -1,6 +1,6 @@
+ [package]
+ name = "precis-profiles"
+-version = "0.1.12"
++version = "0.1.13"
+ authors = ["Santiago Carot-Nemesio <sancane@gmail.com"]
+ description = """
+ Implementation of the PRECIS Framework: Preparation, Enforcement,
+@@ -18,11 +18,11 @@
+ edition = "2018"
+ 
+ [build-dependencies]
+-precis-tools.workspace = true
++precis-tools = "0.1.9"
+ 
+ [dependencies]
+ lazy_static.workspace = true
+-precis-core.workspace = true
++precis-core = "0.1.11"
+ unicode-normalization.workspace = true
+ 
+ [features]

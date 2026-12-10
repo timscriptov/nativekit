@@ -1,0 +1,16 @@
+--- official/8b3739983d6865319512cf8b8e864432933975ea/precis-core/Cargo.toml
++++ locked/precis-core-0.1.11/Cargo.toml.orig
+@@ -17,11 +17,11 @@
+ edition = "2018"
+ 
+ [dev-dependencies]
+-precis-tools.workspace = true
++precis-tools = "0.1.9"
+ ucd-parse.workspace = true
+ 
+ [build-dependencies]
+-precis-tools.workspace = true
++precis-tools = "0.1.9"
+ ucd-parse.workspace = true
+ 
+ [dependencies]

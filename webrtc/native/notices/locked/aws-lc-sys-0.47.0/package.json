@@ -1,0 +1,18 @@
+{
+  "name": "aws-lc-sys",
+  "version": "0.47.0",
+  "checksum": "8bfbe32ac36b3c428696ce315464181bc4029d689fd58e3f2a4e58c252242f52",
+  "license": "ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)",
+  "source": "https://crates.io/api/v1/crates/aws-lc-sys/0.47.0/download",
+  "notices": [
+    "LICENSE",
+    "aws-lc/LICENSE",
+    "aws-lc/third_party/fiat/LICENSE"
+  ],
+  "noticeStatus": "collected",
+  "noticeSha256": {
+    "LICENSE": "728536b4160e051f86d7c9c388f704866b3d512cd7df97ac3516c65279523c4e",
+    "aws-lc/LICENSE": "977c541bd25ffe36975dde25c028c0cd15ddf3d08243983b58e8a6a3d9447523",
+    "aws-lc/third_party/fiat/LICENSE": "43e358d7b6eb109d0f51f7b3a090fd82607965767c25fadee39e922475de2061"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "repository": "https://gitlab.com/kornelski/dunce",
+  "revision": "1ee29a83526c9f4c3618e1335f0454c878a54dcf",
+  "recordedVcs": {
+    "git": {
+      "sha1": "1ee29a83526c9f4c3618e1335f0454c878a54dcf"
+    },
+    "path_in_vcs": ""
+  },
+  "archive": "https://crates.io/api/v1/crates/dunce/1.0.5/download",
+  "checksum": "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813",
+  "reason": "Exact locked archive and recorded upstream revision",
+  "notices": {
+    "LICENSE": {
+      "kind": "locked-registry-archive",
+      "path": "LICENSE",
+      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+    }
+  }
+}

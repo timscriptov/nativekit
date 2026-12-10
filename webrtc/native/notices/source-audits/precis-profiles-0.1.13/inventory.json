@@ -1,0 +1,165 @@
+{
+  "name": "precis-profiles",
+  "version": "0.1.13",
+  "checksum": "31e2768890a47af73a032af9f0cedbddce3c9d06cf8de201d5b8f2436ded7674",
+  "repository": "https://github.com/sancane/precis",
+  "candidateRevision": "ec2cce9c85efa44bb1486566132968d6f4fa14dc",
+  "candidateTreeUrl": "https://api.github.com/repos/sancane/precis/git/trees/ec2cce9c85efa44bb1486566132968d6f4fa14dc?recursive=1",
+  "reportedTreeSha": "ec2cce9c85efa44bb1486566132968d6f4fa14dc",
+  "truncated": false,
+  "method": "Every crate regular file inventoried by SHA-256 and Git blob SHA-1; authored Cargo.toml.orig mapped to upstream Cargo.toml without normalization; only three Cargo-generated packaging files excluded",
+  "counts": {
+    "exact": 12,
+    "mismatch": 1,
+    "excluded-generated-packaging-file": 3
+  },
+  "result": "identical-authored-code-with-validated-publication-metadata-differences",
+  "manifestDiff": {
+    "path": "manifest.diff",
+    "sha256": "0098c92aa25f795a88c1df7654b1293b8d302e9408ca15b1ab954a402ab64861"
+  },
+  "files": [
+    {
+      "archivePath": ".cargo_vcs_info.json",
+      "size": 109,
+      "sha256": "a84a5638ab49714e4ab0ec45d82e4313dfb96443a8409ad05eadef11fc9f61a2",
+      "gitBlobSha1": "e4922f4a416f22bb65f20f7b6c080d64718d433e",
+      "comparison": "excluded-generated-packaging-file",
+      "reason": "Cargo-generated package VCS record; original unavailable revision retained verbatim in UNRESOLVED.json"
+    },
+    {
+      "archivePath": "Cargo.lock",
+      "size": 33491,
+      "sha256": "e34f2c3cfc2ef9ac664a31058587739be3a2c1a5d2210faeec7154fb7b2f95c9",
+      "gitBlobSha1": "bcf555660660cf44bddaf08f098c48ffaf461d69",
+      "comparison": "excluded-generated-packaging-file",
+      "reason": "Cargo-generated package lockfile (generated header); candidate repository tree contains no Cargo.lock at any path"
+    },
+    {
+      "archivePath": "Cargo.toml",
+      "size": 1802,
+      "sha256": "20ab36bbcb131ab5c6436139b5f4c7dcf9d6ae80cc19561fa81ab8f9afa1eccf",
+      "gitBlobSha1": "1d6fb5fa476c045413349144a9b5a73f31a92958",
+      "comparison": "excluded-generated-packaging-file",
+      "reason": "Cargo-generated normalized registry manifest; authored Cargo.toml.orig is compared separately"
+    },
+    {
+      "archivePath": "Cargo.toml.orig",
+      "size": 905,
+      "sha256": "4066a8c4d527310a0c3d60660bb6efbbb135a255f63d296fad770520a372f731",
+      "gitBlobSha1": "a26dab860716c43836ffcc5ea9e6ae2fd2b7d57a",
+      "upstreamPath": "precis-profiles/Cargo.toml",
+      "upstreamGitBlobSha1": "9328c6b09a09229f198a5d2c7404c81f2f9eb32a",
+      "comparison": "mismatch"
+    },
+    {
+      "archivePath": "README.md",
+      "size": 1876,
+      "sha256": "dbb939cf323d8ced65c1d14a99452c74cfa8cbf9cc7b3a1b0e8259a51cc70013",
+      "gitBlobSha1": "6c5015d08ca65a5771e0e01b9e5217d14b41e5c5",
+      "upstreamPath": "precis-profiles/README.md",
+      "upstreamGitBlobSha1": "6c5015d08ca65a5771e0e01b9e5217d14b41e5c5",
+      "comparison": "exact"
+    },
+    {
+      "archivePath": "build.rs",
+      "size": 2512,
+      "sha256": "09195187c1aa0df5f844f3aa357cb7c950cd31de0ee55648473f79a179e25797",
+      "gitBlobSha1": "6393ce50eeda7e96e910acc30cd22cced46ed644",
+      "upstreamPath": "precis-profiles/build.rs",
+      "upstreamGitBlobSha1": "6393ce50eeda7e96e910acc30cd22cced46ed644",
+      "comparison": "exact"
+    },
+    {
+      "archivePath": "resources/ucd/UnicodeData.txt",
+      "size": 2198209,
+      "sha256": "2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c",
+      "gitBlobSha1": "fca68e3e154e62e49727ecf69f1df442582bfa96",
+      "upstreamPath": "precis-profiles/resources/ucd/UnicodeData.txt",
+      "upstreamGitBlobSha1": "fca68e3e154e62e49727ecf69f1df442582bfa96",
+      "comparison": "exact"
+    },
+    {
+      "archivePath": "src/bidi.rs",
+      "size": 13039,
+      "sha256": "b612c6c2a750efa682d73505720465556d2d20310e49468bf28cba3ca24d2cb2",
+      "gitBlobSha1": "43dbb3b8f7962eb34babf174e2ad5f3c230153db",
+      "upstreamPath": "precis-profiles/src/bidi.rs",
+      "upstreamGitBlobSha1": "43dbb3b8f7962eb34babf174e2ad5f3c230153db",
+      "comparison": "exact"
+    },
+    {
+      "archivePath": "src/common.rs",
+      "size": 3535,
+      "sha256": "7c0d6089c8f654dc9459cf35a24ac937e7fbb34252963567f836c73ab67b3733",
+      "gitBlobSha1": "d45c81ed67611c26a508d39dd60d86d2192f1319",
+      "upstreamPath": "precis-profiles/src/common.rs",
+      "upstreamGitBlobSha1": "d45c81ed67611c26a508d39dd60d86d2192f1319",
+      "comparison": "exact"
+    },
+    {
+      "archivePath": "src/lib.rs",
+      "size": 1419,
+      "sha256": "4d04a2667a872e3fbeec77c9d18b21c3523c5f0933357a551121b2845293569d",
+      "gitBlobSha1": "b9be3ccf913843d16d08fd468b565151801e3042",
+      "upstreamPath": "precis-profiles/src/lib.rs",
+      "upstreamGitBlobSha1": "b9be3ccf913843d16d08fd468b565151801e3042",
+      "comparison": "exact"
+    },
+    {
+      "archivePath": "src/nicknames.rs",
+      "size": 10338,
+      "sha256": "7612ed5ec8f95ac41bd62e4c002d7b1f96b8dc0419b9409c6ca24725b39df7f8",
+      "gitBlobSha1": "3144a54c7ee8956fe1ce1b0fcdc59bd69eefa4c5",
+      "upstreamPath": "precis-profiles/src/nicknames.rs",
+      "upstreamGitBlobSha1": "3144a54c7ee8956fe1ce1b0fcdc59bd69eefa4c5",
+      "comparison": "exact"
+    },
+    {
+      "archivePath": "src/passwords.rs",
+      "size": 4461,
+      "sha256": "6a69a4d2ef7e37f62c43514b0749dd52e910858c4fd21a2a2b785e0cff4b5fa6",
+      "gitBlobSha1": "241f894a6080ce54d5523b12d8841ef9078c90e3",
+      "upstreamPath": "precis-profiles/src/passwords.rs",
+      "upstreamGitBlobSha1": "241f894a6080ce54d5523b12d8841ef9078c90e3",
+      "comparison": "exact"
+    },
+    {
+      "archivePath": "src/usernames.rs",
+      "size": 11402,
+      "sha256": "1472c78e93a590cd346b7fb8260b941af5da578b52b708fa35ed8068a5bb6b44",
+      "gitBlobSha1": "ba84bfb4ae31d8567d2ce5b07062999c09312581",
+      "upstreamPath": "precis-profiles/src/usernames.rs",
+      "upstreamGitBlobSha1": "ba84bfb4ae31d8567d2ce5b07062999c09312581",
+      "comparison": "exact"
+    },
+    {
+      "archivePath": "tests/nicknames.rs",
+      "size": 4176,
+      "sha256": "119e6900da7564cbc2b0c8856dbde671e2cec00c05badddecc994b5adc984d44",
+      "gitBlobSha1": "3a9ccaba96559a901c446f29b767553f4f220f90",
+      "upstreamPath": "precis-profiles/tests/nicknames.rs",
+      "upstreamGitBlobSha1": "3a9ccaba96559a901c446f29b767553f4f220f90",
+      "comparison": "exact"
+    },
+    {
+      "archivePath": "tests/passwords.rs",
+      "size": 3259,
+      "sha256": "923b19f7d6531bcef9250ce7f3b336617421c03829c4206099ce2c71495b391f",
+      "gitBlobSha1": "84e963707d5cf7570c056f4310bc5e8903d07684",
+      "upstreamPath": "precis-profiles/tests/passwords.rs",
+      "upstreamGitBlobSha1": "84e963707d5cf7570c056f4310bc5e8903d07684",
+      "comparison": "exact"
+    },
+    {
+      "archivePath": "tests/usernames.rs",
+      "size": 12769,
+      "sha256": "5e943e0d978a5db489697a974b8c9f42459bf5e54a548e46472ca598a8a378e8",
+      "gitBlobSha1": "adfdb0e1694c6e52722606d4caf3dc6727e2e5ff",
+      "upstreamPath": "precis-profiles/tests/usernames.rs",
+      "upstreamGitBlobSha1": "adfdb0e1694c6e52722606d4caf3dc6727e2e5ff",
+      "comparison": "exact"
+    }
+  ],
+  "caution": "Raw Cargo.toml.orig bytes differ; this is not an exact whole-payload match. The collector validates only explicitly listed publication metadata changes."
+}

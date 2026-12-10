@@ -1,0 +1,312 @@
+{
+  "repository": "https://github.com/sancane/precis",
+  "revision": "8b3739983d6865319512cf8b8e864432933975ea",
+  "recordedVcs": {
+    "git": {
+      "sha1": "e982914a246bb18053d142b5396754ebf18e4ad5"
+    },
+    "path_in_vcs": "precis-core"
+  },
+  "archive": "https://crates.io/api/v1/crates/precis-core/0.1.11/download",
+  "checksum": "9c2e7b31f132e0c6f8682cfb7bf4a5340dbe925b7986618d0826a56dfe0c8e56",
+  "reason": "Recorded Cargo VCS revision was unavailable in the prior audit and was not retried; official immutable commit has identical authored code and explicitly validated publication metadata differences",
+  "notices": {
+    "LICENSE": {
+      "kind": "official-immutable-commit-license-bound-to-identical-authored-code",
+      "url": "https://raw.githubusercontent.com/sancane/precis/8b3739983d6865319512cf8b8e864432933975ea/LICENSE",
+      "upstreamGitBlobSha1": "407d3d07c69bd35504a18ec74dadef3ee07c26fc",
+      "sha256": "606cadf0688adef1a020306dbe835e654f632aba8973bc5fa8dd81b74e61d4dd"
+    }
+  },
+  "sourceEquivalence": {
+    "method": "Identical authored code plus explicitly validated publication metadata; not an exact whole-payload match",
+    "matchedFiles": 17,
+    "pathInVcs": "precis-core",
+    "tree": "8b3739983d6865319512cf8b8e864432933975ea",
+    "publicationMetadata": {
+      "method": "Identical authored code plus explicitly validated publication metadata; not an exact whole-payload match",
+      "upstreamManifestSha256": "5be405a1f5f58b98d605dba4e5811ca0f6c53f64160f1f2ca1baee9ee47eb582",
+      "archiveOriginalManifestSha256": "3ab3b24747ed81aa688d36aaee3ceb150e2f429725d2e713232a6ae8b61868ab",
+      "archiveNormalizedManifestSha256": "c9927bdde82a58488bce9b258b2a88102c4ae5403deb10d023f41e348be202fa",
+      "workspaceManifestSha256": "8586a7e5a4d28d455bedc558d17d91a407be66a2696cab3a55d1fb956bd2f597",
+      "allowedDifferences": [
+        {
+          "field": "dev-dependencies.precis-tools",
+          "upstream": {
+            "workspace": true
+          },
+          "workspace": {
+            "path": "precis-tools"
+          },
+          "workspacePackage": {
+            "name": "precis-tools",
+            "version": "0.1.9"
+          },
+          "published": "0.1.9",
+          "normalizedRegistry": {
+            "version": "0.1.9"
+          }
+        },
+        {
+          "field": "build-dependencies.precis-tools",
+          "upstream": {
+            "workspace": true
+          },
+          "workspace": {
+            "path": "precis-tools"
+          },
+          "workspacePackage": {
+            "name": "precis-tools",
+            "version": "0.1.9"
+          },
+          "published": "0.1.9",
+          "normalizedRegistry": {
+            "version": "0.1.9"
+          }
+        }
+      ],
+      "unchangedMetadata": {
+        "license": "MIT/Apache-2.0",
+        "authors": [
+          "Santiago Carot-Nemesio <sancane@gmail.com>"
+        ],
+        "repository": "https://github.com/sancane/precis"
+      },
+      "unchangedFeatures": {
+        "networking": [
+          "precis-tools/networking"
+        ]
+      },
+      "evidence": {
+        "tree": {
+          "file": "source-audits/precis-core-0.1.11/tree.json",
+          "sha256": "806339d4a5be1a30c96ab778f63c8f8db9501d10dc163adb7bd443fcc422ec8b",
+          "url": "https://api.github.com/repos/sancane/precis/git/trees/8b3739983d6865319512cf8b8e864432933975ea?recursive=1"
+        },
+        "manifest": {
+          "file": "source-audits/precis-core-0.1.11/upstream-Cargo.toml",
+          "sha256": "5be405a1f5f58b98d605dba4e5811ca0f6c53f64160f1f2ca1baee9ee47eb582",
+          "url": "https://raw.githubusercontent.com/sancane/precis/8b3739983d6865319512cf8b8e864432933975ea/precis-core/Cargo.toml"
+        },
+        "workspace": {
+          "file": "source-audits/precis-core-0.1.11/workspace-Cargo.toml",
+          "sha256": "8586a7e5a4d28d455bedc558d17d91a407be66a2696cab3a55d1fb956bd2f597",
+          "url": "https://raw.githubusercontent.com/sancane/precis/8b3739983d6865319512cf8b8e864432933975ea/Cargo.toml"
+        },
+        "precis-tools": {
+          "file": "source-audits/precis-core-0.1.11/precis-tools-Cargo.toml",
+          "sha256": "3c878fe961bea4c876724c35178b10314358c9e621526717ae9bb6a5887cff5d",
+          "url": "https://raw.githubusercontent.com/sancane/precis/8b3739983d6865319512cf8b8e864432933975ea/precis-tools/Cargo.toml"
+        },
+        "LICENSE": {
+          "file": "source-audits/precis-core-0.1.11/LICENSE",
+          "sha256": "606cadf0688adef1a020306dbe835e654f632aba8973bc5fa8dd81b74e61d4dd",
+          "url": "https://raw.githubusercontent.com/sancane/precis/8b3739983d6865319512cf8b8e864432933975ea/LICENSE"
+        },
+        "archiveOriginal": {
+          "file": "source-audits/precis-core-0.1.11/archive-Cargo.toml.orig",
+          "sha256": "3ab3b24747ed81aa688d36aaee3ceb150e2f429725d2e713232a6ae8b61868ab",
+          "url": "https://crates.io/api/v1/crates/precis-core/0.1.11/download#Cargo.toml.orig"
+        },
+        "archiveNormalized": {
+          "file": "source-audits/precis-core-0.1.11/archive-Cargo.toml",
+          "sha256": "c9927bdde82a58488bce9b258b2a88102c4ae5403deb10d023f41e348be202fa",
+          "url": "https://crates.io/api/v1/crates/precis-core/0.1.11/download#Cargo.toml"
+        },
+        "manifestDiff": {
+          "file": "source-audits/precis-core-0.1.11/manifest.diff",
+          "sha256": "9ab7a6e3493242e0b76447c02e1a0bf5c4a135b10e438056fdef975226417de0"
+        },
+        "inventory": {
+          "file": "source-audits/precis-core-0.1.11/inventory.json",
+          "sha256": "fde923db50325691461271107a6dcb64c1220cb6ac2f4e853bf31089dbcdddd8"
+        }
+      }
+    },
+    "archiveFileInventory": [
+      {
+        "archivePath": ".cargo_vcs_info.json",
+        "size": 105,
+        "sha256": "442e05bb97ef638bf2dc151c9282783d8058e3c70f36660305f6ba976e81bfdc",
+        "gitBlobSha1": "0299073caafefb1b70203adea96474a63758364e",
+        "comparison": "excluded-generated-packaging-file"
+      },
+      {
+        "archivePath": "Cargo.lock",
+        "size": 33197,
+        "sha256": "a0fde698ea94de85d9490e27705f86568c2657fb2cb19cb030e55753ac4ac582",
+        "gitBlobSha1": "04a7b23dddb90cd15511e31d8dcacc939b0a6eab",
+        "comparison": "excluded-generated-package-lock"
+      },
+      {
+        "archivePath": "Cargo.toml",
+        "size": 1646,
+        "sha256": "c9927bdde82a58488bce9b258b2a88102c4ae5403deb10d023f41e348be202fa",
+        "gitBlobSha1": "f6448f4b5012de67b477d7fe84c01c96818215f0",
+        "comparison": "excluded-generated-packaging-file"
+      },
+      {
+        "archivePath": "Cargo.toml.orig",
+        "size": 855,
+        "sha256": "3ab3b24747ed81aa688d36aaee3ceb150e2f429725d2e713232a6ae8b61868ab",
+        "gitBlobSha1": "01e9fc2ce97774051b3bd9ee27025d717074eec4",
+        "upstreamPath": "precis-core/Cargo.toml",
+        "upstreamGitBlobSha1": "5346e85caeca98de6a938ee5d1a019aee2a3bf09",
+        "comparison": "validated-disclosed-publication-metadata-differences"
+      },
+      {
+        "archivePath": "README.md",
+        "size": 1558,
+        "sha256": "217b13c18cec564530fdcd9c173bd0db7e97663811ac3387dd487524d859fdf5",
+        "gitBlobSha1": "77385031f83ae6c99de37eee12b706475b197a75",
+        "upstreamPath": "precis-core/README.md",
+        "upstreamGitBlobSha1": "77385031f83ae6c99de37eee12b706475b197a75",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "build.rs",
+        "size": 8654,
+        "sha256": "86f06db43e1a55744232a0f0ef1490a6b587836acedaa541687515351346f554",
+        "gitBlobSha1": "43e95dc94496d4d73a0c8fe445abdd2ad5a14fe6",
+        "upstreamPath": "precis-core/build.rs",
+        "upstreamGitBlobSha1": "43e95dc94496d4d73a0c8fe445abdd2ad5a14fe6",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "resources/csv/precis-tables-6.3.0.csv",
+        "size": 88286,
+        "sha256": "bbc91d987e1a322cec6534159d85a8f68794f7e0f7917eb56a88d1fdc2e70cec",
+        "gitBlobSha1": "3a206077cb2d0b691c26cc06b3ad4c806b929a4c",
+        "upstreamPath": "precis-core/resources/csv/precis-tables-6.3.0.csv",
+        "upstreamGitBlobSha1": "3a206077cb2d0b691c26cc06b3ad4c806b929a4c",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "resources/ucd/DerivedCoreProperties.txt",
+        "size": 836985,
+        "sha256": "790826f4cfa82c5845ab4040b5e811f1e67bf1ec4c88cdbf722795c3292b0102",
+        "gitBlobSha1": "b3323116623551c1b073e23db42d4420f2ab91e5",
+        "upstreamPath": "precis-core/resources/ucd/DerivedCoreProperties.txt",
+        "upstreamGitBlobSha1": "b3323116623551c1b073e23db42d4420f2ab91e5",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "resources/ucd/HangulSyllableType.txt",
+        "size": 51255,
+        "sha256": "79c2dc3d1d4110396e010b6e22cad8a387f39af5ee62cc898810a90f7f4d2a42",
+        "gitBlobSha1": "6c9962fa68c12585ad922fb9ef59b921cca0b474",
+        "upstreamPath": "precis-core/resources/ucd/HangulSyllableType.txt",
+        "upstreamGitBlobSha1": "6c9962fa68c12585ad922fb9ef59b921cca0b474",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "resources/ucd/PropList.txt",
+        "size": 99531,
+        "sha256": "d9d385fb37afa30e81debeb45f26c34921012b8f3c4df0ce8bff6b7b8dd0059c",
+        "gitBlobSha1": "78aef6a4da542f23b141bf6175b4d73a567c8115",
+        "upstreamPath": "precis-core/resources/ucd/PropList.txt",
+        "upstreamGitBlobSha1": "78aef6a4da542f23b141bf6175b4d73a567c8115",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "resources/ucd/PropertyValueAliases.txt",
+        "size": 60171,
+        "sha256": "e50890e4853b80753d4cc44773d6c62e4b8fb4fc3891e07433ce06ec7c14aacc",
+        "gitBlobSha1": "12a3f1d1cbce56768ccf4e1a257d0efffab9157f",
+        "upstreamPath": "precis-core/resources/ucd/PropertyValueAliases.txt",
+        "upstreamGitBlobSha1": "12a3f1d1cbce56768ccf4e1a257d0efffab9157f",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "resources/ucd/Scripts.txt",
+        "size": 134297,
+        "sha256": "3996337cf6bcf9134a3f0826d82c16e873558f0d020a1799450ceb3edc549651",
+        "gitBlobSha1": "b69716c7a6fc0671fb373ee861f0b589acf91b8d",
+        "upstreamPath": "precis-core/resources/ucd/Scripts.txt",
+        "upstreamGitBlobSha1": "b69716c7a6fc0671fb373ee861f0b589acf91b8d",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "resources/ucd/UnicodeData.txt",
+        "size": 1367023,
+        "sha256": "3f76924f0410ca8ae0e9b5c59bd1ba03196293c32616204b393300f091f52013",
+        "gitBlobSha1": "9fffa71a1e92246e804b608fe7c30384d29d13b5",
+        "upstreamPath": "precis-core/resources/ucd/UnicodeData.txt",
+        "upstreamGitBlobSha1": "9fffa71a1e92246e804b608fe7c30384d29d13b5",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "resources/ucd/extracted/DerivedJoiningType.txt",
+        "size": 24264,
+        "sha256": "784e98d88a187a4900d735dfcea8554800116789f97530541a6a060df0e3ced2",
+        "gitBlobSha1": "5cc2818529cd85038dc0d17d3534c9a9c29579d2",
+        "upstreamPath": "precis-core/resources/ucd/extracted/DerivedJoiningType.txt",
+        "upstreamGitBlobSha1": "5cc2818529cd85038dc0d17d3534c9a9c29579d2",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "src/common.rs",
+        "size": 6573,
+        "sha256": "3a82bc93cc7b0428d984a7e7bb1f9d2a3b1203a5413b5fe12a74e928c5bfcd5b",
+        "gitBlobSha1": "50084c1681a375e5fd34d56dd202344a56108493",
+        "upstreamPath": "precis-core/src/common.rs",
+        "upstreamGitBlobSha1": "50084c1681a375e5fd34d56dd202344a56108493",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "src/context.rs",
+        "size": 29203,
+        "sha256": "96759b987ab9bc3e6963cc6d512182927f46e5c983b96af54ec8436e7fb1bfcb",
+        "gitBlobSha1": "b627c663373faf72ed03cf3b17fef40deda7e1c1",
+        "upstreamPath": "precis-core/src/context.rs",
+        "upstreamGitBlobSha1": "b627c663373faf72ed03cf3b17fef40deda7e1c1",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "src/error.rs",
+        "size": 4398,
+        "sha256": "d18b694303ef3d4e67018fc7b1239cbddbf4dc49fb54510730b99d0384a351b1",
+        "gitBlobSha1": "298b765bda502065f24b22344ac025cbdefcf5e2",
+        "upstreamPath": "precis-core/src/error.rs",
+        "upstreamGitBlobSha1": "298b765bda502065f24b22344ac025cbdefcf5e2",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "src/lib.rs",
+        "size": 822,
+        "sha256": "31ce1230848fd33a6ba022a58758fdcb31035761d2cabdc17f869892ee230293",
+        "gitBlobSha1": "8cfb9ed050c4c29cedc687e08e4afd9b5a51ff40",
+        "upstreamPath": "precis-core/src/lib.rs",
+        "upstreamGitBlobSha1": "8cfb9ed050c4c29cedc687e08e4afd9b5a51ff40",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "src/profile.rs",
+        "size": 9083,
+        "sha256": "7f097455e07b8f27051f72c1f6333f01783a833784ad622650243ad38d2e7fb9",
+        "gitBlobSha1": "3980d480244fb0d41a90da08cb3989d395b762d1",
+        "upstreamPath": "precis-core/src/profile.rs",
+        "upstreamGitBlobSha1": "3980d480244fb0d41a90da08cb3989d395b762d1",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "src/stringclasses.rs",
+        "size": 17274,
+        "sha256": "00690b7337f77b7940d4bcc1102352fbddecb8bdc8e29d3bc0e1d7c7396960a3",
+        "gitBlobSha1": "5ed0cbd915b8372473b1a035e691f5fd77f7bc0c",
+        "upstreamPath": "precis-core/src/stringclasses.rs",
+        "upstreamGitBlobSha1": "5ed0cbd915b8372473b1a035e691f5fd77f7bc0c",
+        "comparison": "exact"
+      },
+      {
+        "archivePath": "tests/derivedproperty.rs",
+        "size": 4132,
+        "sha256": "8a6261968912ad827b2f1670778df59c57473ddf56bd1cb80d5b6e7c3b174f0e",
+        "gitBlobSha1": "ea69b34e740fb463a91b2ee212d6a24ec46348ce",
+        "upstreamPath": "precis-core/tests/derivedproperty.rs",
+        "upstreamGitBlobSha1": "ea69b34e740fb463a91b2ee212d6a24ec46348ce",
+        "comparison": "exact"
+      }
+    ]
+  }
+}

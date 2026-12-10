@@ -1,0 +1,661 @@
+{
+  "sha": "ec2cce9c85efa44bb1486566132968d6f4fa14dc",
+  "url": "https://api.github.com/repos/sancane/precis/git/trees/ec2cce9c85efa44bb1486566132968d6f4fa14dc",
+  "tree": [
+    {
+      "path": ".github",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "4d16566ef2dfff174abb0eb0b3041fae38e620e9",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/4d16566ef2dfff174abb0eb0b3041fae38e620e9"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "297071d972c79764ba659d5a30f16877c96bdeca",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/297071d972c79764ba659d5a30f16877c96bdeca"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/bug_report.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "dd84ea7824f11be1eeda22377549cbc1aec7f980",
+      "size": 834,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/dd84ea7824f11be1eeda22377549cbc1aec7f980"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/feature_request.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bbcbbe7d61558adde3cbfd0c7a63a67c27ed6d30",
+      "size": 595,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/bbcbbe7d61558adde3cbfd0c7a63a67c27ed6d30"
+    },
+    {
+      "path": ".github/dependabot.yml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "00fb65cd56ac3ba8230948fd222d2e0771b0ce6e",
+      "size": 532,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/00fb65cd56ac3ba8230948fd222d2e0771b0ce6e"
+    },
+    {
+      "path": ".github/workflows",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "5e5184b905f8cd04b06ee4bb122a4fd3c90822e1",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/5e5184b905f8cd04b06ee4bb122a4fd3c90822e1"
+    },
+    {
+      "path": ".github/workflows/bump_unicode_version.yml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a6d5bb786252ebd3beb6cb0a17aa9eb763c75515",
+      "size": 1871,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/a6d5bb786252ebd3beb6cb0a17aa9eb763c75515"
+    },
+    {
+      "path": ".github/workflows/coverage.yml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6026c07d251f06a6866068a374e2972947ac26ee",
+      "size": 872,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/6026c07d251f06a6866068a374e2972947ac26ee"
+    },
+    {
+      "path": ".github/workflows/dictionary.dic",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8a58990a207b526540165ad4320c94f52b0da748",
+      "size": 64,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/8a58990a207b526540165ad4320c94f52b0da748"
+    },
+    {
+      "path": ".github/workflows/rust.yml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6144bf745ff990d3534761f808aaa1404dbd8383",
+      "size": 1547,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/6144bf745ff990d3534761f808aaa1404dbd8383"
+    },
+    {
+      "path": ".github/workflows/spellchecker.cfg",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "81e22d8d6f9ccdcb102de46ee0e86eae9d0dfa48",
+      "size": 387,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/81e22d8d6f9ccdcb102de46ee0e86eae9d0dfa48"
+    },
+    {
+      "path": ".gitignore",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6fecee2e2e5898a2fcb3b77b8fb3c170c542b6dc",
+      "size": 26,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/6fecee2e2e5898a2fcb3b77b8fb3c170c542b6dc"
+    },
+    {
+      "path": "CONTRIBUTING.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8b521c969d7fe14c148b11a641ddb86798eaef81",
+      "size": 306,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/8b521c969d7fe14c148b11a641ddb86798eaef81"
+    },
+    {
+      "path": "Cargo.toml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bfbed429329804e0ec9eb4a9b1fa7052132be7fc",
+      "size": 378,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/bfbed429329804e0ec9eb4a9b1fa7052132be7fc"
+    },
+    {
+      "path": "LICENSE",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "407d3d07c69bd35504a18ec74dadef3ee07c26fc",
+      "size": 1079,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/407d3d07c69bd35504a18ec74dadef3ee07c26fc"
+    },
+    {
+      "path": "README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4e65279b91f2f70c0f5ec2e7fed29e24d21299b1",
+      "size": 5608,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/4e65279b91f2f70c0f5ec2e7fed29e24d21299b1"
+    },
+    {
+      "path": "precis-core",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "646b15a5c39cd7234ba92508026595933327eb23",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/646b15a5c39cd7234ba92508026595933327eb23"
+    },
+    {
+      "path": "precis-core/Cargo.toml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5346e85caeca98de6a938ee5d1a019aee2a3bf09",
+      "size": 869,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/5346e85caeca98de6a938ee5d1a019aee2a3bf09"
+    },
+    {
+      "path": "precis-core/README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "77385031f83ae6c99de37eee12b706475b197a75",
+      "size": 1558,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/77385031f83ae6c99de37eee12b706475b197a75"
+    },
+    {
+      "path": "precis-core/build.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "43e95dc94496d4d73a0c8fe445abdd2ad5a14fe6",
+      "size": 8654,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/43e95dc94496d4d73a0c8fe445abdd2ad5a14fe6"
+    },
+    {
+      "path": "precis-core/resources",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "fc6359da6e88ce0bcb7094bc1677f69dd5c85d9c",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/fc6359da6e88ce0bcb7094bc1677f69dd5c85d9c"
+    },
+    {
+      "path": "precis-core/resources/csv",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "02c61c3ca26da26e57442251f24075ac3261e5b3",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/02c61c3ca26da26e57442251f24075ac3261e5b3"
+    },
+    {
+      "path": "precis-core/resources/csv/precis-tables-6.3.0.csv",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3a206077cb2d0b691c26cc06b3ad4c806b929a4c",
+      "size": 88286,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/3a206077cb2d0b691c26cc06b3ad4c806b929a4c"
+    },
+    {
+      "path": "precis-core/resources/ucd",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "409eb199259d9533c2e8e275541304c1c0207cab",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/409eb199259d9533c2e8e275541304c1c0207cab"
+    },
+    {
+      "path": "precis-core/resources/ucd/DerivedCoreProperties.txt",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b3323116623551c1b073e23db42d4420f2ab91e5",
+      "size": 836985,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/b3323116623551c1b073e23db42d4420f2ab91e5"
+    },
+    {
+      "path": "precis-core/resources/ucd/HangulSyllableType.txt",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6c9962fa68c12585ad922fb9ef59b921cca0b474",
+      "size": 51255,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/6c9962fa68c12585ad922fb9ef59b921cca0b474"
+    },
+    {
+      "path": "precis-core/resources/ucd/PropList.txt",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "78aef6a4da542f23b141bf6175b4d73a567c8115",
+      "size": 99531,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/78aef6a4da542f23b141bf6175b4d73a567c8115"
+    },
+    {
+      "path": "precis-core/resources/ucd/PropertyValueAliases.txt",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "12a3f1d1cbce56768ccf4e1a257d0efffab9157f",
+      "size": 60171,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/12a3f1d1cbce56768ccf4e1a257d0efffab9157f"
+    },
+    {
+      "path": "precis-core/resources/ucd/Scripts.txt",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b69716c7a6fc0671fb373ee861f0b589acf91b8d",
+      "size": 134297,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/b69716c7a6fc0671fb373ee861f0b589acf91b8d"
+    },
+    {
+      "path": "precis-core/resources/ucd/UnicodeData.txt",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9fffa71a1e92246e804b608fe7c30384d29d13b5",
+      "size": 1367023,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/9fffa71a1e92246e804b608fe7c30384d29d13b5"
+    },
+    {
+      "path": "precis-core/resources/ucd/extracted",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "acf6feb577a71bd7537da15ca55d6cb252681e23",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/acf6feb577a71bd7537da15ca55d6cb252681e23"
+    },
+    {
+      "path": "precis-core/resources/ucd/extracted/DerivedJoiningType.txt",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5cc2818529cd85038dc0d17d3534c9a9c29579d2",
+      "size": 24264,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/5cc2818529cd85038dc0d17d3534c9a9c29579d2"
+    },
+    {
+      "path": "precis-core/src",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "676eba5d2121e0db99ee0c5ec704903a7e16a6d3",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/676eba5d2121e0db99ee0c5ec704903a7e16a6d3"
+    },
+    {
+      "path": "precis-core/src/common.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "50084c1681a375e5fd34d56dd202344a56108493",
+      "size": 6573,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/50084c1681a375e5fd34d56dd202344a56108493"
+    },
+    {
+      "path": "precis-core/src/context.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b627c663373faf72ed03cf3b17fef40deda7e1c1",
+      "size": 29203,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/b627c663373faf72ed03cf3b17fef40deda7e1c1"
+    },
+    {
+      "path": "precis-core/src/error.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "298b765bda502065f24b22344ac025cbdefcf5e2",
+      "size": 4398,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/298b765bda502065f24b22344ac025cbdefcf5e2"
+    },
+    {
+      "path": "precis-core/src/lib.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8cfb9ed050c4c29cedc687e08e4afd9b5a51ff40",
+      "size": 822,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/8cfb9ed050c4c29cedc687e08e4afd9b5a51ff40"
+    },
+    {
+      "path": "precis-core/src/profile.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3980d480244fb0d41a90da08cb3989d395b762d1",
+      "size": 9083,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/3980d480244fb0d41a90da08cb3989d395b762d1"
+    },
+    {
+      "path": "precis-core/src/stringclasses.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5ed0cbd915b8372473b1a035e691f5fd77f7bc0c",
+      "size": 17274,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/5ed0cbd915b8372473b1a035e691f5fd77f7bc0c"
+    },
+    {
+      "path": "precis-core/tests",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "364bfef0cfb7698edbf4e4358f3fc594fc71f351",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/364bfef0cfb7698edbf4e4358f3fc594fc71f351"
+    },
+    {
+      "path": "precis-core/tests/derivedproperty.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ea69b34e740fb463a91b2ee212d6a24ec46348ce",
+      "size": 4132,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/ea69b34e740fb463a91b2ee212d6a24ec46348ce"
+    },
+    {
+      "path": "precis-profiles",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "fc862a2268b3ffed4d669828bc4b1b74679cd4d4",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/fc862a2268b3ffed4d669828bc4b1b74679cd4d4"
+    },
+    {
+      "path": "precis-profiles/Cargo.toml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9328c6b09a09229f198a5d2c7404c81f2f9eb32a",
+      "size": 918,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/9328c6b09a09229f198a5d2c7404c81f2f9eb32a"
+    },
+    {
+      "path": "precis-profiles/README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6c5015d08ca65a5771e0e01b9e5217d14b41e5c5",
+      "size": 1876,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/6c5015d08ca65a5771e0e01b9e5217d14b41e5c5"
+    },
+    {
+      "path": "precis-profiles/build.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6393ce50eeda7e96e910acc30cd22cced46ed644",
+      "size": 2512,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/6393ce50eeda7e96e910acc30cd22cced46ed644"
+    },
+    {
+      "path": "precis-profiles/resources",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "708a9ff275c015e8b0939cf61087688d71a21ee2",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/708a9ff275c015e8b0939cf61087688d71a21ee2"
+    },
+    {
+      "path": "precis-profiles/resources/ucd",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "fb152593a1760b4f573890a95a7e38b146171e88",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/fb152593a1760b4f573890a95a7e38b146171e88"
+    },
+    {
+      "path": "precis-profiles/resources/ucd/UnicodeData.txt",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "fca68e3e154e62e49727ecf69f1df442582bfa96",
+      "size": 2198209,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/fca68e3e154e62e49727ecf69f1df442582bfa96"
+    },
+    {
+      "path": "precis-profiles/src",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "21f524d57baecd22b78c93bf9517838b9b78bb45",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/21f524d57baecd22b78c93bf9517838b9b78bb45"
+    },
+    {
+      "path": "precis-profiles/src/bidi.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "43dbb3b8f7962eb34babf174e2ad5f3c230153db",
+      "size": 13039,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/43dbb3b8f7962eb34babf174e2ad5f3c230153db"
+    },
+    {
+      "path": "precis-profiles/src/common.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d45c81ed67611c26a508d39dd60d86d2192f1319",
+      "size": 3535,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/d45c81ed67611c26a508d39dd60d86d2192f1319"
+    },
+    {
+      "path": "precis-profiles/src/lib.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b9be3ccf913843d16d08fd468b565151801e3042",
+      "size": 1419,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/b9be3ccf913843d16d08fd468b565151801e3042"
+    },
+    {
+      "path": "precis-profiles/src/nicknames.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3144a54c7ee8956fe1ce1b0fcdc59bd69eefa4c5",
+      "size": 10338,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/3144a54c7ee8956fe1ce1b0fcdc59bd69eefa4c5"
+    },
+    {
+      "path": "precis-profiles/src/passwords.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "241f894a6080ce54d5523b12d8841ef9078c90e3",
+      "size": 4461,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/241f894a6080ce54d5523b12d8841ef9078c90e3"
+    },
+    {
+      "path": "precis-profiles/src/usernames.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ba84bfb4ae31d8567d2ce5b07062999c09312581",
+      "size": 11402,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/ba84bfb4ae31d8567d2ce5b07062999c09312581"
+    },
+    {
+      "path": "precis-profiles/tests",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "873b507f25584902ab9e24d829529f05d07158a9",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/873b507f25584902ab9e24d829529f05d07158a9"
+    },
+    {
+      "path": "precis-profiles/tests/nicknames.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3a9ccaba96559a901c446f29b767553f4f220f90",
+      "size": 4176,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/3a9ccaba96559a901c446f29b767553f4f220f90"
+    },
+    {
+      "path": "precis-profiles/tests/passwords.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "84e963707d5cf7570c056f4310bc5e8903d07684",
+      "size": 3259,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/84e963707d5cf7570c056f4310bc5e8903d07684"
+    },
+    {
+      "path": "precis-profiles/tests/usernames.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "adfdb0e1694c6e52722606d4caf3dc6727e2e5ff",
+      "size": 12769,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/adfdb0e1694c6e52722606d4caf3dc6727e2e5ff"
+    },
+    {
+      "path": "precis-tools",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "8840ce0281ba09614c4c983592fd7e86e2bacf6f",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/8840ce0281ba09614c4c983592fd7e86e2bacf6f"
+    },
+    {
+      "path": "precis-tools/Cargo.toml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ebbda3153633b7a1d996ae18d33175cc82ec1603",
+      "size": 747,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/ebbda3153633b7a1d996ae18d33175cc82ec1603"
+    },
+    {
+      "path": "precis-tools/README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3484f9c76979711d7230dd4a4f1cc96fa0979d2c",
+      "size": 821,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/3484f9c76979711d7230dd4a4f1cc96fa0979d2c"
+    },
+    {
+      "path": "precis-tools/src",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "6b60c4f674a90b7013cb7fe66d7fbb7a9519b007",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/6b60c4f674a90b7013cb7fe66d7fbb7a9519b007"
+    },
+    {
+      "path": "precis-tools/src/common.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "250f1e14780edec55cfce5dcd60e05907b2c35cc",
+      "size": 2262,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/250f1e14780edec55cfce5dcd60e05907b2c35cc"
+    },
+    {
+      "path": "precis-tools/src/csv_parser.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "221f2ff162026457ec76b72b462e467c4ca19aca",
+      "size": 12882,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/221f2ff162026457ec76b72b462e467c4ca19aca"
+    },
+    {
+      "path": "precis-tools/src/download.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a0556420fd55004bb843962502ba521ba092e3b5",
+      "size": 1817,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/a0556420fd55004bb843962502ba521ba092e3b5"
+    },
+    {
+      "path": "precis-tools/src/error.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "98fad2912c70ae4a1f130480348d932e1b40333c",
+      "size": 1963,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/98fad2912c70ae4a1f130480348d932e1b40333c"
+    },
+    {
+      "path": "precis-tools/src/file_writer.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ab1ecc58e91197724dfa589a5fae79982ec0b476",
+      "size": 2718,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/ab1ecc58e91197724dfa589a5fae79982ec0b476"
+    },
+    {
+      "path": "precis-tools/src/generators.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5abe3aab6201f9aa74a188815c5a995a3ed286e2",
+      "size": 1958,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/5abe3aab6201f9aa74a188815c5a995a3ed286e2"
+    },
+    {
+      "path": "precis-tools/src/generators",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "be1c1feb476c2b36c17c8d186d29ec45d9e4562e",
+      "url": "https://api.github.com/repos/sancane/precis/git/trees/be1c1feb476c2b36c17c8d186d29ec45d9e4562e"
+    },
+    {
+      "path": "precis-tools/src/generators/ascii7.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f31a4ff639c6a1454557031810169360bb53e4ae",
+      "size": 739,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/f31a4ff639c6a1454557031810169360bb53e4ae"
+    },
+    {
+      "path": "precis-tools/src/generators/backward_compatible.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cce84637a37d61b6d5631d3a53a59f9253bebeab",
+      "size": 846,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/cce84637a37d61b6d5631d3a53a59f9253bebeab"
+    },
+    {
+      "path": "precis-tools/src/generators/bidi_class.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5d5bd3677884b7706d1152f097498389e7d2ae5c",
+      "size": 6531,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/5d5bd3677884b7706d1152f097498389e7d2ae5c"
+    },
+    {
+      "path": "precis-tools/src/generators/codepoints.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a9a1c48fd59c3980d0b937ca4ce859594ce29bfe",
+      "size": 784,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/a9a1c48fd59c3980d0b937ca4ce859594ce29bfe"
+    },
+    {
+      "path": "precis-tools/src/generators/codepoints.template",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "245ac39ec0ed487a8c8ada6f7efa5f8b05ba0bf1",
+      "size": 4400,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/245ac39ec0ed487a8c8ada6f7efa5f8b05ba0bf1"
+    },
+    {
+      "path": "precis-tools/src/generators/derived_property.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e725745246a9bb432a89571ea0ac0e6659214c91",
+      "size": 5756,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/e725745246a9bb432a89571ea0ac0e6659214c91"
+    },
+    {
+      "path": "precis-tools/src/generators/exceptions.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2a7e4fdc145c2e1677e8e39f3f8450dcd5b7ac27",
+      "size": 5975,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/2a7e4fdc145c2e1677e8e39f3f8450dcd5b7ac27"
+    },
+    {
+      "path": "precis-tools/src/generators/generator.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "423a4797a8e5b6a861cbcbdf24802e9b5ab22115",
+      "size": 15621,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/423a4797a8e5b6a861cbcbdf24802e9b5ab22115"
+    },
+    {
+      "path": "precis-tools/src/generators/space_separator.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e28e481cd0243b91e5e6521d3f9774b79fbc9365",
+      "size": 1246,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/e28e481cd0243b91e5e6521d3f9774b79fbc9365"
+    },
+    {
+      "path": "precis-tools/src/generators/ucd_generator.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "64c7e119672fc35d374ab9ea8f79715eb14eb1c6",
+      "size": 12697,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/64c7e119672fc35d374ab9ea8f79715eb14eb1c6"
+    },
+    {
+      "path": "precis-tools/src/generators/unicode_version.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cd711f3f4ce9babbe794c7c878971629a23cbb4e",
+      "size": 1781,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/cd711f3f4ce9babbe794c7c878971629a23cbb4e"
+    },
+    {
+      "path": "precis-tools/src/generators/width_mapping.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "064c60f2302cbcbc6e87f632288ec5325af818d6",
+      "size": 1359,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/064c60f2302cbcbc6e87f632288ec5325af818d6"
+    },
+    {
+      "path": "precis-tools/src/lib.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c7b9721b1320108a58e1a864beb938d68dd36e7b",
+      "size": 1651,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/c7b9721b1320108a58e1a864beb938d68dd36e7b"
+    },
+    {
+      "path": "precis-tools/src/ucd_parsers.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "336edde737dbc463387e296053a78cb1a0d2769e",
+      "size": 8357,
+      "url": "https://api.github.com/repos/sancane/precis/git/blobs/336edde737dbc463387e296053a78cb1a0d2769e"
+    }
+  ],
+  "truncated": false
+}
