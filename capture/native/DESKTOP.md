@@ -163,29 +163,50 @@ in-flight hooks; encoder field order stops/unrefs the graph before the probe gua
 The C ABI fixture now checks pad-probe/event prefix fields and gulong on each packaged target.
 
 `desktop/fragment.rs` restores those signed starts while streaming into the same owned staging
-file. It buffers only one moov/moof metadata box (1MiB input limit), supports at most two known
-tracks, 512 child boxes per container, eight sample runs per fragment, and 65,536 samples per run.
-One shared nonnegative shift is used only if any encoded first DTS is negative: relative A/V
-spacing and composition offsets remain intact. Positive common-clock starts remain positive.
-Integer scaling/addition and track end times are checked; one track timescale tick is allowed for
+file. It retains a finalizable moov (at most 1MiB) plus at most one incoming moov/moof metadata
+box (1MiB input limit), supports at most two known tracks, 512 child boxes per container, eight
+sample runs per fragment, and 65,536 samples per run. One shared nonnegative shift is used only
+if any encoded first DTS is negative. Positive common-clock starts remain positive. Integer
+scaling/addition and track end times are checked; one track timescale tick is allowed for
 QTMux's floor/round boundary when checking adjacent decode extents.
 
-Every tfdt is emitted as version 1. Version-0 promotion grows traf/moof headers by four bytes;
-trun data offsets grow by the same amount, while mdat payload bytes stream directly to the file.
-Version-1 boxes retain their size. The adapter verifies sample durations/sizes and requires a
-matching immediate mdat, with a 64MiB fragment limit; it never accumulates an entire recording.
-The supported QTMux streamable layout has one traf/mdat per moof, relative data offsets, no edit
-list rebasing and no file index. Absolute bases, indexed/unknown layouts, malformed metadata,
-unknown/duplicate tracks, unexpected first tfdt origins, overflow and incomplete EOS fail before
-publication. In particular a future muxer that already preserves nonzero first decode times is
-rejected rather than receiving a second rebase. No uncontrolled faststart file, seek rewrite,
-foreign file deletion, extra output file, or public ABI/header change is introduced.
+The common-clock delay is a leading empty edit followed by a local-media edit in each track.
+The movie timescale is the checked least common multiple of the original movie and track
+scales, so conversion of delays and durations loses no track ticks. tfdt remains track-local,
+always emitted as version 1. Version-0 promotion grows traf/moof headers by four bytes; trun
+data offsets grow by the same amount, while mdat payload bytes stream directly to the file.
+Version-1 fragments retain their size. The adapter verifies sample durations/sizes and requires
+a matching immediate mdat, with a 64MiB fragment limit; it never accumulates an entire recording.
 
-Focused source tests cover exact 200ms offsets, signed pre-roll with one shared shift, v0/v1
-headers and relocation, arbitrary split chunks, streamed media retention, invalid sizes/versions/
-bases/offsets/track IDs, truncation and arithmetic limits. Root must run these uncompiled parser
-cases, the packaged GStreamer C ABI fixture, the three existing real GStreamer gates, and then the
-independent FFmpeg oracle on newly generated fixtures. The existing output publication/cancellation
+At EOS, after complete tracks/fragments have been validated, the encoder patches only the
+reserved fixed-width v1 mvhd/tkhd/mdhd/mehd duration and elst fields in its retained moov, seeks to the
+same private staging File's moov, writes those bounded bytes, and restores the end position.
+Movie/track presentation durations include the edit delay; media duration and the media edit
+exclude it. Finalization, seek or write failure prevents publication. Cancellation is checked
+again before the existing atomic publication step. There is no additional temp file or media
+rewrite; the existing owned-directory, commit-mutex and foreign-replacement rules remain intact.
+
+This separation matters for FFmpeg 8.0.1: [mov_read_trex discards mvhd duration and
+mov_read_trun records the local media end as stream duration](https://github.com/FFmpeg/FFmpeg/blob/n8.0.1/libavformat/mov.c#L5688).
+Putting a common delay directly into tfdt therefore adds that delay a second time during format
+duration estimation. Original r5 skew packet bounds were audio 9638..39462/48000 and video
+17..1817/3000; format duration was 1.017250s for a reported .800s recording. A bounded diagnostic
+metadata rewrite of that exact existing file, using local tfdt and empty/media edits, retained
+both starts and yielded audio duration 29824/48000, video duration 1800/3000, format .816458s.
+This was an inspection copy in /tmp, not a new native recording or a replacement gate fixture.
+
+The supported QTMux streamable layout has one traf/mdat per moof, relative data offsets, no
+incoming edit list or file index, and no reordered/nonzero composition offsets (the selected
+capture H264 encoders disable B frames). Absolute bases, indexed/unknown layouts, malformed or
+pre-finalized metadata, unknown/duplicate tracks, unexpected first tfdt origins, timescale or
+duration overflow and incomplete EOS fail before publication. No public ABI/header changes.
+
+Focused source tests cover exact r5 delay/span/end fields, 64-bit edit delays, fixed-width seek
+finalization and invalid writer position, pre-finalized/truncated timed headers, signed pre-roll,
+v0/v1 relocation, arbitrary split chunks, streamed media retention, invalid sizes/versions/
+bases/offsets/track IDs, truncation and arithmetic limits. Root must run these parser cases, the
+packaged GStreamer C ABI fixture, the three existing real GStreamer gates, and then the unchanged
+independent FFmpeg oracle on newly generated fixtures. Existing output publication/cancellation
 race and foreign-replacement tests remain required and unchanged.
 
 The independent oracle keeps the tight 440±3Hz bound. It measures a fixed central 60% window,
@@ -196,9 +217,10 @@ a paused interval is removed, without choosing a 440Hz frequency band or widenin
 Reported/container duration, packet extent, start-offset and monotonic PTS/DTS checks remain
 independent, using exact rational time bases and the original one-frame/AAC-priming tolerance.
 
-Bounded inspection of the existing capture-clock-r4 fixtures measured 439.997Hz voice, 439.999Hz
-movie and 439.981Hz skew. Voice/movie passed the revised independent oracle; old skew still failed
-correctly at reported 0.801s versus container 0.621333s. No new native binary or capture fixture was
-generated in this source lane, and no Rust/Cargo/C compiler or runtime fixture test was run. Fresh
-central compilation, all three GStreamer gates, corrected start offsets/durations and a fresh Root
-rebuild remain pending. Rustfmt was used only to format changed Rust source.
+Root centrally passed the original 26 nonignored Rust/parser tests, C header ABI fixture and
+all three actual GStreamer gates for the preceding patch. On the fresh r5 recordings, independent
+voice/movie oracle gates passed while skew exposed the duration issue described above. No new
+native binary or capture fixture was generated in this source lane, and no Rust/Cargo/C compiler
+or runtime fixture test was run. Fresh central parser tests, all three GStreamer gates, the
+unchanged independent oracle on fresh fixtures and a fresh Root rebuild remain pending for this
+followup. Rustfmt was used only to format changed Rust source.

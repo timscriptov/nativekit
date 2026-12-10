@@ -149,9 +149,9 @@ impl Encoder {
     pub fn ended(&self) -> bool {
         self.eos && unsafe { (self.output.api.eos)(self.output.pointer) } != 0
     }
-    pub fn validate_finished(&self) -> Result<()> {
+    pub fn validate_finished(&mut self, writer: &mut (impl Write + std::io::Seek)) -> Result<()> {
         if self.ended() {
-            self.container.finished()
+            self.container.finalize(writer)
         } else {
             Err("Recording muxer produced no complete MP4 output".into())
         }
@@ -162,7 +162,7 @@ fn verify(aac: &str, h264: Option<&str>, cancel: &dyn Fn() -> bool) -> Result<()
         return Err("Capture codec probe was cancelled".into());
     }
     let mut encoder = Encoder::open(aac, h264, 640, 480)?;
-    let mut output = Vec::new();
+    let mut output = std::io::Cursor::new(Vec::new());
     for step in 0..4 {
         if cancel() {
             return Err("Capture codec probe was cancelled".into());
@@ -183,11 +183,12 @@ fn verify(aac: &str, h264: Option<&str>, cancel: &dyn Fn() -> bool) -> Result<()
         if Instant::now() >= deadline {
             return Err("Capture codec/muxer probe timed out".into());
         }
-        if output.len() > 4 * 1024 * 1024 {
+        if output.get_ref().len() > 4 * 1024 * 1024 {
             return Err("Capture codec probe output exceeded budget".into());
         }
     }
-    encoder.validate_finished()?;
+    encoder.validate_finished(&mut output)?;
+    let output = output.into_inner();
     if !output.windows(4).any(|p| p == b"ftyp") || !output.windows(4).any(|p| p == b"moov") {
         return Err("Capture codec probe did not produce an MP4 header".into());
     }
