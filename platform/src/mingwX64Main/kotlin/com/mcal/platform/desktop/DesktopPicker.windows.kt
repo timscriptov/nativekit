@@ -21,9 +21,8 @@ private class DialogState {
 }
 
 internal actual suspend fun desktopPickPaths(parent: String, options: FilePickerOptions): List<String> = coroutineScope {
-    if (options.mediaTypes.isNotEmpty()) throw SystemServiceUnavailableException("Windows MIME filters are unavailable")
     val state = DialogState()
-    val task = async(Dispatchers.IO) { openWindowsDialog(parent, options.multiple, state) }
+    val task = async(Dispatchers.IO) { openWindowsDialog(parent, options, state) }
     try { task.await() }
     finally {
         if (!task.isCompleted) {
@@ -33,7 +32,7 @@ internal actual suspend fun desktopPickPaths(parent: String, options: FilePicker
     }
 }
 
-private fun openWindowsDialog(parent: String, multiple: Boolean, state: DialogState): List<String> = memScoped {
+private fun openWindowsDialog(parent: String, options: FilePickerOptions, state: DialogState): List<String> = memScoped {
     val library = LoadLibraryExW("comdlg32.dll".wcstr.ptr, null, LOAD_LIBRARY_SEARCH_SYSTEM32.toUInt())
         ?: throw SystemServiceUnavailableException("Windows file dialog is unavailable")
     try {
@@ -43,8 +42,8 @@ private fun openWindowsDialog(parent: String, multiple: Boolean, state: DialogSt
             .reinterpret<CFunction<() -> UInt>>()
         val buffer = allocArray<UShortVar>(32768)
         memset(buffer, 0, (32768 * sizeOf<UShortVar>()).convert())
-        val filter = allocArray<UShortVar>(15)
-        val filterText = "All files\u0000*.*\u0000\u0000"
+        val filterText = windowsPickerFilter(options.mediaTypes)
+        val filter = allocArray<UShortVar>(filterText.length)
         filterText.forEachIndexed { index, c -> filter[index] = c.code.toUShort() }
         val request = alloc<OPENFILENAMEW>()
         memset(request.ptr, 0, sizeOf<OPENFILENAMEW>().convert())
@@ -54,7 +53,7 @@ private fun openWindowsDialog(parent: String, multiple: Boolean, state: DialogSt
             request.hwndOwner = interpretCPointer<ByteVar>(parent.toLong())?.reinterpret()
             request.lpstrFilter = filter; request.lpstrFile = buffer; request.nMaxFile = 32768u
             request.Flags = (OFN_EXPLORER or OFN_FILEMUSTEXIST or OFN_PATHMUSTEXIST or OFN_ENABLEHOOK or
-                (if (multiple) OFN_ALLOWMULTISELECT else 0)).toUInt()
+                (if (options.multiple) OFN_ALLOWMULTISELECT else 0)).toUInt()
             request.lCustData = reference.asCPointer().rawValue.toLong()
             request.lpfnHook = staticCFunction(::windowsPickerHook)
             if (state.cancelled.load() != 0) return@memScoped emptyList<String>()
@@ -66,7 +65,7 @@ private fun openWindowsDialog(parent: String, multiple: Boolean, state: DialogSt
             val first = buffer.toKStringFromUtf16()
             var index = first.length + 1
             check(index < 32768) { "Windows dialog returned an invalid file buffer" }
-            if (!multiple || buffer[index].toInt() == 0) return@memScoped listOf(first)
+            if (!options.multiple || buffer[index].toInt() == 0) return@memScoped listOf(first)
             val paths = mutableListOf<String>()
             while (index < 32768 && buffer[index].toInt() != 0) {
                 val name = buffer.plus(index).toKStringFromUtf16()
