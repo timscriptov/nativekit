@@ -125,6 +125,44 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     public val nativeSurfaceFocused: Boolean get() = focusedKey in nativeSurfaces
 
     private var closed = false
+    private var diagnostics: UiDiagnosticState? = null
+    /** Opt in on the UI dispatcher. Call [drainDiagnostics] between scene operations. */
+    public fun observeDiagnostics(observer: (UiDiagnosticEvent) -> Unit): AutoCloseable {
+        check(!closed) { "Scene is closed" }
+        val state = diagnostics ?: UiDiagnosticState().also { diagnostics = it }
+        return state.subscribe(observer)
+    }
+    public fun drainDiagnostics(): Int { check(!composing) { "Drain diagnostics outside composition" }; return diagnostics?.drain() ?: 0 }
+    public val droppedDiagnosticEvents: Long get() = diagnostics?.dropped ?: 0
+    /** Traverses current placements only when explicitly requested; contains no text or callbacks. */
+    public fun diagnosticTree(maximumNodes: Int = 4096): UiDiagnosticTree {
+        require(maximumNodes in 1..16_384)
+        val output = ArrayList<UiDiagnosticNode>()
+        val stack = ArrayDeque<Pair<UiPlacement, String?>>()
+        placed?.let { stack.addLast(it to null) }
+        var truncated = false
+        while (stack.isNotEmpty() && output.size < maximumNodes) {
+            val (item, parent) = stack.removeLast(); val node = item.node
+            if (node.key.length > 1024) { truncated = true; continue }
+            val type = when (node) {
+                is UiNode.Dialog -> "Dialog"; is UiNode.LazyList -> "LazyList"; is UiNode.Refresh -> "Refresh"
+                is UiNode.TabStrip -> "TabStrip"; is UiNode.Group -> "Group"; is UiNode.Text -> "Text"
+                is UiNode.Button -> "Button"; is UiNode.Toggle -> "Toggle"; is UiNode.Slider -> "Slider"
+                is UiNode.TextField -> "TextField"; is UiNode.Progress -> "Progress"; is UiNode.Space -> "Space"
+                is UiNode.Divider -> "Divider"; is UiNode.Icon -> "Icon"; is UiNode.Choice -> "Choice"
+                is UiNode.Image -> "Image"; is UiNode.CircularProgress -> "CircularProgress"
+                is UiNode.Skeleton -> "Skeleton"; is UiNode.Drawing -> "Drawing"
+                else -> "Other"
+            }
+            output.add(UiDiagnosticNode(node.key, type, parent, item.bounds, item.clip))
+            for (index in item.children.indices.reversed()) {
+                if (stack.size + output.size >= maximumNodes) { truncated = true; break }
+                stack.addLast(item.children[index] to node.key)
+            }
+        }
+        if (stack.isNotEmpty()) truncated = true
+        return UiDiagnosticTree(output, truncated, dirty || recomposeGroups.values.any { it.dirty }, layoutDirty, drawDirty)
+    }
     private var owner: UiCompositionOwner? = null
     private var lifecycleObservation: LifecycleObservation? = null
     private var savedStateRegistration: AutoCloseable? = null
@@ -165,8 +203,8 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
 
     /** Composition, layout and drawing are independently invalidated on the host UI thread. */
     public val needsDraw: Boolean get() = !closed && (drawDirty || dirty || layoutDirty || recomposeGroups.values.any { it.dirty })
-    public fun invalidateLayout() { if (!closed) { layoutDirty = true; drawDirty = true } }
-    public fun invalidateDraw() { if (!closed) drawDirty = true }
+    public fun invalidateLayout() { if (!closed) { layoutDirty = true; drawDirty = true; diagnostics?.record(UiDiagnosticReason.Layout) } }
+    public fun invalidateDraw() { if (!closed) { drawDirty = true; diagnostics?.record(UiDiagnosticReason.Draw) } }
 
     internal fun effect(key: String, keys: List<Any?>, start: () -> AutoCloseable) {
         check(!closed && composing) { "Effects must be declared during composition" }
@@ -218,6 +256,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     override fun close() {
         if (closed) return
         closed = true
+        diagnostics?.close(); diagnostics = null
         var failure: Throwable? = null
         fun release(block: () -> Unit) {
             try { block() } catch (error: Throwable) {
@@ -320,7 +359,9 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         private set
     private var continuousAnimation=false
     /** Keep VSync for pending placement as well as visible indeterminate animations. */
-    public val needsAnimationFrame:Boolean get()=!closed && (dirty || layoutDirty || recomposeGroups.values.any { it.dirty } || lazyLists.values.any { it.pager?.needsFrame == true } || theme.motionEnabled && continuousAnimation)
+    /** True for an active pager or continuous motion, independently of dirty scene work. */
+    public val animationActive:Boolean get()=!closed && (lazyLists.values.any { it.pager?.needsFrame == true } || theme.motionEnabled && continuousAnimation)
+    public val needsAnimationFrame:Boolean get()=!closed && (dirty || layoutDirty || recomposeGroups.values.any { it.dirty } || animationActive)
 
     public var layoutCount: Long = 0
         private set
@@ -350,8 +391,8 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     private var layoutContentHeight = 0f
     private var dirty = true
     private var drawDirty = true
-    private val compositionReads = UiReadObserver(::invalidate)
-    private val drawingReads = UiReadObserver { drawDirty = true }
+    private val compositionReads = UiReadObserver { diagnostics?.record(UiDiagnosticReason.State); markDirty() }
+    private val drawingReads = UiReadObserver { drawDirty = true; diagnostics?.record(UiDiagnosticReason.State) }
     private class RecomposeGroup(val path: String, val nodes: ArrayList<UiNode>, val reads: UiReadObserver) {
         var dirty = true
         var parent: RecomposeGroup? = null
@@ -431,7 +472,8 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         check(!closed) { "Scene is closed" }
         this.content = content
         snapshotReads.clear()
-        invalidate()
+        diagnostics?.record(UiDiagnosticReason.Content)
+        markDirty()
     }
 
     /**
@@ -445,11 +487,16 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     }
 
     private fun synchronizeSnapshots() {
-        if (!dirty && snapshotReads.any { it.changed() }) invalidate()
-        recomposeGroups.values.forEach { group -> if (group.snapshots.any { it.changed() }) group.dirty = true }
+        if (!dirty && snapshotReads.any { it.changed() }) { diagnostics?.record(UiDiagnosticReason.State); markDirty() }
+        recomposeGroups.values.forEach { group -> if (group.snapshots.any { it.changed() }) { group.dirty = true; diagnostics?.record(UiDiagnosticReason.State, group.path) } }
     }
 
     public fun invalidate() {
+        if (closed) return
+        diagnostics?.record(UiDiagnosticReason.Unknown)
+        markDirty()
+    }
+    private fun markDirty() {
         if (closed) return
         dirty = true
         layoutDirty = true
@@ -460,7 +507,8 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         measurer.clear()
         textFields.invalidateMetrics()
         tooltipPresenter.clear()
-        invalidate()
+        diagnostics?.record(UiDiagnosticReason.Resource)
+        markDirty()
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -477,6 +525,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             RecomposeGroup(path, ArrayList(), UiReadObserver {
                 recomposeGroups[path]?.dirty = true
                 drawDirty = true
+                diagnostics?.record(UiDiagnosticReason.State, path)
             })
         }
         group.parent = composingGroups.lastOrNull()
@@ -606,6 +655,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             viewport = next
             layoutDirty = true
             dirty = true
+            diagnostics?.record(UiDiagnosticReason.Viewport)
         }
         if (dirty) {
             // Clear before composition so a model update during composition is not lost.
@@ -903,6 +953,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     }
 
     public fun pointerDown(id: Int, x: Float, y: Float, source: UiInputMode = UiInputMode.Touch): Boolean {
+        diagnostics?.record(UiDiagnosticReason.Input)
         useInputMode(source)
         prepareInput()
         if (pointerId != null || !x.isFinite() || !y.isFinite()) return false
@@ -1319,6 +1370,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     }
 
     public fun key(key: UiKey, shift: Boolean, control: Boolean, source: UiInputMode = UiInputMode.Keyboard): Boolean {
+        diagnostics?.record(UiDiagnosticReason.Input, focusedKey)
         useInputMode(source)
         prepareInput()
         if (key == UiKey.Escape && modal != null) {
@@ -1454,11 +1506,13 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     }
 
     public fun replaceText(value: String): Boolean {
+        diagnostics?.record(UiDiagnosticReason.Input, focusedKey)
         prepareInput()
         return textFields.replaceAll(value)
     }
 
     public fun typeText(value: String): Boolean {
+        diagnostics?.record(UiDiagnosticReason.Input, focusedKey)
         prepareInput()
         return textFields.type(value)
     }

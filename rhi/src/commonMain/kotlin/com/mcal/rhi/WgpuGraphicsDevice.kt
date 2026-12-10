@@ -4,7 +4,7 @@ import com.mcal.text.*
 import kotlin.math.*
 
 /** Owns its kernel. The injected text engine belongs to the surrounding font/window scope. */
-public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:TextEngine,private val textCacheLimit:Int=512,private val imageCacheLimit:Int=128,private val imageBytesLimit:Long=64L*1024*1024,private val atlasBytesLimit:Long=16L*1024*1024):GraphicsDevice {
+public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:TextEngine,private val textCacheLimit:Int=512,private val imageCacheLimit:Int=128,private val imageBytesLimit:Long=64L*1024*1024,private val atlasBytesLimit:Long=16L*1024*1024):GraphicsDevice, GraphicsDiagnostics {
  override val capabilities:Capabilities=kernel.capabilities.let{Capabilities(when(it.backend){WgpuBackend.Vulkan->Backend.VULKAN;WgpuBackend.Metal->Backend.METAL;WgpuBackend.DirectX12->Backend.DIRECTX12;WgpuBackend.OpenGL->Backend.OPENGL;WgpuBackend.WebGPU->Backend.WEBGPU;WgpuBackend.WebGL2->Backend.WEBGL2;WgpuBackend.Canvas2D->Backend.CANVAS2D;WgpuBackend.Auto->error("Kernel must report its actual backend")},it.renderer,it.hardwareAccelerated,it.maxTextureSize)}
  private var width=1;private var height=1;private var scale=1f;private var closed=false;private var frameOpen=false;private var frame=0L;private var nextImage=1uL;private var clear=0
  private val commands=ArrayList<DrawCommand>()
@@ -15,6 +15,10 @@ public class WgpuGraphicsDevice(private val kernel:WgpuKernel,private val text:T
  private class Page(val id:ULong,val edge:Int,val format:GlyphFormat){val pixels=ByteArray(edge*edge*if(format==GlyphFormat.Coverage8)1 else 4);var x=1;var y=1;var row=0;var dirty=false;var used=0L}
  private data class Slot(val page:Page,val x:Int,val y:Int,val width:Int,val height:Int,val left:Int,val top:Int)
  private val pages=ArrayList<Page>();private val glyphs=HashMap<GlyphKey,Slot>()
+ override fun cacheDiagnostics():GraphicsCacheDiagnostics {
+  alive()
+  return GraphicsCacheDiagnostics(images.size,images.values.sumOf{it.width.toLong()*it.height*4},pages.size,pages.sumOf{it.pixels.size.toLong()},glyphs.size,layouts.size)
+ }
  public var lastFrame:WgpuFrame=WgpuFrame.Suspended;private set
  init{require(textCacheLimit>0 && imageCacheLimit>0 && imageBytesLimit>0 && atlasBytesLimit>0)}
  private fun alive(){check(!closed){"Graphics device is closed"}}
