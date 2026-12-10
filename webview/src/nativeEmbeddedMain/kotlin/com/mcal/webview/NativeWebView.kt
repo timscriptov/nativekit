@@ -1,6 +1,7 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, WebViewHostApi::class)
 package com.mcal.webview
 
+import cnames.structs.nk_webview
 import com.mcal.webview.native.*
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
@@ -34,12 +35,12 @@ private class NativeWebView(
     override val capabilities: WebViewCapabilities
     init {
         host.checkUiThread()
-        val kind = when (host.kind) {
-            WebViewHostKind.AndroidActivity -> NK_WEBVIEW_ANDROID
-            WebViewHostKind.WindowsWindow -> NK_WEBVIEW_WINDOWS
-            WebViewHostKind.LinuxX11Window -> NK_WEBVIEW_X11
-            WebViewHostKind.LinuxWaylandSurface -> NK_WEBVIEW_WAYLAND
-            WebViewHostKind.LinuxGtkContainer -> NK_WEBVIEW_GTK
+        val kind: Int = when (host.kind) {
+            WebViewHostKind.AndroidActivity -> NK_WEBVIEW_ANDROID.toInt()
+            WebViewHostKind.WindowsWindow -> NK_WEBVIEW_WINDOWS.toInt()
+            WebViewHostKind.LinuxX11Window -> NK_WEBVIEW_X11.toInt()
+            WebViewHostKind.LinuxWaylandSurface -> NK_WEBVIEW_WAYLAND.toInt()
+            WebViewHostKind.LinuxGtkContainer -> NK_WEBVIEW_GTK.toInt()
             else -> error("Invalid native WebView host")
         }
         reference = StableRef.create(this)
@@ -54,8 +55,8 @@ private class NativeWebView(
         }
         native = created
         val flags = api.capabilities(native)
-        capabilities = WebViewCapabilities(flags and NK_WEBVIEW_EVALUATE != 0, flags and NK_WEBVIEW_HISTORY != 0,
-            flags and NK_WEBVIEW_PRIVATE != 0, flags and NK_WEBVIEW_INTERCEPT != 0, flags and NK_WEBVIEW_MAIN_FRAME != 0)
+        capabilities = WebViewCapabilities(flags and NK_WEBVIEW_EVALUATE.toInt() != 0, flags and NK_WEBVIEW_HISTORY.toInt() != 0,
+            flags and NK_WEBVIEW_PRIVATE.toInt() != 0, flags and NK_WEBVIEW_INTERCEPT.toInt() != 0, flags and NK_WEBVIEW_MAIN_FRAME.toInt() != 0)
         try { pump = host.onPump { if (!closed) api.pump(native) } }
         catch (failure: Throwable) {
             api.close(native); reference.dispose()
@@ -118,15 +119,15 @@ private class NativeWebView(
     }
     fun event(type: Int, token: ULong, text: String?, detail: String?, progress: Double, flags: Int, error: Int) {
         if (closed) return
-        if (type == NK_WEBVIEW_FOCUS) {
+        if (type == NK_WEBVIEW_FOCUS.toInt()) {
             val next = flags != 0
             if (next != focused) { focused = next; focusObservers.toList().forEach { it(next) } }
-        } else if (type == NK_WEBVIEW_STATE) {
-            mutable.value = WebViewState(text, detail.orEmpty(), flags and NK_WEBVIEW_LOADING != 0,
-                progress.toFloat().coerceIn(0f, 1f), flags and NK_WEBVIEW_BACK != 0, flags and NK_WEBVIEW_FORWARD != 0,
+        } else if (type == NK_WEBVIEW_STATE.toInt()) {
+            mutable.value = WebViewState(text, detail.orEmpty(), flags and NK_WEBVIEW_LOADING.toInt() != 0,
+                progress.toFloat().coerceIn(0f, 1f), flags and NK_WEBVIEW_BACK.toInt() != 0, flags and NK_WEBVIEW_FORWARD.toInt() != 0,
                 if (error == 0) null else WebViewError(error, detail.orEmpty()))
-        } else if (type == NK_WEBVIEW_NAVIGATION_STARTED) cancelScripts()
-        else if (type == NK_WEBVIEW_SCRIPT) pending.remove(token)?.let {
+        } else if (type == NK_WEBVIEW_NAVIGATION_STARTED.toInt()) cancelScripts()
+        else if (type == NK_WEBVIEW_SCRIPT.toInt()) pending.remove(token)?.let {
             if (it.isActive) {
                 if (error == 0) it.resume(text) else it.resumeWithException(WebViewException(error, detail ?: "JavaScript evaluation failed"))
             }

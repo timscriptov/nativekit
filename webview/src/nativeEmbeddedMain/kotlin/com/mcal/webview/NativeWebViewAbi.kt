@@ -1,10 +1,10 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, WebViewHostApi::class)
 package com.mcal.webview
 
-import com.mcal.webview.native.*
+import cnames.structs.nk_webview
 import kotlinx.cinterop.*
 
-/** No CInterop function references: declarations are used exclusively for types/constants. */
+/** No CInterop function references. The header forward declaration lives in cnames.structs. */
 internal class NativeWebViewAbi(helper: WebViewNativeHelper) {
     val create = helper.symbol("nk_webview_create").reinterpret<CFunction<(Int, ULong, ULong, Int, Int, CPointer<ByteVar>?, CPointer<CFunction<(CPointer<ByteVar>?, Int, Int, COpaquePointer?) -> Int>>?, CPointer<CFunction<(Int, ULong, CPointer<ByteVar>?, CPointer<ByteVar>?, Double, Int, Int, COpaquePointer?) -> Unit>>?, COpaquePointer?) -> CPointer<nk_webview>?>>()
     val last_error = helper.symbol("nk_webview_last_error").reinterpret<CFunction<() -> CPointer<ByteVar>?>>()
