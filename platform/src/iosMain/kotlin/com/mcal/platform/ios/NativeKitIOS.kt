@@ -34,7 +34,10 @@ public object NativeKitIOS {
 
 /** The generated UIApplication delegate forwards foreground/background and termination here. */
 @ExportObjCClass
-public class IOSWindowController(private val application: NativeKitApplication) : UIViewController(nibName = null, bundle = null) {
+public class IOSWindowController private constructor(private val application: NativeKitApplication,private val identity:ApplicationIdentity) : UIViewController(nibName = null, bundle = null) {
+    public constructor(application:NativeKitApplication):this(application,application.requireIdentity())
+    private var imageResources:WindowImageResources?=null
+    private var startup:Job?=null
     private val lifecycleOwner = Lifecycle()
     private val input = InputDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -67,9 +70,12 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     override fun viewDidLoad() {
         super.viewDidLoad()
         check(NSThread.isMainThread) { "UIKit host must start on the main thread" }
-        try { initialize() } catch (error: Throwable) { close(); throw error }
+        startup=scope.launch(start=CoroutineStart.UNDISPATCHED){
+            try{initialize()}catch(error:CancellationException){throw error}
+            catch(error:Throwable){println(error.stackTraceToString());close()}
+        }
     }
-    private fun initialize() {
+    private suspend fun initialize() {
         val fonts = listOf("Inter.ttf", "JetBrainsMono-Regular.ttf", "NotoSerif.ttf", "NotoSansArabic.ttf", "NotoSansHebrew.ttf")
             .map(::readFont)
         val engine = NativeTextEngine.open(fonts); text = engine
@@ -85,15 +91,19 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         val devices = AppleCaptureFactory(scope, { appleCaptureAudioLease(owner.audio.acquireInputSession()) }, { layout ->
             if (layout) ui.invalidateLayout() else ui.invalidateDraw()
         }); capture = devices
-        owner = ApplicationWindow(ui, input, scope, lifecycleOwner, captureFactory = devices, system = system, webViewHost = webHost,
+        val images=WindowImageResources(scope,lifecycleOwner,identity);imageResources=images
+        images.open()
+        if(closed){images.closeAndJoin();return}
+        owner = ApplicationWindow(ui, input, scope, lifecycleOwner, captureFactory = devices, system = system, webViewHost = webHost,imageResources = images,
             requestClose = { dispatch_async(dispatch_get_main_queue()) { close() } })
         window = owner
         inputController = UiInputController(ui, input, onBack = {
             if (!ui.dismissModal() && !owner.onBack()) owner.close()
         })
         input.dispatch(InputEvent.Connected(InputDevice(touchDevice, "Touch", DeviceKind.Touch)))
-        lifecycleOwner.moveTo(LifecycleState.Created)
+        if(lifecycleOwner.state.value==LifecycleState.Initialized)lifecycleOwner.moveTo(LifecycleState.Created)
         created = true; application.create(owner)
+        if(!closed){syncLifecycle();startFrames()}
     }
     override fun viewDidAppear(animated: Boolean) {
         super.viewDidAppear(animated); visible = true; syncLifecycle(); startFrames()
@@ -124,7 +134,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         lifecycleOwner.moveTo(if (!visible) LifecycleState.Created else if (active) LifecycleState.Resumed else LifecycleState.Started)
     }
     private fun startFrames() {
-        if (closed || !active || !visible || frameLink != null) return
+        if (closed || !created || !active || !visible || frameLink != null) return
         frameLink = CADisplayLink.displayLinkWithTarget(this, NSSelectorFromString("nativeKitFrame:"))
             .also { it.addToRunLoop(NSRunLoop.mainRunLoop, NSRunLoopCommonModes) }
     }
@@ -133,7 +143,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         try { drawFrame(link) } catch (error: Throwable) { println(error.stackTraceToString()); close() }
     }
     private fun drawFrame(link: CADisplayLink) {
-        if (closed || !active || !visible) return
+        if (closed || !created || !active || !visible) return
         webViewHost?.pump()
         accessibility?.pollActions()
         val ui = scene ?: return
@@ -187,12 +197,16 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         release { devices?.dispose() }
         closed = true; stopFrames()
         release { window?.saveStateBeforeClose() }
+        release { startup?.cancel() }
+        release { scene?.close() }
+        release { imageResources?.stop() }
         release { accessibility?.close() }; accessibility = null
         release { webViewHost?.dispose() }; webViewHost = null
         val system = services; services = null
         release { system?.close() }
         release { inputController?.close() }; inputController = null; release { input.close() }
         release { textInput?.dispose() }; textInput = null
+        val oldImages=imageResources;imageResources=null
         val oldScene = scene; scene = null
         val oldText = text; text = null
         val oldGraphics = graphics; graphics = null
@@ -205,6 +219,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
             scope.cancel()
             scope.coroutineContext[Job]?.join()
             try { oldScene?.closeAndJoin() } catch (error: Throwable) { println(error.stackTraceToString()) }
+            try { oldImages?.closeAndJoin() } catch (error:Throwable) { println(error.stackTraceToString()) }
             try { webOwner?.closeAndJoin() } catch (error: Throwable) { println(error.stackTraceToString()) }
             try { system?.awaitClosed() } catch (error: Throwable) { println(error.stackTraceToString()) }
             try { if (created) application.closed() } finally {

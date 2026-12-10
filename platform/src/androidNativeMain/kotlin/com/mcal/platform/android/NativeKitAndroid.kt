@@ -1,6 +1,8 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, com.mcal.webview.WebViewHostApi::class)
 package com.mcal.platform.android
 
+import com.mcal.storage.AndroidSecretStorage
+import com.mcal.storage.AndroidSecretStorageHostApi
 import com.mcal.input.InputDispatcher
 import com.mcal.capture.android.AndroidCaptureFactory
 import com.mcal.capture.android.AndroidCaptureHostApi
@@ -31,10 +33,14 @@ import kotlin.coroutines.EmptyCoroutineContext
 import com.mcal.webview.WebViewHostKind
 
 /** Used by the generated NativeActivity entrypoint, never by commonMain application code. */
-@OptIn(AndroidStorageHostApi::class)
+@OptIn(AndroidStorageHostApi::class,AndroidSecretStorageHostApi::class)
 public object NativeKitAndroid {
     public fun start(activity: COpaquePointer, application: NativeKitApplication) {
-        try { AndroidStorage.initialize(activity); AndroidWindowHost(activity, application).start() }
+        try {
+            val identity=application.requireIdentity()
+            AndroidStorage.initialize(activity);AndroidSecretStorage.initialize(activity)
+            AndroidWindowHost(activity,application,identity).start()
+        }
         catch (error: Throwable) {
             androidLog(error.stackTraceToString())
             ANativeActivity_finish(activity.reinterpret())
@@ -43,7 +49,9 @@ public object NativeKitAndroid {
 }
 
 @OptIn(AndroidCaptureHostApi::class, AudioHostApi::class)
-private class AndroidWindowHost(private val activity: COpaquePointer, private val application: NativeKitApplication) {
+private class AndroidWindowHost(private val activity: COpaquePointer, private val application: NativeKitApplication,private val identity:ApplicationIdentity) {
+    private var imageResources:WindowImageResources?=null
+    private var startup:Job?=null
     private val host: AndroidActivity
     private val input = InputDispatcher()
     private val translator = AndroidInputTranslator(input)
@@ -103,31 +111,41 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
                 dispatcher = dispatcher, scale = { host.density() },
                 checkThread = { check(ALooper_forThread() == looper) { "Web views belong to the Android main looper" } })
             webViewHost = webHost
-            val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle, devices,
-                system = system,
-                webViewHost = webHost,
-                prepareAudio = { AndroidAudio.initialize(activity) },
-                requestAudioInput = {
-                    try { devices.requestMicrophoneAccess() }
-                    catch (error: CaptureException) {
-                        val code = when (error.code) {
-                            CaptureErrorCode.PermissionDenied, CaptureErrorCode.PermissionBlocked -> AudioFailure.PermissionDenied
-                            CaptureErrorCode.Inactive, CaptureErrorCode.Interrupted -> AudioFailure.Interrupted
-                            CaptureErrorCode.Unsupported, CaptureErrorCode.Configuration -> AudioFailure.Unsupported
-                            else -> AudioFailure.Backend
-                        }
-                        throw AudioException(code, error.message ?: "Android microphone access failed", error)
+            startup=ownerScope.launch(start=CoroutineStart.UNDISPATCHED) {
+                try {
+                    val images=WindowImageResources(ownerScope,lifecycle,identity);imageResources=images
+                    images.open()
+                    if(destroyed){images.closeAndJoin();return@launch}
+                    val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle, devices,
+                        system = system,
+                        webViewHost = webHost,
+                        imageResources = imageResources,
+                        prepareAudio = { AndroidAudio.initialize(activity) },
+                        requestAudioInput = {
+                            try { devices.requestMicrophoneAccess() }
+                            catch (error: CaptureException) {
+                                val code = when (error.code) {
+                                    CaptureErrorCode.PermissionDenied, CaptureErrorCode.PermissionBlocked -> AudioFailure.PermissionDenied
+                                    CaptureErrorCode.Inactive, CaptureErrorCode.Interrupted -> AudioFailure.Interrupted
+                                    CaptureErrorCode.Unsupported, CaptureErrorCode.Configuration -> AudioFailure.Unsupported
+                                    else -> AudioFailure.Backend
+                                }
+                                throw AudioException(code, error.message ?: "Android microphone access failed", error)
+                            }
+                        }) {
+                        dispatcher.dispatch(EmptyCoroutineContext, Runnable { if (!destroyed) host.finish() })
                     }
-                }) {
-                dispatcher.dispatch(EmptyCoroutineContext, Runnable { if (!destroyed) host.finish() })
+                    window = appWindow
+                    controller = UiInputController(ui, input, onBack = {
+                        if (!ui.dismissModal() && !appWindow.onBack()) appWindow.close()
+                    })
+                    if(lifecycle.state.value==LifecycleState.Initialized)lifecycle.moveTo(LifecycleState.Created)
+                    created = true
+                    application.create(appWindow)
+                    forceDraw=true;schedule()
+                }catch(error:CancellationException){throw error}
+                catch(error:Throwable){androidLog(error.stackTraceToString());host.finish()}
             }
-            window = appWindow
-            controller = UiInputController(ui, input, onBack = {
-                if (!ui.dismissModal() && !appWindow.onBack()) appWindow.close()
-            })
-            lifecycle.moveTo(LifecycleState.Created)
-            created = true
-            application.create(appWindow)
         } catch (error: Throwable) {
             androidLog(error.stackTraceToString())
             host.finish()
@@ -248,6 +266,9 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
         destroyed = true; resumed = false
         fun release(block: () -> Unit) { try { block() } catch (error: Throwable) { androidLog(error.stackTraceToString()) } }
         release { window?.saveStateBeforeClose() }
+        release { startup?.cancel() }
+        release { scene?.close() }
+        release { imageResources?.stop() }
         release { lifecycle.moveTo(LifecycleState.Destroyed) }
         release { webViewHost?.dispose() }; webViewHost = null
         release { accessibility?.close() }; accessibility = null
@@ -262,6 +283,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
         release { detach() }
         release { input.close() }
         val fonts = text; text = null
+        val closingImages=imageResources;imageResources=null
         val closingScene = scene
         val webOwner = window?.webViews
         val tasks = scope
@@ -270,6 +292,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
         CoroutineScope(AndroidUiDispatcher.main()).launch {
             tasks?.coroutineContext?.get(Job)?.join()
             try { closingScene?.closeAndJoin() } catch (error: Throwable) { androidLog(error.stackTraceToString()) }
+            try { closingImages?.closeAndJoin() } catch (error:Throwable) { androidLog(error.stackTraceToString()) }
             try { webOwner?.closeAndJoin() } catch (error: Throwable) { androidLog(error.stackTraceToString()) }
             try { system?.awaitClosed() } catch (error: Throwable) { androidLog(error.stackTraceToString()) }
             release { fonts?.close() }

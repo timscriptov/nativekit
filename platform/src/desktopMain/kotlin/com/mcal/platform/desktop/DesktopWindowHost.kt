@@ -50,6 +50,8 @@ internal object DesktopRunner {
 }
 
 internal class DesktopWindowHost(private val application: NativeKitApplication, private val options: DesktopWindowOptions) {
+    private val identity=application.requireIdentity()
+    private var imageResources:WindowImageResources?=null
     private var sdlOwner: Sdl? = null
     internal val sdl: Sdl get() = checkNotNull(sdlOwner)
     internal var nativeWindow: COpaquePointer? = null
@@ -129,6 +131,8 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
             generation, generation, options.title, runtime)
         lateinit var appWindow: ApplicationWindow
         val probe = ownerScope.async {
+            val images=WindowImageResources(ownerScope,lifecycle,identity);imageResources=images
+            images.open();ensureActive()
             openDesktopCaptureHost(ownerScope, runtime, { layout ->
                 if (layout) scene.invalidateLayout() else scene.invalidateDraw()
                 forceDraw = true
@@ -147,7 +151,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         } ?: return
         capture = selected
         if (closing) return
-        appWindow = ApplicationWindow(scene, input, ownerScope, lifecycle, captureFactory = selected, system = system, webViewHost = webHost, requestClose = {
+        appWindow = ApplicationWindow(scene, input, ownerScope, lifecycle, captureFactory = selected, system = system, webViewHost = webHost, imageResources = imageResources, requestClose = {
             // Avoid reentrant destruction from a pointer/composition callback.
             if (closeRequested.compareAndSet(0, 1))
                 queue.dispatch(EmptyCoroutineContext, Runnable { closing = true })
@@ -282,6 +286,8 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         closing = true
         fun dispose(action: () -> Unit) { try { action() } catch (error: Throwable) { fail(error) } }
         dispose { window?.saveStateBeforeClose() }
+        dispose { ui?.close() }
+        dispose { imageResources?.stop() }
         val captureHost = capture; capture = null
         dispose { captureHost?.dispose() }
         fun pump() {
@@ -309,6 +315,9 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
             CoroutineScope(queue).launch { try { scene.closeAndJoin() } catch (error: Throwable) { fail(error) } }
         } }
         while (sceneJoin != null && !sceneJoin.isCompleted) pump()
+        val images=imageResources;imageResources=null
+        val imageJoin=dispatcher?.let{queue->images?.let{owner->CoroutineScope(queue).launch{try{owner.closeAndJoin()}catch(error:Throwable){fail(error)}}}}
+        while(imageJoin!=null&&!imageJoin.isCompleted)pump()
         val webOwner = window?.webViews
         val webJoin = dispatcher?.let { queue -> webOwner?.let { owner ->
             CoroutineScope(queue).launch { try { owner.closeAndJoin() } catch (error: Throwable) { fail(error) } }

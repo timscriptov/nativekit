@@ -21,6 +21,7 @@ private fun removeCameraMount(id: String): Unit = js("{document.getElementById(i
 
 /** Common application code: no browser capture factory, pixel provider or permission adapter. */
 private class CameraApplication : NativeKitApplication {
+    override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
     val first = CompletableDeferred<VideoFrame>()
     val frame = mutableStateOf<VideoFrame?>(null)
     var session: CaptureSession? = null

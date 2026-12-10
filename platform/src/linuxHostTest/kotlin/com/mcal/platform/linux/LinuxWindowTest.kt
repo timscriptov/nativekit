@@ -38,7 +38,9 @@ class LinuxWindowTest {
         val events = mutableListOf<InputEvent>()
         lateinit var closingWindow: ApplicationWindow
         val application = object : NativeKitApplication {
+            override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
             override fun create(window: ApplicationWindow) {
+        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
                 closingWindow = window
                 creates++
                 val owner = pthread_self()
@@ -98,11 +100,15 @@ class LinuxWindowTest {
     @Test fun explicitOpenGlAndStartupFailureReleaseTheirWindowAndDispatcher() {
         val broken = options().copy(resourcesDirectory = "/missing-nativekit-test-resources")
         assertFailsWith<IllegalStateException> { NativeKitLinux.run(object : NativeKitApplication {
-            override fun create(window: ApplicationWindow) { fail("Startup must fail before application.create") }
+            override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
+            override fun create(window: ApplicationWindow) {
+        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner]) fail("Startup must fail before application.create") }
         }, broken) }
         var closed = false
         NativeKitLinux.run(object : NativeKitApplication {
+            override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
             override fun create(window: ApplicationWindow) {
+        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
                 window.setContent { Text("OpenGL native host") }
                 window.scope.launch { delay(100); window.close() }
             }
@@ -148,7 +154,9 @@ class LinuxWindowTest {
         var checked = false
         try {
             val application = object : NativeKitApplication {
+                override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
                 override fun create(window: ApplicationWindow) {
+        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
                     val services = DesktopServices(host.sdl, window.scope, checkNotNull(host.nativeWindow))
                     window.scope.launch {
                         try {

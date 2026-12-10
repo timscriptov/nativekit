@@ -8,6 +8,7 @@ import kotlin.test.*
 
 /** Real decoder Source; teardown pauses in its callback finalizer before releasing bytes. */
 internal class WindowMediaApplication(private val seek: Boolean) : NativeKitApplication {
+    override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
     val entered = CompletableDeferred<Unit>()
     val finalizing = CompletableDeferred<Unit>()
     val release = CompletableDeferred<Unit>()
@@ -27,6 +28,7 @@ internal class WindowMediaApplication(private val seek: Boolean) : NativeKitAppl
         text(36,"data"); number(40,bytes.size-44,4)
     }
     override fun create(window: ApplicationWindow) {
+        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
         owner.value = window.media
         window.setContent { Text("NativeKit window-owned Media") }
         window.scope.launch {

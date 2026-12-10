@@ -19,6 +19,8 @@ import kotlin.coroutines.EmptyCoroutineContext
 
 /** Application code and its screen belong in commonMain. The SDK owns the native window. */
 public interface NativeKitApplication {
+    /** Generated launchers supply this fallback; manual hosts must provide a stable identity. */
+    public val identity:ApplicationIdentity? get()=null
     public fun create(window: ApplicationWindow)
     public fun closed() {}
 }
@@ -37,6 +39,7 @@ public class ApplicationWindow internal constructor(
     public val system: SystemServices = UnavailableSystemServices,
     internal val webViewHost: WebViewHost? = null,
     public val savedStateRegistry: SavedStateRegistry = SavedStateRegistry(),
+    internal val imageResources:WindowImageResources? = null,
     private val requestClose: () -> Unit,
 ) : LifecycleOwner {
     /** Pending media opens, decoders and players inherit the window lifetime. */
@@ -48,7 +51,7 @@ public class ApplicationWindow internal constructor(
     public val capture: CaptureProvider = CaptureProvider(captureFactory)
     public val captureOwner: CaptureOwner = CaptureOwner(CoroutineScope(scope.coroutineContext + audio + media), lifecycle, capture)
     public val webViews: WebViewOwner = webViewHost?.let(::WebViewOwner) ?: WebViewOwner.unavailable()
-    public val scope: CoroutineScope = CoroutineScope(scope.coroutineContext + audio + media + captureOwner + webViews + (webViewHost ?: EmptyCoroutineContext))
+    public val scope: CoroutineScope = CoroutineScope(scope.coroutineContext + audio + media + captureOwner + webViews + (webViewHost ?: EmptyCoroutineContext) + (imageResources?.context ?: EmptyCoroutineContext))
     private var savedStateSnapshot: String? = null
     init { scene.attachOwner(UiCompositionOwner(lifecycle, this.scope.coroutineContext, savedStateRegistry)) }
     /** Captures the live window state, or its last snapshot after the window closes. */
@@ -64,6 +67,7 @@ public class ApplicationWindow internal constructor(
     public fun close(): Unit = requestClose()
     internal fun clearImageCache() { captureImage = null }
     internal fun resolveImage(source: String): UiPixels? {
+        imageResources?.resolve(source)?.let { return it }
         images(source)?.let { return it }
         val frame = captureFactory.frame(source)
         if (frame == null) {

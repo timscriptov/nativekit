@@ -41,5 +41,5 @@ internal fun LinuxWindowOptions.desktop(): DesktopWindowOptions = DesktopWindowO
     title, width, height, backend, software, resourcesDirectory, runtimePath,
 )
 
-/** Only the GTK-enabled SDK variant links the GTK host ABI. */
+/** Optional GTK helper runtime; explicit GTK fails if absent and Auto falls back before a window. */
 internal expect fun runGtkHost(application: NativeKitApplication, options: LinuxWindowOptions, required: Boolean): Boolean

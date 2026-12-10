@@ -25,18 +25,20 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 internal actual fun runGtkHost(application: NativeKitApplication, options: LinuxWindowOptions, required: Boolean): Boolean {
+    val identity=application.requireIdentity()
     val native = GtkNative.prepare(options, requireWebKit = true)
     if (native == null) {
         if (required) throw SystemServiceUnavailableException("GTK host or its native WebKit surfaces are unavailable")
         return false
     }
-    GtkWindowHost(application, options, native).run()
+    GtkWindowHost(application, options, native,identity).run()
     return true
 }
 
 /** GTK owns both sibling surfaces; renderer lease and WebKit children are released before the parent. */
 private class GtkWindowHost(private val application: NativeKitApplication, private val options: LinuxWindowOptions,
-    private val native: GtkNative) {
+    private val native: GtkNative,private val identity:ApplicationIdentity) {
+    private var imageResources:WindowImageResources?=null
     private val input = InputDispatcher()
     private val lifecycle = Lifecycle()
     private val closeRequested = AtomicInt(0)
@@ -98,6 +100,8 @@ private class GtkWindowHost(private val application: NativeKitApplication, priva
         webHost = web
         lateinit var owner: ApplicationWindow
         val probe = ownerScope.async {
+            val images=WindowImageResources(ownerScope,lifecycle,identity);imageResources=images
+            images.open();ensureActive()
             openDesktopCaptureHost(ownerScope, runtime, { layout ->
                 if (layout) ui.invalidateLayout() else ui.invalidateDraw()
                 forceDraw = true
@@ -117,7 +121,7 @@ private class GtkWindowHost(private val application: NativeKitApplication, priva
         if (closing && probe.isCancelled) return
         val selected = probe.getCompleted(); capture = selected
         if (closing) return
-        owner = ApplicationWindow(ui, input, ownerScope, lifecycle, captureFactory = selected, system = system, webViewHost = web, requestClose = {
+        owner = ApplicationWindow(ui, input, ownerScope, lifecycle, captureFactory = selected, system = system, webViewHost = web, imageResources = imageResources, requestClose = {
             if (closeRequested.compareAndSet(0, 1)) queue.dispatch(EmptyCoroutineContext, Runnable { closing = true })
         })
         window = owner
@@ -232,6 +236,8 @@ private class GtkWindowHost(private val application: NativeKitApplication, priva
         closeRequested.store(1); closing = true
         fun dispose(block: () -> Unit) { try { block() } catch (error: Throwable) { fail(error) } }
         dispose { window?.saveStateBeforeClose() }
+        dispose { scene?.close() }
+        dispose { imageResources?.stop() }
         fun pump() { dispose { dispatcher?.drain() }; dispose { native.pump() }; desktopSleep(1u) }
         val captureHost = capture; capture = null
         dispose { captureHost?.dispose() }
@@ -253,6 +259,9 @@ private class GtkWindowHost(private val application: NativeKitApplication, priva
             CoroutineScope(queue).launch { try { value.closeAndJoin() } catch (error: Throwable) { fail(error) } }
         } }
         while (sceneJoin != null && !sceneJoin.isCompleted) pump()
+        val images=imageResources;imageResources=null
+        val imageJoin=dispatcher?.let{queue->images?.let{owner->CoroutineScope(queue).launch{try{owner.closeAndJoin()}catch(error:Throwable){fail(error)}}}}
+        while(imageJoin!=null&&!imageJoin.isCompleted)pump()
         val webJoin = dispatcher?.let { queue -> window?.webViews?.let { value ->
             CoroutineScope(queue).launch { try { value.closeAndJoin() } catch (error: Throwable) { fail(error) } }
         } }

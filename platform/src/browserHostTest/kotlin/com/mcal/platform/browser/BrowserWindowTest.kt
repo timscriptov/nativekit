@@ -81,10 +81,12 @@ private fun foregroundFixture(): FocusFixture = js("""{
 private fun notifyDomFocus(): Unit = js("{window.dispatchEvent(new FocusEvent('focus'));}")
 private fun releaseDomFocus(): Unit = js("{document.activeElement?.blur();window.dispatchEvent(new FocusEvent('focus'));}")
 private class Demo : NativeKitApplication {
+    override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
     val count = mutableStateOf(0)
     val text = mutableStateOf("")
     var stopped = false; var closes = 0; var creates = 0
     override fun create(window: ApplicationWindow) {
+        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
         creates++
         window.scope.launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { stopped = true } }
         window.setContent {
@@ -192,7 +194,9 @@ class BrowserWindowTest {
     @Test fun createFailureClosesThePartialOwnerAndAllowsReopening() = runTest {
         val mount = mount(); var closed = 0
         val broken = object : NativeKitApplication {
-            override fun create(window: ApplicationWindow) { error("failed create") }
+            override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
+            override fun create(window: ApplicationWindow) {
+        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner]) error("failed create") }
             override fun closed() { closed++ }
         }
         assertFailsWith<IllegalStateException> { NativeKitBrowser.open(broken, BrowserWindowOptions(mount)) }
@@ -259,7 +263,9 @@ class BrowserWindowTest {
     @Test fun failedApplicationShutdownIsReportedAndStillReleasesTheMount() = runTest {
         val mount = mount(); val errors = mutableListOf<Throwable>()
         val application = object : NativeKitApplication {
-            override fun create(window: ApplicationWindow) {}
+            override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
+            override fun create(window: ApplicationWindow) {
+        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])}
             override fun closed() { error("failed shutdown") }
         }
         val running = NativeKitBrowser.open(application, BrowserWindowOptions(mount, onError = errors::add))

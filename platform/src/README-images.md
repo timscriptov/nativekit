@@ -1,0 +1,49 @@
+# Window image ownership and identity
+
+The SDK's Android, UIKit, browser, SDL (Linux/Windows/macOS), and GTK hosts open
+ImageUiOwner before ApplicationWindow attaches its composition owner. The window
+scope contains the actual ImageUiOwner context element, and its normal canvas
+resolver delegates to that owner before custom/capture sources. Application code
+uses the common AsyncImage widget; it provides no OS image adapter or second cache.
+
+Every launch needs ApplicationIdentity(applicationId, assetNamespace). Generated
+launchers wrap their app with `.withIdentity(ApplicationIdentity(gradleId,"public"))`.
+A common app may override NativeKitApplication.identity with a same-app, opaque
+account namespace; the SDK preserves it and rejects a generated-ID mismatch.
+Manual host starts must supply identity explicitly. There is no global cross-app
+fallback. NativeKitApplication implementations remain source compatible through
+the nullable default, but an unidentified manual launch fails before SDK OS/device
+startup. Namespace is bounded, non-secret and redacted in toString. Recreate the
+window/owner when account scope changes. Authenticated network caching still needs
+an explicit AssetSource.Network partition; public launch identity never adds one.
+
+Desktop/GTK startup pumps their native loops while the common factory suspends.
+Android/UIKit initialize images in UI coroutines; lifecycle events that arrive
+during startup are preserved instead of being reset to Created. Closing cancels
+startup and joins a late owner before fonts/dispatcher teardown.
+
+WindowImageResources is an internal ownership coordinator, not another cache.
+It uses the same UI dispatcher and a private staging job/lifecycle so onDestroy
+can immediately cancel application/device/JNI work. Stop/terminal host lifecycle
+clears presentation and cancels image requests; backend teardown is deferred until
+the scene and its effects have joined. The image owner, its pool/loader, and all
+staging work close before text/native runtime handles and the UI dispatcher.
+NativeSurface retains the canonical runtime.AsyncCloseable protocol.
+
+Android startup initializes AndroidSecretStorage next to AndroidStorage. Root
+packaging includes the storage-owned Java helper/R8 resources; no app JNI hook is
+needed. Root also adds platform's image-ui/storage dependencies and registers the
+shared identity wrappers in generated launchers.
+
+Generated Linux bundles use their existing $ORIGIN/lib RPATH, Windows reuses the
+SDK runtime basename, and Apple exposes static Root symbols. Native tests set
+NATIVEKIT_RUNTIME_LIBRARY explicitly. A manual custom desktop runtimePath alone
+does not bind the existing image loader to that path; configure the existing
+runtime environment or await root's unified per-owner lookup binding. The SDK
+host does not mutate process-wide environment or expose native-path image adapters.
+
+Common source tests cover explicit identity, context/resolve delegation, delayed
+startup cancellation, and a scene-finalizer teardown barrier. Browser/native host
+gates assert the automatically installed context; the real browser image gate
+checks Canvas2D pixels and image-worker disposal through the SDK widget. No builds,
+compilers, tests or device/browser execution ran in this source-only lane.

@@ -86,6 +86,9 @@ public object NativeKitBrowser {
 }
 
 internal class BrowserWindowHost(private val application: NativeKitApplication, private val options: BrowserWindowOptions) {
+    private val identity=application.requireIdentity()
+    private var imageResources:WindowImageResources?=null
+    private var startup:Deferred<Unit>?=null
     private val lifecycle = Lifecycle()
     private val input = InputDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, error -> report(error) })
@@ -121,7 +124,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
     private var focused: Boolean? = null
 
     suspend fun start() {
-        val starting = scope.async(start = CoroutineStart.UNDISPATCHED) { initialize() }
+        val starting = scope.async(start = CoroutineStart.UNDISPATCHED) { initialize() };startup=starting
         try { starting.await() } catch (error: Throwable) { starting.cancel(); throw error }
     }
     private suspend fun initialize() {
@@ -147,7 +150,10 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
             forceDraw = true; requestFrame()
         }
         capture = devices
-        val appWindow = ApplicationWindow(ui, input, scope, lifecycle, devices, system = services, webViewHost = webViewHost, requestClose = ::requestClose)
+        val images=WindowImageResources(scope,lifecycle,identity);imageResources=images
+        images.open()
+        currentCoroutineContext().ensureActive();checkOpen()
+        val appWindow = ApplicationWindow(ui, input, scope, lifecycle, devices, system = services, webViewHost = webViewHost, imageResources = imageResources, requestClose = ::requestClose)
         window = appWindow
         controller = UiInputController(ui, input, onBack = {
             if (!ui.dismissModal()) appWindow.onBack()
@@ -214,6 +220,9 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
             if (failure == null) failure = error else if (failure !== error) failure?.addSuppressed(error)
         } }
         dispose { window?.saveStateBeforeClose() }
+        dispose { startup?.cancel() }
+        dispose { scene?.close() }
+        dispose { imageResources?.stop() }
         dispose { lifecycle.moveTo(LifecycleState.Destroyed) }
         dispose { webViewHost.dispose() }
         dispose { services.close() }
@@ -230,6 +239,8 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         CoroutineScope(Dispatchers.Main).launch {
             scope.coroutineContext[Job]?.join()
             try { scene?.closeAndJoin() } catch (error: Throwable) { dispose { throw error } }
+            val images=imageResources;imageResources=null
+            try { images?.closeAndJoin() } catch (error:Throwable) { dispose { throw error } }
             try { window?.webViews?.closeAndJoin() } catch (error: Throwable) { dispose { throw error } }
             dispose { dom.close() }
             dispose { if (created) application.closed() }
