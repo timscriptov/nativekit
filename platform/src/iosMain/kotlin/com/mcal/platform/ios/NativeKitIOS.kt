@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.experimental.ExperimentalNativeApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.experimental.ExperimentalNativeApi::class, com.mcal.webview.WebViewHostApi::class)
 package com.mcal.platform.ios
 
 import com.mcal.input.*
@@ -20,6 +20,7 @@ import platform.UIKit.*
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import platform.posix.*
+import com.mcal.webview.WebViewHostKind
 
 /** SDK entrypoint for its generated UIApplication launcher. All methods belong to UIKit's main thread. */
 public object NativeKitIOS {
@@ -40,6 +41,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     private var scene: UiScene? = null
     private var window: ApplicationWindow? = null
     private var inputController: UiInputController? = null
+    private var webViewHost: PlatformWebViewHost? = null
     private var gpu: NativeWgpuContext? = null
     private var graphics: WgpuGraphicsDevice? = null
     private var width = 0
@@ -63,7 +65,10 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         val engine = NativeTextEngine.open(fonts); text = engine
         val editing = IOSTextInput(content) {}; textInput = editing
         val ui = UiScene(TextEngineUiTextMeasurer(engine) { scale }, editing); scene = ui
-        val owner = ApplicationWindow(ui, input, scope, lifecycleOwner,
+        val webHost = PlatformWebViewHost(WebViewHostKind.IOSView, content.objcPtr().toLong(),
+            dispatcher = Dispatchers.Main.immediate, checkThread = { check(NSThread.isMainThread) { "Web views belong to the UIKit main thread" } })
+        webViewHost = webHost
+        val owner = ApplicationWindow(ui, input, scope, lifecycleOwner, webViewHost = webHost,
             requestClose = { dispatch_async(dispatch_get_main_queue()) { close() } })
         window = owner
         inputController = UiInputController(ui, input, onBack = {
@@ -99,6 +104,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     }
     private fun drawFrame(link: CADisplayLink) {
         if (closed || !active || !visible) return
+        webViewHost?.pump()
         val ui = scene ?: return
         val dimensions = content.bounds.useContents { size.width to size.height }
         val density = (content.window?.screen?.scale ?: UIScreen.mainScreen.scale).toFloat().coerceAtLeast(1f)
@@ -137,6 +143,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     public fun close() {
         check(NSThread.isMainThread); if (closed) return
         closed = true; stopFrames(); lifecycleOwner.moveTo(LifecycleState.Destroyed)
+        webViewHost?.dispose(); webViewHost = null
         scope.cancel(); inputController?.close(); inputController = null; input.close()
         textInput?.dispose(); textInput = null
         val oldScene = scene; scene = null

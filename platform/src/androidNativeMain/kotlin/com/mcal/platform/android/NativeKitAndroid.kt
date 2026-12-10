@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, com.mcal.webview.WebViewHostApi::class)
 package com.mcal.platform.android
 
 import com.mcal.input.InputDispatcher
@@ -28,6 +28,7 @@ import platform.posix.CLOCK_MONOTONIC
 import platform.posix.clock_gettime
 import platform.posix.timespec
 import kotlin.coroutines.EmptyCoroutineContext
+import com.mcal.webview.WebViewHostKind
 
 /** Used by the generated NativeActivity entrypoint, never by commonMain application code. */
 @OptIn(AndroidStorageHostApi::class)
@@ -57,6 +58,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
     private var services: AndroidSystemServices? = null
     private var audioFocus: AndroidAudioFocus? = null
     private var accessibility: AndroidAccessibility? = null
+    private var webViewHost: PlatformWebViewHost? = null
     private var device: WgpuGraphicsDevice? = null
     private var surface: COpaquePointer? = null
     private var resumed = false
@@ -96,8 +98,14 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
             capture = devices
             val system = AndroidSystemServices(activity, dispatcher); services = system
             audioFocus = AndroidAudioFocus(activity, dispatcher)
+            val looper = checkNotNull(ALooper_forThread())
+            val webHost = PlatformWebViewHost(WebViewHostKind.AndroidActivity, activity.rawValue.toLong(),
+                dispatcher = dispatcher, scale = { host.density() },
+                checkThread = { check(ALooper_forThread() == looper) { "Web views belong to the Android main looper" } })
+            webViewHost = webHost
             val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle, devices,
                 system = system,
+                webViewHost = webHost,
                 prepareAudio = { AndroidAudio.initialize(activity) },
                 requestAudioInput = {
                     try { devices.requestMicrophoneAccess() }
@@ -200,6 +208,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
     fun frame(nanos: Long, redraw: Boolean = false) {
         if (destroyed || !resumed && !redraw) return
         try {
+            webViewHost?.pump()
             val native = surface ?: return
             val width = ANativeWindow_getWidth(native.reinterpret())
             val height = ANativeWindow_getHeight(native.reinterpret())
@@ -239,6 +248,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
         destroyed = true; resumed = false
         fun release(block: () -> Unit) { try { block() } catch (error: Throwable) { androidLog(error.stackTraceToString()) } }
         release { lifecycle.moveTo(LifecycleState.Destroyed) }
+        release { webViewHost?.dispose() }; webViewHost = null
         release { accessibility?.close() }; accessibility = null
         release { audioFocus?.close() }; audioFocus = null
         val system = services; services = null

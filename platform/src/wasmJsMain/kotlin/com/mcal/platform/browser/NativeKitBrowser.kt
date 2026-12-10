@@ -1,4 +1,4 @@
-@file:OptIn(com.mcal.capture.browser.BrowserCaptureHostApi::class)
+@file:OptIn(com.mcal.capture.browser.BrowserCaptureHostApi::class, com.mcal.webview.WebViewHostApi::class)
 package com.mcal.platform.browser
 
 import com.mcal.input.InputDispatcher
@@ -18,6 +18,7 @@ import com.mcal.ui.semantics.BrowserUiAccessibilityBridge
 import kotlinx.browser.document
 import kotlinx.coroutines.*
 import org.w3c.dom.HTMLElement
+import com.mcal.webview.WebViewHostKind
 import kotlin.math.sqrt
 
 public data class BrowserWindowOptions(
@@ -91,6 +92,8 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
     private val closed = CompletableDeferred<Unit>()
     private val sizeReady = CompletableDeferred<Unit>()
     private val dom = browserDom(options.mountId, ::frame, ::stateChanged)
+    private val webViewHost = PlatformWebViewHost(WebViewHostKind.BrowserElement, 0, elementId = dom.rootId,
+        dispatcher = Dispatchers.Main.immediate, checkThread = {})
     private val services = BrowserServices(dom.rootId)
     private var fonts: TextEngine? = null
     private var scene: UiScene? = null
@@ -144,7 +147,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
             forceDraw = true; requestFrame()
         }
         capture = devices
-        val appWindow = ApplicationWindow(ui, input, scope, lifecycle, devices, system = services, requestClose = ::requestClose)
+        val appWindow = ApplicationWindow(ui, input, scope, lifecycle, devices, system = services, webViewHost = webViewHost, requestClose = ::requestClose)
         window = appWindow
         controller = UiInputController(ui, input, onBack = {
             if (!ui.dismissModal()) appWindow.onBack()
@@ -211,6 +214,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
             if (failure == null) failure = error else if (failure !== error) failure?.addSuppressed(error)
         } }
         dispose { lifecycle.moveTo(LifecycleState.Destroyed) }
+        dispose { webViewHost.dispose() }
         dispose { services.close() }
         dispose { capture?.dispose() }; capture = null
         dispose { scope.cancel() }
@@ -287,6 +291,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
     private fun frame(time: Double) {
         if (closing || !ready || !dom.visible) return
         try {
+            webViewHost.pump()
             bindings?.pollGamepads()
             if (!recovering && dom.surfaceLost) throw WgpuException(-4, "Browser surface was lost")
             val seconds = if (lastTime == 0.0) 1f / 60 else ((time - lastTime) / 1000).toFloat().coerceIn(0f, .05f)

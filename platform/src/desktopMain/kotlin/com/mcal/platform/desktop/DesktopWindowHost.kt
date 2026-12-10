@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class, com.mcal.webview.WebViewHostApi::class)
 package com.mcal.platform.desktop
 
 import com.mcal.input.InputDispatcher
@@ -8,14 +8,17 @@ import com.mcal.platform.sdl.*
 import com.mcal.rhi.*
 import com.mcal.text.*
 import com.mcal.ui.geometry.UiInsets
+import com.mcal.ui.geometry.UiRect
 import com.mcal.ui.input.UiInputController
 import com.mcal.ui.render.TextEngineUiTextMeasurer
 import com.mcal.ui.renderer.GraphicsCanvas
 import com.mcal.ui.runtime.UiScene
+import com.mcal.ui.semantics.NativeUiAccessibilityBridge
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.coroutines.EmptyCoroutineContext
+import com.mcal.webview.WebViewHostKind
 
 /** Host configuration for the generated launcher; application screens remain commonMain code. */
 internal data class DesktopWindowOptions(
@@ -30,6 +33,12 @@ internal data class DesktopWindowOptions(
 
 internal object DesktopRunner {
     private val running = AtomicInt(0)
+    private val nextWindow = AtomicInt(0)
+    fun windowGeneration(): Long {
+        val value = nextWindow.fetchAndAdd(1) + 1
+        check(value > 0) { "Desktop accessibility window IDs exhausted" }
+        return value.toLong()
+    }
     fun run(application: NativeKitApplication, options: DesktopWindowOptions) {
         check(running.compareAndSet(0, 1)) { "A NativeKit desktop event loop is already running" }
         try { DesktopWindowHost(application, options).run() }
@@ -53,6 +62,8 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
     private var ui: UiScene? = null
     private var window: ApplicationWindow? = null
     private var services: DesktopServices? = null
+    private var webViewHost: PlatformWebViewHost? = null
+    private var accessibility: NativeUiAccessibilityBridge? = null
     private var gpu: NativeWgpuContext? = null
     private var device: WgpuGraphicsDevice? = null
     private var failure: Throwable? = null
@@ -92,7 +103,24 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         val scene = UiScene(TextEngineUiTextMeasurer(fontEngine) { size.third.takeIf { it > 0f } ?: 1f }, ime)
         ui = scene
         val system = DesktopServices(api, ownerScope, native); services = system
-        val appWindow = ApplicationWindow(scene, input, ownerScope, lifecycle, system = system, requestClose = {
+        val surface = api.surface(native)
+        val kind = when (surface.kind) {
+            WgpuSurface.Kind.Xlib -> WebViewHostKind.LinuxX11Window
+            WgpuSurface.Kind.Wayland -> WebViewHostKind.LinuxWaylandSurface
+            WgpuSurface.Kind.Win32 -> WebViewHostKind.WindowsWindow
+            WgpuSurface.Kind.AppKit -> WebViewHostKind.MacOSView
+            else -> error("Desktop surface cannot host system web views")
+        }
+        val ownerThread = desktopThreadId()
+        val webHost = PlatformWebViewHost(kind, surface.window.toLong(), surface.display.toLong(), dispatcher = queue,
+            scale = { if (kind == WebViewHostKind.MacOSView) 1f else size.third },
+            checkThread = { check(desktopThreadId() == ownerThread) { "Web views belong to the window thread" } })
+        webViewHost = webHost
+        val generation = DesktopRunner.windowGeneration()
+        accessibility = NativeUiAccessibilityBridge.open(
+            if (surface.kind == WgpuSurface.Kind.Xlib || surface.kind == WgpuSurface.Kind.Wayland) 0uL else surface.window,
+            generation, generation, options.title, runtime)
+        val appWindow = ApplicationWindow(scene, input, ownerScope, lifecycle, system = system, webViewHost = webHost, requestClose = {
             // Avoid reentrant destruction from a pointer/composition callback.
             if (closeRequested.compareAndSet(0, 1))
                 queue.dispatch(EmptyCoroutineContext, Runnable { closing = true })
@@ -103,6 +131,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         })
         bindings = SdlInput(api, input, scene, system::drop)
         openGraphics()
+        api.show(native)
         lifecycle.moveTo(LifecycleState.Created)
         created = true; application.create(appWindow)
         syncState(); draw(1f / 60)
@@ -143,6 +172,8 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         while (!closing) {
             dispatcher?.drain()
             if (closing) break
+            webViewHost?.pump()
+            if ((accessibility?.pollActions() ?: 0) > 0) forceDraw = true
             val now = desktopMonotonicMillis()
             val scene = checkNotNull(ui)
             val animate = scene.needsAnimationFrame || scene.isPointerActive || controller?.needsFrame == true
@@ -189,6 +220,20 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         val animated = scene.needsAnimationFrame || scene.isPointerActive || controller?.needsFrame == true
         val changed = controller?.update(seconds) == true
         scene.prepare(size.first / size.third, size.second / size.third, UiInsets())
+        memScoped {
+            val native = checkNotNull(nativeWindow)
+            val x = alloc<IntVar>(); val y = alloc<IntVar>(); val top = alloc<IntVar>(); val left = alloc<IntVar>()
+            val bottom = alloc<IntVar>(); val right = alloc<IntVar>()
+            sdl.position(native, x.ptr, y.ptr)
+            if (sdl.borders(native, top.ptr, left.ptr, bottom.ptr, right.ptr) != 0) { top.value = 0; left.value = 0 }
+            val coordinateScale = if (checkNotNull(gpu).capabilities.backend == WgpuBackend.Metal) 1f else size.third
+            accessibility?.setWindowMetrics(UiRect((x.value + left.value).toFloat(), (y.value + top.value).toFloat(),
+                logical.first.toFloat(), logical.second.toFloat()), coordinateScale,
+                lifecycle.state.value == LifecycleState.Resumed)
+        }
+        accessibility?.update(scene.semantics()) { request ->
+            scene.performAccessibilityAction(request).also { if (it) forceDraw = true }
+        }
         if (forceDraw || animated || changed || composition != scene.compositionCount || layout != scene.layoutCount) {
             scene.draw(GraphicsCanvas(graphics.beginFrame(scene.theme.colors.surface), { window?.resolveImage(it) },
                 scene.theme.colors.surfaceContainer), seconds)
@@ -209,6 +254,8 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         closing = true
         fun dispose(action: () -> Unit) { try { action() } catch (error: Throwable) { fail(error) } }
         dispose { lifecycle.moveTo(LifecycleState.Destroyed) }
+        dispose { accessibility?.close() }; accessibility = null
+        dispose { webViewHost?.dispose() }; webViewHost = null
         val system = services; services = null
         dispose { system?.close() }
         dispose { bindings?.focus(false); editing?.active(false) }

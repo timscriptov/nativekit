@@ -12,6 +12,8 @@ import com.mcal.ui.UiScope
 import com.mcal.ui.renderer.UiPixels
 import com.mcal.ui.runtime.UiScene
 import kotlinx.coroutines.CoroutineScope
+import com.mcal.webview.*
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** Application code and its screen belong in commonMain. The SDK owns the native window. */
 public interface NativeKitApplication {
@@ -20,7 +22,7 @@ public interface NativeKitApplication {
 }
 
 /** One activity/window owner, retained while its rendering surface is replaced. */
-@OptIn(AudioHostApi::class, MediaHostApi::class)
+@OptIn(AudioHostApi::class, MediaHostApi::class, WebViewHostApi::class)
 public class ApplicationWindow internal constructor(
     public val scene: UiScene,
     public val input: InputDispatcher,
@@ -31,6 +33,7 @@ public class ApplicationWindow internal constructor(
     requestAudioInput: suspend () -> Unit = {},
     prepareMedia: () -> Unit = {},
     public val system: SystemServices = UnavailableSystemServices,
+    internal val webViewHost: WebViewHost? = null,
     private val requestClose: () -> Unit,
 ) : LifecycleOwner {
     /** Pending media opens, decoders and players inherit the window lifetime. */
@@ -41,7 +44,8 @@ public class ApplicationWindow internal constructor(
     /** Window-owned system camera/microphone provider. No application platform adapter is needed. */
     public val capture: CaptureProvider = CaptureProvider(captureFactory)
     public val captureOwner: CaptureOwner = CaptureOwner(CoroutineScope(scope.coroutineContext + audio + media), lifecycle, capture)
-    public val scope: CoroutineScope = CoroutineScope(scope.coroutineContext + audio + media + captureOwner)
+    public val webViews: WebViewOwner = webViewHost?.let(::WebViewOwner) ?: WebViewOwner.unavailable()
+    public val scope: CoroutineScope = CoroutineScope(scope.coroutineContext + audio + media + captureOwner + webViews + (webViewHost ?: EmptyCoroutineContext))
     /** Optional dynamic RGBA sources, e.g. a decoded image or camera frame. */
     public var images: (String) -> UiPixels? = { null }
     public var onBack: () -> Boolean = { false }
