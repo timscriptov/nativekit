@@ -21,4 +21,7 @@ config.client = config.client || {};
 config.client.mocha = {...config.client.mocha, timeout: 240000};
 config.browserNoActivityTimeout = 240000;
 config.browserDisconnectTimeout = 20000;
+if (process.env.NATIVEKIT_WEBRTC_TRACE === "1") {
+    config.files.unshift({pattern: __dirname + "/../src/browserRuntimeTest/resources/webrtc-diagnostics.js", watched: false, included: true, served: true});
+}
 }
