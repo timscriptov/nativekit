@@ -33,6 +33,8 @@ final class NativeKitDocumentPicker {
     private final Result result;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    // Provider close may block. It must not block either the UI or the copy worker it unblocks.
+    private final ExecutorService canceller = Executors.newSingleThreadExecutor();
     private Request current;
     private boolean closed;
     private static final class Request {
@@ -42,10 +44,11 @@ final class NativeKitDocumentPicker {
         volatile InputStream stream;
         DragAndDropPermissions dragPermissions;
         Request(long token) { this.token = token; }
-        void cancel() {
+        void cancel(ExecutorService canceller) {
+            if (cancelled) return;
             cancelled = true;
             InputStream value = stream;
-            if (value != null) try { value.close(); } catch (Exception ignored) { }
+            if (value != null) canceller.execute(() -> { try { value.close(); } catch (Exception ignored) { } });
         }
     }
     private static final class Item {
@@ -153,17 +156,21 @@ final class NativeKitDocumentPicker {
     }
     void cancel(long token) {
         if (current != null && current.token == token) {
-            current.cancel();
+            current.cancel(canceller);
         }
     }
     void close() {
         if (closed) return;
         closed = true;
         activity.getWindow().getDecorView().setOnDragListener(null);
-        if (current != null) current.cancel();
+        if (current != null) current.cancel(canceller);
         current = null;
-        // The sentinel follows the copy task, including its posted cleanup callback.
-        worker.execute(() -> main.post(result::closed));
+        // The copy sentinel runs after copy/cleanup was posted. The cancellation sentinel
+        // runs after every potentially blocking provider close before reporting joined.
+        worker.execute(() -> {
+            canceller.execute(() -> main.post(result::closed));
+            canceller.shutdown();
+        });
         worker.shutdown();
     }
 }
