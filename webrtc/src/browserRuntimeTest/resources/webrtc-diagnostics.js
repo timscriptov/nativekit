@@ -1,6 +1,6 @@
 // Test-only counters: no SDP, ICE candidates, credentials, IDs or device data.
 (() => {
-  const counts = {tracksAudio:0,tracksVideo:0,polledAudio:0,polledVideo:0,unmutedAudio:0,unmutedVideo:0,audioCallbacks:0,audioNonSilent:0,videoFrames:0,phase0Frames:0,phase1Frames:0};
+  const counts = {tracksAudio:0,tracksVideo:0,polledAudio:0,polledVideo:0,unmutedAudio:0,unmutedVideo:0,audioCallbacks:0,audioNonSilent:0,videoFrames:0,phase0Frames:0,phase1Frames:0,sourceStarts:0,sourceNonSilent:0,sourceLate:0,sourceNotRunning:0,maxLeadMs:0};
   const stringify=JSON.stringify;
   JSON.stringify=function(value,...args) {
     if(value?.type==='track' && value.local===false && (value.kind==='audio'||value.kind==='video'))
@@ -34,6 +34,17 @@
       return node;
     };
   }
+  const start=AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start=function(when,...args) {
+    counts.sourceStarts++;
+    if(this.context.state!=='running')counts.sourceNotRunning++;
+    const lead=(Number(when || 0)-this.context.currentTime)*1000;
+    if(lead < -1)counts.sourceLate++;
+    counts.maxLeadMs=Math.max(counts.maxLeadMs,Math.round(lead));
+    const samples=this.buffer?.getChannelData(0);
+    if(samples?.length) {let energy=0;for(const value of samples)energy+=value*value;if(Math.sqrt(energy/samples.length)>0.02)counts.sourceNonSilent++;}
+    return start.call(this,when,...args);
+  };
   const draw=CanvasRenderingContext2D.prototype.drawImage;
   CanvasRenderingContext2D.prototype.drawImage=function(source,...args) {
     if(source instanceof HTMLVideoElement && source.readyState>=2)counts.videoFrames++;
@@ -51,14 +62,17 @@
     return result;
   };
   setInterval(async()=>{
-    const media={outAudio:0,outVideo:0,inAudio:0,inVideo:0,decodedVideo:0};
+    const media={outAudio:0,outVideo:0,inAudio:0,inVideo:0,decodedVideo:0,inAudioEnergy:0,inAudioSamples:0,concealedAudio:0};
     for(const peer of peers) try {
       const report=await peer.getStats();
       report.forEach(entry=>{
         const kind=entry.kind||entry.mediaType;
         if(entry.type==='outbound-rtp' && kind==='audio')media.outAudio+=entry.packetsSent||0;
         if(entry.type==='outbound-rtp' && kind==='video')media.outVideo+=entry.packetsSent||0;
-        if(entry.type==='inbound-rtp' && kind==='audio')media.inAudio+=entry.packetsReceived||0;
+        if(entry.type==='inbound-rtp' && kind==='audio'){
+          media.inAudio+=entry.packetsReceived||0;media.inAudioEnergy+=entry.totalAudioEnergy||0;
+          media.inAudioSamples+=entry.totalSamplesReceived||0;media.concealedAudio+=entry.concealedSamples||0;
+        }
         if(entry.type==='inbound-rtp' && kind==='video'){media.inVideo+=entry.packetsReceived||0;media.decodedVideo+=entry.framesDecoded||0;}
       });
     } catch (_) {}
