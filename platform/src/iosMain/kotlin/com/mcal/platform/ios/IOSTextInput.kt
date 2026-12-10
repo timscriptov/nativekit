@@ -24,6 +24,8 @@ internal class IOSTextInput(private val parent: UIView, private val changed: () 
     private var disposed = false
     private var readOnly = false
     private var singleLine = false
+    private var sensitive = false
+    private var bounds = UiRect(0f, 0f, 1f, 1f)
 
     override fun open(key: String, text: String, bounds: UiRect) = open(key, text, bounds, false, false, false)
     override fun open(key: String, text: String, bounds: UiRect, sensitive: Boolean, singleLine: Boolean, readOnly: Boolean) {
@@ -38,15 +40,24 @@ internal class IOSTextInput(private val parent: UIView, private val changed: () 
             mirror = view; delegate = listener; this.key = key; epoch = null; sequence = 0
             mutating = true; try { view.text = text } finally { mutating = false }
         }
-        this.readOnly = readOnly; this.singleLine = singleLine
+        this.readOnly = readOnly; this.singleLine = singleLine; this.sensitive = sensitive; this.bounds = bounds
         val view = checkNotNull(mirror)
         view.secureTextEntry = sensitive; view.editable = !readOnly
         view.frame = CGRectMake(bounds.x.toDouble(), bounds.y.toDouble(), 1.0, 1.0)
         if (readOnly) view.resignFirstResponder()
     }
     override fun updateEditingState(key: String, state: UiTextEditingState, onSubmit: () -> Unit, onEdit: (UiTextEdit) -> Unit) {
-        val view = mirror ?: return
+        var view = mirror ?: return
         if (disposed || key != this.key) return
+        if (epoch != null && epoch != state.epoch) {
+            val wasFirstResponder = view.isFirstResponder()
+            retire()
+            // A reentrant focus change during composition commit owns the newer session.
+            if (this.key != null && this.key != key) return
+            open(key, state.text, bounds, sensitive, singleLine, readOnly)
+            view = mirror ?: return
+            if (wasFirstResponder && !readOnly) view.becomeFirstResponder()
+        }
         if (epoch != state.epoch) { epoch = state.epoch; sequence = 0 }
         this.onSubmit = onSubmit; this.onEdit = onEdit
         if (state.acknowledgedEdit < sequence) return
