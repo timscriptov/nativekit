@@ -14,9 +14,11 @@ internal actual fun desktopMonotonicMillis(): Long = GetTickCount64().toLong()
 internal actual suspend fun desktopNotify(title: String, body: String): Unit =
     throw SystemServiceUnavailableException("Windows notifications are unavailable")
 internal actual fun desktopNotificationPermission(): PermissionStatus = PermissionStatus.Unavailable
-internal actual fun desktopPickerParent(sdl: Sdl, window: COpaquePointer): String = ""
-internal actual suspend fun desktopPickPaths(parent: String, options: com.mcal.platform.FilePickerOptions): List<String> =
-    throw SystemServiceUnavailableException("Windows file picking is unavailable")
+internal actual fun desktopPickerParent(sdl: Sdl, window: COpaquePointer): String = memScoped {
+    val info = alloc<nk_sdl_wm_windows>(); sdl.windowInfo(window, info.ptr, info.version.ptr)
+    check(info.subsystem == 1) { "SDL2 did not provide a Win32 window" }
+    checkNotNull(info.info.win.window).rawValue.toLong().toString()
+}
 internal actual fun desktopRuntimePath(directory: String): String = windowsAbsolutePath("$directory/nativekit_runtime.dll")
 internal actual fun desktopRecoveryBackend(current: WgpuBackend): WgpuBackend = when (current) {
     WgpuBackend.DirectX12 -> WgpuBackend.Vulkan
