@@ -1,0 +1,11 @@
+[package]
+name = "nativekit-image"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+
+[lib]
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[dependencies]
+image = { version = "=0.25.8", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
