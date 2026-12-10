@@ -14,13 +14,20 @@ internal class DesktopServices(private val sdl: Sdl, private val scope: Coroutin
     private val nativeWindow: COpaquePointer) : SystemServices by UnavailableSystemServices {
     private var closed = false
     private var opening = 0
+    private var notificationInstalled = false
     private val pickers = mutableSetOf<Job>()
-    val hasPendingPickers: Boolean get() = pickers.isNotEmpty()
+    private val notifications = mutableSetOf<Job>()
+    val hasPendingServices: Boolean get() = pickers.isNotEmpty() || notifications.isNotEmpty()
     private val drops = Channel<PickedFile>(32, onUndeliveredElement = { file ->
         scope.launch(start = CoroutineStart.UNDISPATCHED) { withContext(NonCancellable) { file.closeAndJoin() } }
     })
     override val droppedFiles = drops.receiveAsFlow()
-    fun close() { if (!closed) { closed = true; pickers.toList().forEach { it.cancel() }; drops.cancel() } }
+    fun close() {
+        if (!closed) {
+            closed = true; pickers.toList().forEach { it.cancel() }; notifications.toList().forEach { it.cancel() }; drops.cancel()
+            if (notificationInstalled) desktopCloseNotifications(sdl, nativeWindow)
+        }
+    }
     override suspend fun pickFiles(options: FilePickerOptions): List<PickedFile> {
         var result: List<PickedFile>? = null
         try {
@@ -78,8 +85,14 @@ internal class DesktopServices(private val sdl: Sdl, private val scope: Coroutin
         check(sdl.openUrl(url.cstr.ptr) == 0) { sdl.message() }
     }
     override suspend fun notify(notification: SystemNotification) {
-        check(!closed) { "Window is closed" }
-        desktopNotify(notification.title, notification.body)
+        withContext(checkNotNull(scope.coroutineContext[ContinuationInterceptor])) {
+            check(!closed) { "Window is closed" }
+            val job = Job(currentCoroutineContext()[Job]); notifications.add(job)
+            try {
+                withContext(job) { desktopNotify(sdl, nativeWindow, notification.title, notification.body, notificationInstalled) }
+                notificationInstalled = true
+            } finally { notifications.remove(job); job.complete() }
+        }
     }
     override suspend fun requestPermission(permission: SystemPermission): PermissionStatus {
         check(!closed) { "Window is closed" }

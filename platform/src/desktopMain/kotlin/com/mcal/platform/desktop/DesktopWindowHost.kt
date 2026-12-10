@@ -219,7 +219,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         // Keep the owner queue and system libraries alive while finalizers suspend/resume.
         val job = scope?.coroutineContext?.get(Job)
         while (job != null && !job.isCompleted) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
-        while (system?.hasPendingPickers == true) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
+        while (system?.hasPendingServices == true) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
         dispose { dispatcher?.drain() }
         dispose { window?.clearImageCache() }
         dispose { ui?.focus(null) }

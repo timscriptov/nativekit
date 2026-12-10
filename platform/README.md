@@ -11,8 +11,8 @@ permission, show notifications, select documents and receive dropped files, copy
 up to 16 files and 256 MiB in total into owned private cache files; Linux and
 Windows desktop hosts can open links and receive dropped files through SDL;
 Linux also sends notifications and selects files through desktop services over
-the session D-Bus. Windows selects files through a native dialog; MIME filters
-are not yet supported there. Wayland picker dialogs currently have no exported
+the session D-Bus. Windows selects files through a native dialog and displays
+tray notifications; MIME filters are not yet supported there. Wayland picker dialogs currently have no exported
 parent window handle. Other host services are incomplete; unavailable operations report that
 condition instead of reporting success. Browser prompts and link opening are
 subject to browser permission and user-activation rules. Each selected or
