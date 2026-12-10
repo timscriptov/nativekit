@@ -122,7 +122,7 @@ class LinuxWindowTest {
         assertEquals(Key.Digit5, gtkKey('5'.code)); assertEquals(Key.Enter, gtkKey(0xff8d))
         assertEquals(Key.Left, gtkKey(0xff51)); assertEquals(Key.F12, gtkKey(0xffc9))
         assertEquals(Key.Unknown, gtkKey(0x1008ff12))
-        assertEquals(Modifiers(shift = true, control = true, alt = true, meta = true), gtkModifiers(1u or 4u or 8u or (1u shl 26)))
+        assertEquals(Modifiers(shift = true, control = true, alt = true, meta = true), gtkModifiers(1u or 2u or 4u or 8u))
     }
 
     @Test fun portalUrisDecodeUtf8AndRejectRemoteOrMalformedPaths() {

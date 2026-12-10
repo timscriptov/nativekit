@@ -1,0 +1,3 @@
+headers = nativekit_gtk_host.h
+headerFilter = nativekit_gtk_host.h
+package = com.mcal.platform.gtk

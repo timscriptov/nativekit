@@ -40,8 +40,11 @@ internal object DesktopRunner {
         return value.toLong()
     }
     fun run(application: NativeKitApplication, options: DesktopWindowOptions) {
+        exclusive { DesktopWindowHost(application, options).run() }
+    }
+    fun <T> exclusive(block: () -> T): T {
         check(running.compareAndSet(0, 1)) { "A NativeKit desktop event loop is already running" }
-        try { DesktopWindowHost(application, options).run() }
+        try { return block() }
         finally { running.store(0) }
     }
 }

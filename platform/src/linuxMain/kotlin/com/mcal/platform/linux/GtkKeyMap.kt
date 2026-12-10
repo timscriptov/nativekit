@@ -34,7 +34,7 @@ internal fun gtkKey(keyval: Int): Key {
 
 internal fun gtkModifiers(state: UInt): Modifiers = Modifiers(
     shift = state and 1u != 0u,
-    control = state and 4u != 0u,
-    alt = state and 8u != 0u,
-    meta = state and ((1u shl 26) or (1u shl 28)) != 0u,
+    control = state and 2u != 0u,
+    alt = state and 4u != 0u,
+    meta = state and 8u != 0u,
 )
