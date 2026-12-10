@@ -16,7 +16,7 @@ export async function openWebRtc(optionsJson) {
   if (!Number.isInteger(maxPeers) || maxPeers<1 || maxPeers>64 || !Number.isInteger(maxTracks) || maxTracks<1 || maxTracks>32 || !Number.isInteger(capacity) || capacity<8 || capacity>4096) throw fail('Configuration','Invalid WebRTC limits');
   const maximum=options.maximumBufferBytes,encoded=options.maximumEncodedFrameBytes;
   if(!Number.isSafeInteger(maximum)||maximum<1048576||maximum>1073741824||!Number.isSafeInteger(encoded)||encoded<1024||encoded>16777216)throw fail('Configuration','Invalid WebRTC buffer limits');
-  let used=0;
+  let used=0,activeSources=0;
   const acquire=(t,bytes)=>{
     if(!Number.isSafeInteger(bytes)||bytes<0||bytes>maximum-used)return null;
     const lease={owner:t,bytes,active:true};used+=bytes;(t.leases ||= new Set()).add(lease);return lease;
@@ -24,7 +24,7 @@ export async function openWebRtc(optionsJson) {
   const release=lease=>{if(lease?.active){lease.active=false;used-=lease.bytes;lease.owner.leases.delete(lease);}};
   const size=(width,height)=>{if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||width>1920||height>1920||width*height>1920*1920)throw fail('Limit','Invalid video dimensions');return width*height*4;};
   const get=id => { const p=peers.get(id); if(!p || p.closed) throw fail('Closed','Peer connection is closed'); return p; };
-  const stopTrack=t => { t.stopped=true;if(t.processor)t.processor.onaudioprocess=null;for(const node of t.nodes||[]){node.onended=null;try{node.stop();}catch{}try{node.disconnect();}catch{}}t.nodes?.clear();try { t.native?.stop(); } catch {} try {t.processor?.disconnect();t.source?.disconnect();t.destination?.disconnect();} catch {} if(t.video){t.video.pause();t.video.srcObject=null;} if(t.audioElement){t.audioElement.pause();t.audioElement.srcObject=null;} if(t.canvas){t.canvas.width=0;t.canvas.height=0;}t.audio?.splice(0);for(const lease of t.leases||[])release(lease); };
+  const stopTrack=t => { t.stopped=true;if(t.processor)t.processor.onaudioprocess=null;for(const node of t.nodes||[]){node.onended=null;try{node.stop();}catch{}try{node.disconnect();}catch{}activeSources--;}t.nodes?.clear();try { t.native?.stop(); } catch {} try {t.processor?.disconnect();t.source?.disconnect();t.destination?.disconnect();} catch {} if(t.video){t.video.pause();t.video.srcObject=null;} if(t.audioElement){t.audioElement.pause();t.audioElement.srcObject=null;} if(t.canvas){t.canvas.width=0;t.canvas.height=0;}t.audio?.splice(0);for(const lease of t.leases||[])release(lease); };
   const dispose=p => {
     if(p.closed)return p.closePromise; p.closed=true;
     p.pc.onicecandidate=p.pc.onconnectionstatechange=p.pc.oniceconnectionstatechange=p.pc.onicegatheringstatechange=p.pc.onsignalingstatechange=p.pc.ontrack=p.pc.onnegotiationneeded=null;
@@ -147,14 +147,15 @@ export async function openWebRtc(optionsJson) {
       if(channels<1||channels>2||samples.length%channels||samples.length>4800*channels)throw fail('Configuration','Invalid PCM block');
       const ctx=context(p);if(ctx.state!=='running')throw fail('ActivationRequired','Audio requires user activation');
       const now=ctx.currentTime,start=Math.max(now,t.nextAudio);if(start-now>0.1)return false;
+      if(activeSources>=256 || (t.nodes?.size||0)>=64)return false;
       const frames=samples.length/channels,lease=acquire(t,samples.length*4);if(!lease)return false;
       let node;
       try {
         const buffer=ctx.createBuffer(channels,frames,48000);
         for(let c=0;c<channels;c++){const out=buffer.getChannelData(c);for(let n=0;n<frames;n++){const v=samples[n*channels+c];if(!Number.isFinite(v))throw fail('Configuration','Non-finite PCM');out[n]=Math.max(-1,Math.min(1,v));}}
-        node=ctx.createBufferSource();node.buffer=buffer;node.connect(t.destination);(t.nodes ||= new Set()).add(node);
-        node.onended=()=>{t.nodes.delete(node);try{node.disconnect();}finally{release(lease);}};node.start(start);t.nextAudio=start+frames/48000;return true;
-      }catch(e){if(node){t.nodes?.delete(node);try{node.disconnect();}catch{}}release(lease);throw e;}
+        node=ctx.createBufferSource();node.buffer=buffer;node.connect(t.destination);(t.nodes ||= new Set()).add(node);activeSources++;
+        node.onended=()=>{if(t.nodes.delete(node))activeSources--;try{node.disconnect();}finally{release(lease);}};node.start(start);t.nextAudio=start+frames/48000;return true;
+      }catch(e){if(node){if(t.nodes?.delete(node))activeSources--;try{node.disconnect();}catch{}}release(lease);throw e;}
     },
     readAudio(id,track) {
       const p=get(id),t=p.tracks.get(track);if(!t||t.local||t.native.kind!=='audio')throw fail('Configuration','Not a remote audio track');
@@ -192,6 +193,7 @@ export async function openWebRtc(optionsJson) {
     readVideo(id,track) {
       const p=get(id),t=p.tracks.get(track);if(!t?.video)throw fail('Configuration','Not a remote video track');
       const v=t.video,w=v.videoWidth,h=v.videoHeight;if(!w||!h||v.readyState<2)return null;
+      if(!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1||w>1920||h>1920||w*h>1920*1920)return {error:'Remote video frame exceeds configured bounds'};
       const bytes=size(w,h);
       if(t.canvas.width!==w||t.canvas.height!==h||!t.canvasLease){
         const replacement=acquire(t,bytes);if(!replacement)return {error:'WebRTC media buffer budget exceeded'};
