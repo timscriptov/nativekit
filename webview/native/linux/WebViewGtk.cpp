@@ -1,4 +1,5 @@
 #include "nativekit_webview.h"
+#include "nativekit_gtk_host.h"
 #include <gtk/gtk.h>
 #include <webkit2/webkit2.h>
 #include <memory>
@@ -19,8 +20,11 @@ struct State {
         double right=clipped?std::min(x+width,cx+cw):x+width,bottom=clipped?std::min(y+height,cy+ch):y+height;
         gtk_fixed_move(parent,GTK_WIDGET(container),int(left),int(top));
         gtk_widget_set_size_request(GTK_WIDGET(container),int(std::max(0.0,right-left)),int(std::max(0.0,bottom-top)));
+        GtkAllocation allocation{int(left),int(top),int(std::max(1.0,right-left)),int(std::max(1.0,bottom-top))};
+        gtk_widget_size_allocate(GTK_WIDGET(container),&allocation);
         gtk_layout_move(container,GTK_WIDGET(view),int(x-left),int(y-top));
         gtk_widget_set_size_request(GTK_WIDGET(view),int(width),int(height));
+        nk_gtk_host_overlay_changed(reinterpret_cast<uintptr_t>(parent));
     }
     nk_webview_navigation navigation = nullptr;
     nk_webview_event event = nullptr;
@@ -103,6 +107,8 @@ nk_webview *nk_webview_create(int kind, uintptr_t parent, uintptr_t, int javascr
     if (kind != NK_WEBVIEW_GTK || !parent || !GTK_IS_FIXED(reinterpret_cast<void *>(parent))) {
         lastError = "WebKitGTK requires the SDK GTK container host (X11 or Wayland)"; return nullptr;
     }
+    auto children=gtk_container_get_children(GTK_CONTAINER(parent));auto count=g_list_length(children);g_list_free(children);
+    if(count>=256){lastError="GTK WebView owner has reached its 256-view limit";return nullptr;}
     auto s = std::make_shared<State>(); s->parent = GTK_FIXED(parent); s->javascript = javascript;
     s->navigation = navigation; s->event = event; s->userdata = userdata;
     WebKitWebContext *context = privateBrowsing ? webkit_web_context_new_ephemeral() : webkit_web_context_get_default();
@@ -136,7 +142,7 @@ int nk_webview_back(nk_webview *v) { auto s=v->state; if (!webkit_web_view_can_g
 int nk_webview_forward(nk_webview *v) { auto s=v->state; if (!webkit_web_view_can_go_forward(s->view)) return 0; webkit_web_view_go_forward(s->view); return 1; }
 void nk_webview_bounds(nk_webview *v,double x,double y,double w,double h){auto s=v->state;s->x=x;s->y=y;s->width=w;s->height=h;s->layout();}
 void nk_webview_clip(nk_webview *v,double x,double y,double w,double h,int enabled){auto s=v->state;s->cx=x;s->cy=y;s->cw=w;s->ch=h;s->clipped=enabled;s->layout();}
-void nk_webview_visible(nk_webview *v,int show){if(show)gtk_widget_show(GTK_WIDGET(v->state->container));else gtk_widget_hide(GTK_WIDGET(v->state->container));}
+void nk_webview_visible(nk_webview *v,int show){auto s=v->state;if(show)gtk_widget_show(GTK_WIDGET(s->container));else gtk_widget_hide(GTK_WIDGET(s->container));nk_gtk_host_overlay_changed(reinterpret_cast<uintptr_t>(s->parent));}
 void nk_webview_focus(nk_webview *v){gtk_widget_grab_focus(GTK_WIDGET(v->state->view));}
 void nk_webview_clear_focus(nk_webview *v){auto top=gtk_widget_get_toplevel(GTK_WIDGET(v->state->view));if(GTK_IS_WINDOW(top))gtk_window_set_focus(GTK_WINDOW(top),nullptr);}
 void nk_webview_evaluate(nk_webview *v, uint64_t token, const char *script) {
@@ -155,7 +161,7 @@ void nk_webview_close(nk_webview *v) {
     auto scripts=std::move(s->scripts); s->scripts.clear();
     for(auto &entry:scripts){g_cancellable_cancel(entry.second);g_object_unref(entry.second);}
     auto view=s->view; s->view=nullptr;
-    webkit_web_view_stop_loading(view); gtk_widget_destroy(GTK_WIDGET(s->container)); g_object_unref(view);
+    webkit_web_view_stop_loading(view); gtk_widget_destroy(GTK_WIDGET(s->container)); g_object_unref(view);nk_gtk_host_overlay_changed(reinterpret_cast<uintptr_t>(s->parent));
 }
 int nk_webview_finished(nk_webview *v){return v->state->active==0;}
 void nk_webview_destroy(nk_webview *v){if(!v->state->closed)nk_webview_close(v);if(nk_webview_finished(v))delete v;}
