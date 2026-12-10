@@ -43,5 +43,7 @@ tasks.processResources {
     from(rootProject.file("runtime/native-artifacts.properties")) { rename { "nativekit-runtime.properties" } }
     from(pluginVersion.flatMap { it.destinationFile })
     from(rootProject.file("platform/src/androidHost/java")) { into("nativekit/android") }
+    from(rootProject.file("ui/src/androidHost/java")) { into("nativekit/android") }
+    from(rootProject.file("webview/src/androidHost/java")) { into("nativekit/android") }
 }
 tasks.test { systemProperty("nativekit.sourceRoot", rootProject.projectDir.absolutePath) }

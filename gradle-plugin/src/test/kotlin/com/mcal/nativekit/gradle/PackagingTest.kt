@@ -52,6 +52,7 @@ class PackagingTest {
         task.notifications.set(false); task.generate()
         assertFalse("POST_NOTIFICATIONS" in manifest.readText())
         for (name in androidHostSources) assertTrue(File(task.directory.get().asFile,"java/com/mcal/nativekit/launcher/$name.java").isFile)
+        assertTrue(File(task.directory.get().asFile, "java/com/mcal/nativekit/webview/NativeKitWebView.java").isFile)
     }
     @Test fun launcherEscapesLabelsAndRequiresAClassNameRatherThanInjectedCode() {
         val project = ProjectBuilder.builder().build()

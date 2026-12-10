@@ -24,6 +24,8 @@ pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *c
     use nativekit_renderer::native::*;
     use nativekit_text::*;
     use nativekit_zip::*;
+    use nativekit_ui_accessibility::*;
+    use nativekit_webrtc::*;
     if name.is_null() || length == 0 || length > 128 {
         return std::ptr::null();
     }
@@ -55,6 +57,7 @@ pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *c
         nk_text_destroy,
         nk_text_add_font,
         nk_text_layout,
+        nk_text_layout_options,
         nk_text_layout_destroy,
         nk_text_metrics,
         nk_text_glyphs,
@@ -62,8 +65,30 @@ pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *c
         nk_text_caret,
         nk_text_hit,
         nk_text_selection,
+        nk_text_attachments,
         nk_text_glyph,
         nk_text_raster,
+        nk_ui_a11y_abi_version,
+        nk_ui_a11y_last_error,
+        nk_ui_a11y_create,
+        nk_ui_a11y_update,
+        nk_ui_a11y_poll,
+        nk_ui_a11y_dispose,
+        nk_webrtc_abi_version,
+        nk_webrtc_open,
+        nk_webrtc_request,
+        nk_webrtc_job_poll,
+        nk_webrtc_job_cancel,
+        nk_webrtc_job_release,
+        nk_webrtc_event,
+        nk_webrtc_peer_close,
+        nk_webrtc_close,
+        nk_webrtc_write_encoded,
+        nk_webrtc_read_rtp,
+        nk_webrtc_write_audio,
+        nk_webrtc_write_video,
+        nk_webrtc_read_audio,
+        nk_webrtc_read_video,
         nk_qr_abi_version,
         nk_qr_last_error,
         nk_qr_encode,
@@ -175,6 +200,21 @@ pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *c
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    #[test]
+    fn new_engines_are_reachable_through_the_combined_runtime() {
+        for manifest in [
+            include_str!("../../text/native/exports.txt"),
+            include_str!("../../ui/native/exports.txt"),
+            include_str!("../../webrtc/native/exports.txt"),
+        ] {
+            for name in manifest.lines().filter(|name| !name.is_empty()) {
+                assert!(
+                    !unsafe { super::nk_runtime_lookup(name.as_ptr(), name.len()) }.is_null(),
+                    "Combined runtime omitted {name}",
+                );
+            }
+        }
+    }
     use super::*;
     #[test]
     fn engines_remain_reachable_through_the_shared_binary() {

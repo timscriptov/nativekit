@@ -14,6 +14,9 @@ import groovy.json.JsonOutput
 
 plugins { alias(libs.plugins.kotlin.multiplatform) }
 val usePrebuiltSdlInterop = providers.gradleProperty("usePrebuiltSdlInterop").orNull == "true"
+val linuxHostVariant = providers.gradleProperty("nativekit.linuxHost").orElse("sdl").get().also {
+    require(it in setOf("sdl", "gtk")) { "nativekit.linuxHost must be sdl or gtk" }
+}
 val sdkKotlinCompilerVersion = libs.versions.kotlin.get()
 val sdlPins = Properties().apply { rootProject.file("runtime/native-artifacts.properties").inputStream().use(::load) }
 val verifyDesktopPublications = tasks.register("verifyDesktopPublications") {
@@ -23,7 +26,7 @@ val verifyDesktopPublications = tasks.register("verifyDesktopPublications") {
 tasks.register("verifyLinuxPublications") { dependsOn(verifyDesktopPublications) }
 kotlin {
     targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().matching {
-        it.name == "linuxX64" || it.name == "linuxArm64" || it.name == "mingwX64"
+        it.name in setOf("linuxX64", "linuxArm64", "mingwX64", "macosArm64", "macosX64")
     }.configureEach {
         val targetName = name
         val definitionName = if (targetName == "mingwX64") "sdl2-windows" else "sdl2"
@@ -34,7 +37,7 @@ kotlin {
             definitionFile.set(project.file("src/nativeInterop/cinterop/$definitionName.def"))
             includeDirs(project.file("src/nativeInterop/include"))
         }
-        if (usePrebuiltSdlInterop) {
+        if (usePrebuiltSdlInterop && !targetName.startsWith("macos")) {
             evaluationDependsOn(":runtime")
             val fetch = rootProject.project(":runtime").tasks.named("fetch${targetName.replaceFirstChar(Char::uppercaseChar)}SdlInterop")
             val archive = providers.provider { fetch.get().outputs.files.singleFile }
@@ -210,24 +213,36 @@ kotlin {
         api(project(":capture"))
         api(project(":audio"))
         api(project(":media"))
+        api(project(":webview"))
+        api(project(":savedstate"))
         api(libs.coroutines)
     }
     sourceSets.matching { it.name == "wasmJsMain" }.configureEach { dependencies { implementation(libs.kotlinx.browser) } }
     sourceSets.getByName("commonTest").dependencies { implementation(libs.coroutines.test); implementation(libs.atomicfu) }
     val desktopTargets = targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
-        .filter { it.name in setOf("linuxX64", "linuxArm64", "mingwX64") }
+        .filter { it.name in setOf("linuxX64", "linuxArm64", "mingwX64", "macosArm64", "macosX64") }
     if (desktopTargets.isNotEmpty()) {
         val common = sourceSets.getByName("commonMain")
         val native = sourceSets.maybeCreate("nativeMain").apply { if (common !in dependsOn) dependsOn(common) }
         val desktop = sourceSets.maybeCreate("desktopMain").apply { dependsOn(native) }
         if (desktopTargets.any { it.name.startsWith("linux") }) {
             val linux = sourceSets.maybeCreate("linuxMain").apply { dependsOn(desktop) }
+            val host = sourceSets.maybeCreate(if (linuxHostVariant == "gtk") "linuxGtkMain" else "linuxSdlMain").apply {
+                dependsOn(linux)
+            }
             desktopTargets.filter { it.name.startsWith("linux") }.forEach {
                 val leaf = it.compilations.getByName("main").defaultSourceSet
-                if (linux !in leaf.dependsOn) leaf.dependsOn(linux)
+                if (host !in leaf.dependsOn) leaf.dependsOn(host)
+                if (linuxHostVariant == "gtk") it.compilations.getByName("main").cinterops.create("gtkHost") {
+                    definitionFile.set(project.file("src/nativeInterop/cinterop/gtk-host.def"))
+                    includeDirs(rootProject.file("webview/native/linux"))
+                }
             }
         }
         desktopTargets.filter { it.name == "mingwX64" }.forEach { it.compilations.getByName("main").defaultSourceSet.dependsOn(desktop) }
+        desktopTargets.filter { it.name.startsWith("macos") }.forEach {
+            sourceSets.getByName("macosMain").dependsOn(desktop)
+        }
     }
     if (providers.gradleProperty("linuxHostTests").orNull == "true" && targets.findByName("linuxX64") != null) {
         sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/linuxHostTest/kotlin")

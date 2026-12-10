@@ -33,7 +33,7 @@ public abstract class NativeKitApplicationExtension {
 }
 
 internal val androidHostSources = listOf("NativeKitActivity", "NativeKitEditSession",
-    "NativeKitPermissionQueue", "NativeKitCapturePermissions", "NativeKitDocumentPicker", "NativeKitAudioFocus")
+    "NativeKitPermissionQueue", "NativeKitCapturePermissions", "NativeKitDocumentPicker", "NativeKitAudioFocus", "NativeKitAccessibility")
 
 internal fun nativeKitVersion(): String = Properties().apply {
     NativeKitApplicationPlugin::class.java.getResourceAsStream("/nativekit-version.properties")!!.use(::load)
@@ -108,9 +108,15 @@ public abstract class GenerateAndroidLauncher : DefaultTask() {
                 parentFile.mkdirs(); writeText(source)
             }
         }
+        val webViewPath = "com/mcal/nativekit/webview/NativeKitWebView.java"
+        val webViewSource = checkNotNull(GenerateAndroidLauncher::class.java.getResourceAsStream("/nativekit/android/$webViewPath")) {
+            "Missing NativeKit Android WebView host"
+        }.use { it.reader(Charsets.UTF_8).readText() }
+        File(root, "java/$webViewPath").apply { parentFile.mkdirs(); writeText(webViewSource) }
         File(root, "nativekit-android.pro").writeText("""
             # Called through JNI from the native application library.
             -keep class com.mcal.nativekit.launcher.NativeKitActivity { *; }
+            -keep class com.mcal.nativekit.webview.NativeKitWebView { *; }
         """.trimIndent() + "\n")
         val escaped = label.get().replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")

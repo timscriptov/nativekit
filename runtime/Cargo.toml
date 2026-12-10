@@ -19,6 +19,8 @@ nativekit-zip = { path = "../zip/native" }
 nativekit-net = { path = "../net/native" }
 nativekit-audio = { path = "../audio/native" }
 nativekit-media = { path = "../media/native" }
+nativekit-ui-accessibility = { path = "../ui/native" }
+nativekit-webrtc = { path = "../webrtc/native" }
 
 # Cargo applies dependency patches only from the top-level workspace. Keep the
 # media source's bounded IO and precise Opus container fixes in this runtime.

@@ -192,7 +192,7 @@ public class NativeKitBrowserPlugin : Plugin<Project> {
                 add(dependencies.create("com.github.timscriptov.nativekit:rhi:$version:wasm-resources@jar"))
                 add(dependencies.create("com.github.timscriptov.nativekit:text:$version:wasm-resources@jar"))
                 add(dependencies.create("com.github.timscriptov.nativekit:text:$version:resources@jar"))
-                for (optional in listOf("qr", "zip", "media")) if (optional in modules) {
+                for (optional in listOf("qr", "zip", "media", "webrtc")) if (optional in modules) {
                     add(dependencies.create("com.github.timscriptov.nativekit:$optional:$version:resources@jar"))
                 }
             }
@@ -209,12 +209,14 @@ public class NativeKitBrowserPlugin : Plugin<Project> {
                 "nativekit/text/nativekit-text.wasm", "nativekit/text/nativekit-text-engine.mjs",
                 "fonts/Inter.ttf", "fonts/JetBrainsMono-Regular.ttf", "fonts/NotoSerif.ttf",
                 "fonts/NotoSansArabic.ttf", "fonts/NotoSansHebrew.ttf",
-            ) + if ("media" in modules) listOf(
+            ) + (if ("media" in modules) listOf(
                 "nativekit/media/nativekit-media.mjs", "nativekit/media/nativekit-media-worker.mjs",
                 "nativekit/media/nativekit-media-engine.mjs", "nativekit/media/nativekit-video-color.mjs", "nativekit/media/nativekit-media.wasm",
                 "nativekit/media/LICENSE.txt", "nativekit/media/SOURCE.txt", "nativekit/media/Cargo.lock",
                 "nativekit/media/licenses/dependencies.json",
-            ) else emptyList() })
+            ) else emptyList()) + (if ("webrtc" in modules) listOf(
+                "nativekit/webrtc/nativekit-webrtc.mjs",
+            ) else emptyList()) })
             it.directory.set(layout.buildDirectory.dir("generated/nativekit/browser-resources"))
         }
         main.defaultSourceSet.resources.srcDir(prepare.flatMap { it.directory })
