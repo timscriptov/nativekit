@@ -160,6 +160,136 @@ async fn ffi_request(runtime: u64, value: Value) -> Value {
     let bytes = serde_json::to_vec(&value).unwrap();
     job_value(unsafe { nk_webrtc_request(runtime, bytes.as_ptr(), bytes.len()) }).await
 }
+fn assert_decoded_offer_codecs(description: &Value) {
+    let sdp = description["sdp"].as_str().expect("Missing offer SDP");
+    let mut kind = "";
+    let mut audio = false;
+    let mut opus_parameters = false;
+    let mut video = false;
+    let mut h264_packetization_one = false;
+    for line in sdp.lines() {
+        if line.starts_with("m=audio ") { kind = "audio"; }
+        else if line.starts_with("m=video ") { kind = "video"; }
+        else if line.starts_with("m=") { kind = ""; }
+        if let Some(value) = line.strip_prefix("a=rtpmap:") {
+            let codec = value.split_whitespace().nth(1).unwrap_or("").to_ascii_lowercase();
+            match kind {
+                "audio" => { assert!(codec.starts_with("opus/48000/"), "Unexpected decoded audio codec"); audio = true; }
+                "video" => { assert!(codec.starts_with("h264/90000"), "Unexpected decoded video codec"); video = true; }
+                _ => {}
+            }
+        }
+        if kind == "video" && line.starts_with("a=fmtp:") && line.contains("packetization-mode=1") && line.contains("profile-level-id=") {
+            h264_packetization_one = true;
+        }
+        if kind == "audio" && line.starts_with("a=fmtp:") && line.contains("minptime=10") && line.contains("useinbandfec=1") {
+            opus_parameters = true;
+        }
+    }
+    assert!(audio && video && opus_parameters && h264_packetization_one, "Decoded codec offer is incomplete");
+}
+
+fn video_section_for_track<'a>(offer: &'a Value, track: &str) -> &'a str {
+    let sdp = offer["sdp"].as_str().expect("Missing offer SDP");
+    let marker = format!("msid:nativekit {track}");
+    sdp.split("\nm=")
+        .skip(1)
+        .filter_map(|section| section.strip_prefix("video "))
+        .find(|section| section.contains(&marker))
+        .expect("Video sender m-line is missing")
+}
+fn video_section_mid(section: &str) -> &str {
+    section.lines().find_map(|line| line.trim().strip_prefix("a=mid:"))
+        .expect("Video m-line has no mid")
+}
+fn video_section_for_mid<'a>(offer: &'a Value, mid: &str) -> &'a str {
+    let sdp = offer["sdp"].as_str().expect("Missing offer SDP");
+    sdp.split("\nm=").skip(1).filter_map(|section| section.strip_prefix("video "))
+        .find(|section| video_section_mid(section) == mid)
+        .expect("Retained video m-line is missing")
+}
+fn assert_h264_section(section: &str) {
+    let codecs: Vec<_> = section.lines().filter_map(|line| {
+        line.strip_prefix("a=rtpmap:")?.split_whitespace().nth(1)
+    }).collect();
+    assert!(!codecs.is_empty() && codecs.iter().all(|codec| codec.eq_ignore_ascii_case("H264/90000")), "Raw video m-line advertised an unsupported codec");
+    assert!(section.lines().any(|line| line.starts_with("a=fmtp:") && line.contains("packetization-mode=1") && line.contains("profile-level-id=")), "H264 packetization/profile parameters disappeared");
+    assert!(section.lines().any(|line| line.starts_with("a=rtcp-fb:") && line.contains("nack")), "H264 feedback disappeared");
+}
+async fn negotiate_codec_offer(runtime: u64, sender: u64, offer: &Value) {
+    let receiver = ffi_request(runtime, json!({"op":"peer","configuration":{"iceServers":[],"relayOnly":false}})).await["id"].as_u64().unwrap();
+    ffi_request(runtime, json!({"op":"localDescription","peer":sender,"description":offer})).await;
+    ffi_request(runtime, json!({"op":"remoteDescription","peer":receiver,"description":offer})).await;
+    let answer = ffi_request(runtime, json!({"op":"answer","peer":receiver})).await;
+    ffi_request(runtime, json!({"op":"localDescription","peer":receiver,"description":answer})).await;
+    ffi_request(runtime, json!({"op":"remoteDescription","peer":sender,"description":answer})).await;
+}
+async fn negotiated_sender_codecs(runtime: u64, peer: u64, track: &str) -> Vec<String> {
+    let owner = owner(runtime).unwrap();
+    let peer = owner.peer(peer).await.unwrap();
+    let sender = peer.locals.lock().await.get(track).unwrap().sender.clone();
+    sender.get_parameters().await.rtp_parameters.codecs.into_iter()
+        .map(|codec| codec.capability.mime_type.to_ascii_lowercase()).collect()
+}
+
+#[tokio::test]
+async fn encoded_vp8_passthrough_remains_available_in_offers() {
+    let options = br#"{"maximumPeers":2,"maximumTracksPerPeer":4,"eventCapacity":32,"maximumEncodedFrameBytes":4194304,"maximumBufferBytes":33554432}"#;
+    let runtime = unsafe { nk_webrtc_open(options.as_ptr(), options.len()) };
+    assert_ne!(runtime, 0);
+    let peer = ffi_request(
+        runtime,
+        json!({"op":"peer","configuration":{"iceServers":[],"relayOnly":false}}),
+    )
+    .await["id"]
+        .as_u64()
+        .unwrap();
+    let raw = ffi_request(
+        runtime,
+        json!({"op":"addVideo","peer":peer,"width":64,"height":48,"frameRate":30}),
+    )
+    .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let initial = ffi_request(runtime, json!({"op":"offer","peer":peer})).await;
+    assert_h264_section(video_section_for_track(&initial, &raw));
+    let raw_mid = video_section_mid(video_section_for_track(&initial, &raw)).to_owned();
+    ffi_request(runtime, json!({"op":"removeTrack","peer":peer,"track":raw})).await;
+    let encoded = ffi_request(runtime, json!({"op":"addEncoded","peer":peer,"codec":"video/VP8"})).await["id"].as_str().unwrap().to_owned();
+    let offer = ffi_request(runtime, json!({"op":"offer","peer":peer})).await;
+    assert_h264_section(video_section_for_mid(&offer, &raw_mid));
+    assert!(
+        video_section_for_track(&offer, &encoded)
+            .lines()
+            .any(|line| line.to_ascii_lowercase().contains(" vp8/90000")),
+        "Encoded VP8 offer disappeared after removing a raw track"
+    );
+    negotiate_codec_offer(runtime, peer, &offer).await;
+    assert!(negotiated_sender_codecs(runtime, peer, &encoded).await.iter().any(|codec| codec == "video/vp8"), "Negotiated encoded sender lost VP8");
+    job_value(nk_webrtc_close(runtime)).await;
+}
+
+#[tokio::test]
+async fn raw_h264_offer_remains_filtered_after_encoded_vp8_removal() {
+    let options = br#"{"maximumPeers":2,"maximumTracksPerPeer":4,"eventCapacity":32,"maximumEncodedFrameBytes":4194304,"maximumBufferBytes":33554432}"#;
+    let runtime = unsafe { nk_webrtc_open(options.as_ptr(), options.len()) };
+    assert_ne!(runtime, 0);
+    let peer = ffi_request(runtime, json!({"op":"peer","configuration":{"iceServers":[],"relayOnly":false}})).await["id"].as_u64().unwrap();
+    let encoded = ffi_request(runtime, json!({"op":"addEncoded","peer":peer,"codec":"video/VP8"})).await["id"].as_str().unwrap().to_owned();
+    let initial = ffi_request(runtime, json!({"op":"offer","peer":peer})).await;
+    assert!(video_section_for_track(&initial, &encoded).lines().any(|line| line.to_ascii_lowercase().contains(" vp8/90000")));
+    let encoded_mid = video_section_mid(video_section_for_track(&initial, &encoded)).to_owned();
+    ffi_request(runtime, json!({"op":"removeTrack","peer":peer,"track":encoded})).await;
+    let raw = ffi_request(runtime, json!({"op":"addVideo","peer":peer,"width":64,"height":48,"frameRate":30})).await["id"].as_str().unwrap().to_owned();
+    let offer = ffi_request(runtime, json!({"op":"offer","peer":peer})).await;
+    assert_h264_section(video_section_for_track(&offer, &raw));
+    assert!(video_section_for_mid(&offer, &encoded_mid).lines().any(|line| line.to_ascii_lowercase().contains(" vp8/90000")), "Encoded recvonly m-line lost VP8");
+    negotiate_codec_offer(runtime, peer, &offer).await;
+    let codecs = negotiated_sender_codecs(runtime, peer, &raw).await;
+    assert!(!codecs.is_empty() && codecs.iter().all(|codec| codec == "video/h264"), "Negotiated raw sender codec changed");
+    job_value(nk_webrtc_close(runtime)).await;
+}
 fn ffi_events(runtime: u64, peer: u64) -> Vec<Value> {
     let mut events = Vec::new();
     for _ in 0..256 {
@@ -220,6 +350,7 @@ async fn local_ice_dtls_srtp_pcm_and_video_loopback() {
         .unwrap()
         .to_owned();
     let offer = ffi_request(runtime, json!({"op":"offer","peer":a})).await;
+    assert_decoded_offer_codecs(&offer);
     ffi_request(
         runtime,
         json!({"op":"localDescription","peer":a,"description":offer}),

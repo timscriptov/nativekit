@@ -23,7 +23,10 @@ use webrtc::{
         policy::ice_transport_policy::RTCIceTransportPolicy,
         sdp::session_description::RTCSessionDescription, RTCPeerConnection,
     },
-    rtp_transceiver::{rtp_codec::RTCRtpCodecCapability, rtp_sender::RTCRtpSender},
+    rtp_transceiver::{
+        rtp_codec::{RTCRtpCodecCapability, RTPCodecType}, rtp_sender::RTCRtpSender,
+        RTCRtpTransceiver,
+    },
     track::track_local::{track_local_static_sample::TrackLocalStaticSample, TrackLocal},
     util::marshal::Marshal,
 };
@@ -175,6 +178,22 @@ fn failure(kind: &'static str, message: &str) -> Failure {
 }
 fn backend(error: impl std::fmt::Display) -> Failure {
     failure("Backend", &error.to_string())
+}
+// Keep the full MediaEngine for encoded/RTP passthrough. Only a transceiver
+// carrying an SDK-owned PCM/RGBA sender is constrained to its decoded codec.
+async fn prefer_decoded_codec(transceiver: &RTCRtpTransceiver) -> Result<()> {
+    let mime = match transceiver.kind() {
+        RTPCodecType::Audio => "audio/opus",
+        RTPCodecType::Video => "video/h264",
+        _ => return Err(failure("Configuration", "Unsupported media kind")),
+    };
+    let sender = transceiver.sender().await;
+    let mut codecs = sender.get_parameters().await.rtp_parameters.codecs;
+    codecs.retain(|codec| codec.capability.mime_type.eq_ignore_ascii_case(mime));
+    if codecs.is_empty() {
+        return Err(failure("Unavailable", "No compatible decoded media codec"));
+    }
+    transceiver.set_codec_preferences(codecs).await.map_err(backend)
 }
 fn unavailable(message: &str) -> Failure {
     failure("Unavailable", message)
@@ -583,6 +602,27 @@ impl Owner {
                     p.pc.add_track(track.clone() as Arc<dyn TrackLocal + Send + Sync>)
                         .await
                         .map_err(backend)?;
+                let mut selected = None;
+                for transceiver in p.pc.get_transceivers().await {
+                    if Arc::ptr_eq(&transceiver.sender().await, &sender) {
+                        selected = Some(transceiver);
+                        break;
+                    }
+                }
+                let configured = match selected {
+                    // add_track may reuse a previously raw transceiver. Clear its
+                    // preferences so encoded passthrough keeps its codecs.
+                    Some(transceiver) if op == "addEncoded" => transceiver
+                        .set_codec_preferences(Vec::new())
+                        .await
+                        .map_err(backend),
+                    Some(transceiver) => prefer_decoded_codec(&transceiver).await,
+                    None => Err(failure("Backend", "Local media transceiver is unavailable")),
+                };
+                if let Err(error) = configured {
+                    let _ = p.pc.remove_track(&sender).await;
+                    return Err(error);
+                }
                 let local = Arc::new(Local {
                     track,
                     sender: sender.clone(),
