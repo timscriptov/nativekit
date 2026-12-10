@@ -6,7 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 use symphonia_core::errors::{Error, Result, decode_error};
 
-use crate::atoms::{Co64Atom, MoofAtom, MoovAtom, StcoAtom, TrafAtom, stsz::SampleSize};
+use crate::atoms::{Co64Atom, MoofAtom, MoovAtom, StcoAtom, TrafAtom, TrexAtom, stsz::SampleSize};
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -28,6 +28,8 @@ pub struct SampleTiming {
     pub ts: u64,
     /// The duration of the sample.
     pub dur: u32,
+    pub composition_offset: i64,
+    pub key_frame: bool,
 }
 
 pub trait StreamSegment: Send + Sync {
@@ -50,6 +52,33 @@ pub trait StreamSegment: Send + Sync {
     /// Get the sample number of the sample containing the timestamp indicated by `ts` for track
     // `track_num`.
     fn ts_sample(&self, track_num: usize, ts: u64) -> Result<Option<u32>>;
+
+    /// Last independently decodable sample at or before a presentation timestamp.
+    fn sync_sample_before(&self, track_num: usize, pts: i64) -> Result<Option<(u32, i64)>> {
+        let mut best = None;
+        let mut first = None;
+        if self.track_sample_range(track_num).len() > 1_000_000 {
+            return Err(Error::LimitError(
+                "isomp4: sync sample scan exceeds operation limit",
+            ));
+        }
+        for sample in self.track_sample_range(track_num) {
+            if let Some(timing) = self.sample_timing(track_num, sample)? {
+                if timing.key_frame {
+                    let value = i128::from(timing.ts) + i128::from(timing.composition_offset);
+                    let value = i64::try_from(value)
+                        .map_err(|_| Error::DecodeError("isomp4: sample timestamp overflow"))?;
+                    if first.is_none_or(|(_, previous)| value < previous) {
+                        first = Some((sample, value));
+                    }
+                    if value <= pts && best.is_none_or(|(_, previous)| value > previous) {
+                        best = Some((sample, value));
+                    }
+                }
+            }
+        }
+        Ok(best.or(first))
+    }
 
     /// Get the byte position of the group of samples containing the sample indicated by
     /// `sample_num` for track `track_num`, and it's size.
@@ -88,13 +117,18 @@ pub struct MoofSegment {
 
 impl MoofSegment {
     /// Instantiate a new segment from a `MoofAtom`.
-    pub fn new(moof: MoofAtom, moov: Arc<MoovAtom>, prev: &dyn StreamSegment) -> MoofSegment {
+    pub fn new(
+        moof: MoofAtom,
+        moov: Arc<MoovAtom>,
+        prev: &dyn StreamSegment,
+    ) -> Result<MoofSegment> {
         let mvex = moov.mvex.as_ref().expect("mvex atom present");
 
-        let mut seq = Vec::with_capacity(mvex.trexs.len());
+        let mut seq = Vec::with_capacity(moov.traks.len());
 
         // Calculate the sequence information for each track, even if not present in the fragment.
-        for (track_num, trex) in mvex.trexs.iter().enumerate() {
+        for (track_num, trak) in moov.traks.iter().enumerate() {
+            let trex = mvex.trexs.iter().find(|t| t.track_id == trak.tkhd.id);
             let mut info = SequenceInfo {
                 first_sample: prev.track_sample_range(track_num).end,
                 first_ts: prev.track_ts_range(track_num).end,
@@ -103,32 +137,70 @@ impl MoofSegment {
 
             // Find the track fragment for the track.
             for (traf_idx, traf) in moof.trafs.iter().enumerate() {
-                if trex.track_id != traf.tfhd.track_id {
+                if trak.tkhd.id != traf.tfhd.track_id {
                     continue;
+                }
+                let trex = trex.ok_or(Error::DecodeError(
+                    "isomp4: missing fragment track defaults",
+                ))?;
+                if info.traf_idx.is_some() {
+                    return decode_error("isomp4: duplicate track fragment");
                 }
 
                 // Calculate the total duration of all runs in the fragment for the track.
-                let default_dur =
-                    traf.tfhd.default_sample_duration.unwrap_or(trex.default_sample_duration);
+                let default_dur = traf
+                    .tfhd
+                    .default_sample_duration
+                    .unwrap_or(trex.default_sample_duration);
 
                 for trun in traf.truns.iter() {
-                    info.total_sample_duration += trun.total_duration(default_dur);
+                    info.total_sample_duration = info
+                        .total_sample_duration
+                        .checked_add(trun.total_duration(default_dur))
+                        .ok_or(Error::DecodeError("isomp4: fragment duration overflow"))?;
                 }
 
                 info.total_sample_count = traf.total_sample_count;
+                if let Some(tfdt) = &traf.tfdt {
+                    info.first_ts = tfdt.base_decode_time;
+                }
                 info.traf_idx = Some(traf_idx);
+            }
+
+            info.first_sample
+                .checked_add(info.total_sample_count)
+                .ok_or(Error::DecodeError("isomp4: track sample count overflow"))?;
+            if info
+                .first_ts
+                .checked_add(info.total_sample_duration)
+                .is_none_or(|end| end > i64::MAX as u64)
+            {
+                return decode_error("isomp4: fragment timestamp overflow");
             }
 
             seq.push(info);
         }
 
-        MoofSegment { moof, moov, seq }
+        Ok(MoofSegment { moof, moov, seq })
+    }
+
+    fn defaults(&self, track_num: usize) -> Result<&TrexAtom> {
+        let id = self.moov.traks[track_num].tkhd.id;
+        self.moov
+            .mvex
+            .as_ref()
+            .and_then(|mvex| mvex.trexs.iter().find(|t| t.track_id == id))
+            .ok_or(Error::DecodeError(
+                "isomp4: missing fragment track defaults",
+            ))
     }
 
     /// Try to get the Track Fragment atom associated with the track identified by `track_num`.
     fn try_get_traf(&self, track_num: usize) -> Option<&TrafAtom> {
         debug_assert!(track_num < self.seq.len());
-        self.seq[track_num].traf_idx.map(|idx| &self.moof.trafs[idx])
+        self.seq[track_num]
+            .traf_idx
+            .map(|idx| &self.moof.trafs[idx])
     }
 }
 
@@ -149,24 +221,33 @@ impl StreamSegment for MoofSegment {
             None => return Ok(None),
         };
 
+        if !self.track_sample_range(track_num).contains(&sample_num) {
+            return Ok(None);
+        }
         let mut sample_num_rel = sample_num - self.seq[track_num].first_sample;
         let mut trun_ts_offset = self.seq[track_num].first_ts;
 
-        let mvex = match self.moov.mvex.as_ref() {
-            Some(v) => v,
-            None => return decode_error("isomp4: fragmented stream missing mvex atom"),
-        };
+        let trex = self.defaults(track_num)?;
         let default_dur = traf
             .tfhd
             .default_sample_duration
-            .unwrap_or(mvex.trexs[track_num].default_sample_duration);
+            .unwrap_or(trex.default_sample_duration);
 
         for trun in traf.truns.iter() {
             // If the sample is contained within the this track run, get the timing of of the
             // sample.
             if sample_num_rel < trun.sample_count {
                 let (ts, dur) = trun.sample_timing(sample_num_rel, default_dur);
-                return Ok(Some(SampleTiming { ts: trun_ts_offset + ts, dur }));
+                let defaults = traf
+                    .tfhd
+                    .default_sample_flags
+                    .unwrap_or(trex.default_sample_flags);
+                return Ok(Some(SampleTiming {
+                    ts: trun_ts_offset + ts,
+                    dur,
+                    composition_offset: trun.composition_offset(sample_num_rel),
+                    key_frame: trun.sample_flags(sample_num_rel, defaults) & 0x10000 == 0,
+                }));
             }
 
             let trun_dur = trun.total_duration(default_dur);
@@ -188,14 +269,11 @@ impl StreamSegment for MoofSegment {
         let mut sample_num = self.seq[track_num].first_sample;
         let mut ts_accum = self.seq[track_num].first_ts;
 
-        let mvex = match self.moov.mvex.as_ref() {
-            Some(v) => v,
-            None => return decode_error("isomp4: fragmented stream missing mvex atom"),
-        };
+        let trex = self.defaults(track_num)?;
         let default_dur = traf
             .tfhd
             .default_sample_duration
-            .unwrap_or(mvex.trexs[track_num].default_sample_duration);
+            .unwrap_or(trex.default_sample_duration);
 
         for trun in traf.truns.iter() {
             // Get the total duration of this track run.
@@ -203,7 +281,7 @@ impl StreamSegment for MoofSegment {
 
             // If the timestamp after the track run is greater than the desired timestamp, then the
             // desired sample must be in this run of samples.
-            if ts_accum + trun_dur > ts {
+            if ts >= ts_accum && ts_accum + trun_dur > ts {
                 sample_num += trun.ts_sample(ts - ts_accum, default_dur);
                 return Ok(Some(sample_num));
             }
@@ -237,12 +315,11 @@ impl StreamSegment for MoofSegment {
         let mut sample_num_rel = sample_num - self.seq[track_num].first_sample;
         let mut trun_offset = traf_base_pos;
 
-        let mvex = match self.moov.mvex.as_ref() {
-            Some(v) => v,
-            None => return decode_error("isomp4: fragmented stream missing mvex atom"),
-        };
-        let default_size =
-            traf.tfhd.default_sample_size.unwrap_or(mvex.trexs[track_num].default_sample_size);
+        let trex = self.defaults(track_num)?;
+        let default_size = traf
+            .tfhd
+            .default_sample_size
+            .unwrap_or(trex.default_sample_size);
 
         for trun in traf.truns.iter() {
             // If a data offset is present for this track fragment run, then calculate the new base
@@ -253,8 +330,7 @@ impl StreamSegment for MoofSegment {
                 // fragment header.
                 trun_offset = if offset.is_negative() {
                     traf_base_pos - u64::from(offset.wrapping_abs() as u32)
-                }
-                else {
+                } else {
                     traf_base_pos + offset as u64
                 };
             }
@@ -264,14 +340,17 @@ impl StreamSegment for MoofSegment {
                     // Get the size and offset of the sample.
                     let (offset, size) = trun.sample_offset(sample_num_rel, default_size);
                     (Some(offset), size)
-                }
-                else {
+                } else {
                     // Just get the size of the sample.
                     let size = trun.sample_size(sample_num_rel, default_size);
                     (None, size)
                 };
 
-                return Ok(SampleDataDesc { base_pos: trun_offset, size, offset });
+                return Ok(SampleDataDesc {
+                    base_pos: trun_offset,
+                    size,
+                    offset,
+                });
             }
 
             // Get the total size of the track fragment run.
@@ -309,21 +388,17 @@ fn get_chunk_offset(
         // 32-bit offset
         if let Some(offset) = stco.chunk_offsets.get(chunk) {
             Ok(Some(u64::from(*offset)))
-        }
-        else {
+        } else {
             decode_error("isomp4: missing stco entry")
         }
-    }
-    else if let Some(co64) = co64.as_ref() {
+    } else if let Some(co64) = co64.as_ref() {
         // 64-bit offset
         if let Some(offset) = co64.chunk_offsets.get(chunk) {
             Ok(Some(*offset))
-        }
-        else {
+        } else {
             decode_error("isomp4: missing co64 entry")
         }
-    }
-    else {
+    } else {
         // This should never happen because it is mandatory to have either a stco or co64 atom.
         decode_error("isomp4: missing stco or co64 atom")
     }
@@ -341,6 +416,41 @@ impl MoovSegment {
 }
 
 impl StreamSegment for MoovSegment {
+    fn sync_sample_before(&self, track_num: usize, pts: i64) -> Result<Option<(u32, i64)>> {
+        let table = &self.moov.traks[track_num].mdia.minf.stbl;
+        let count = table.stsz.sample_count;
+        if count == 0 {
+            return Ok(None);
+        }
+        // Even a sample with a negative composition offset cannot precede this
+        // decode-time bound. Start there, then use the sync index backwards.
+        let minimum = table.ctts.as_ref().map_or(0, |c| c.minimum_offset);
+        let bound = (i128::from(pts) - i128::from(minimum)).max(0) as u64;
+        let mut sample = table
+            .stts
+            .find_sample_for_timestamp(bound)
+            .unwrap_or(count - 1);
+        loop {
+            let key = match &table.stss {
+                Some(sync) => match sync.previous_sync(sample) {
+                    Some(key) => key,
+                    None => return Ok(None),
+                },
+                None => sample,
+            };
+            let timing = self
+                .sample_timing(track_num, key)?
+                .ok_or(Error::DecodeError("isomp4: sync sample has no timing"))?;
+            let timestamp =
+                i64::try_from(i128::from(timing.ts) + i128::from(timing.composition_offset))
+                    .map_err(|_| Error::DecodeError("isomp4: sync timestamp overflow"))?;
+            if timestamp <= pts || key == 0 {
+                return Ok(Some((key, timestamp)));
+            }
+            sample = key - 1;
+        }
+    }
+
     fn sequence_num(&self) -> u32 {
         // The segment defined by the moov atom is always 0.
         0
@@ -371,7 +481,21 @@ impl StreamSegment for MoovSegment {
         // Find the sample timing. Note, complexity of O(N).
         let timing = trak.mdia.minf.stbl.stts.find_timing_for_sample(sample_num);
 
-        if let Some((ts, dur)) = timing { Ok(Some(SampleTiming { ts, dur })) } else { Ok(None) }
+        if let Some((ts, dur)) = timing {
+            let table = &trak.mdia.minf.stbl;
+            Ok(Some(SampleTiming {
+                ts,
+                dur,
+                composition_offset: table
+                    .ctts
+                    .as_ref()
+                    .and_then(|c| c.offset(sample_num))
+                    .unwrap_or(0),
+                key_frame: table.stss.as_ref().is_none_or(|s| s.is_sync(sample_num)),
+            }))
+        } else {
+            Ok(None)
+        }
     }
 
     fn ts_sample(&self, track_num: usize, ts: u64) -> Result<Option<u32>> {
@@ -440,16 +564,14 @@ impl StreamSegment for MoovSegment {
 
                     if let Some(samples) = entries.get(chunk_first_sample..sample_num as usize) {
                         samples.iter().map(|&size| u64::from(size)).sum()
-                    }
-                    else {
+                    } else {
                         return decode_error("isomp4: missing one or more stsz entries");
                     }
                 }
             };
 
             Some(offset)
-        }
-        else {
+        } else {
             None
         };
 
@@ -459,14 +581,17 @@ impl StreamSegment for MoovSegment {
             SampleSize::Variable(ref entries) => {
                 if let Some(size) = entries.get(sample_num as usize) {
                     *size
-                }
-                else {
+                } else {
                     return decode_error("isomp4: missing stsz entry");
                 }
             }
         };
 
-        Ok(SampleDataDesc { base_pos, size, offset })
+        Ok(SampleDataDesc {
+            base_pos,
+            size,
+            offset,
+        })
     }
 
     fn track_sample_range(&self, track_num: usize) -> Range<u32> {
@@ -478,6 +603,11 @@ impl StreamSegment for MoovSegment {
     fn track_ts_range(&self, track_num: usize) -> Range<u64> {
         debug_assert!(track_num < self.moov.traks.len());
 
-        0..self.moov.traks[track_num].mdia.minf.stbl.stts.total_duration
+        0..self.moov.traks[track_num]
+            .mdia
+            .minf
+            .stbl
+            .stts
+            .total_duration
     }
 }

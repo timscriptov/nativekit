@@ -6,11 +6,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::atoms::{
-    Atom, AtomHeader, AtomIterator, AtomType, Co64Atom, ReadAtom, Result, StcoAtom, StscAtom,
-    StsdAtom, StszAtom, SttsAtom, decode_error,
+    Atom, AtomHeader, AtomIterator, AtomType, Co64Atom, CttsAtom, ReadAtom, Result, StcoAtom,
+    StscAtom, StsdAtom, StssAtom, StszAtom, SttsAtom, decode_error,
 };
 
-use log::{debug, warn};
+use log::warn;
 
 /// Sample table atom.
 #[allow(dead_code)]
@@ -22,6 +22,8 @@ pub struct StblAtom {
     pub stsz: StszAtom,
     pub stco: Option<StcoAtom>,
     pub co64: Option<Co64Atom>,
+    pub ctts: Option<CttsAtom>,
+    pub stss: Option<StssAtom>,
 }
 
 impl Atom for StblAtom {
@@ -32,6 +34,8 @@ impl Atom for StblAtom {
         let mut stsz = None;
         let mut stco = None;
         let mut co64 = None;
+        let mut ctts = None;
+        let mut stss = None;
 
         while let Some(header) = it.next_header()? {
             match header.atom_type {
@@ -42,12 +46,10 @@ impl Atom for StblAtom {
                     stts = Some(it.read_atom::<SttsAtom>()?);
                 }
                 AtomType::CompositionTimeToSample => {
-                    // Composition time to sample atom is only required for video.
-                    debug!("ignoring ctts atom.");
+                    ctts = Some(it.read_atom::<CttsAtom>()?);
                 }
                 AtomType::SyncSample => {
-                    // Sync sample atom is only required for video.
-                    debug!("ignoring stss atom.");
+                    stss = Some(it.read_atom::<StssAtom>()?);
                 }
                 AtomType::SampleToChunk => {
                     stsc = Some(it.read_atom::<StscAtom>()?);
@@ -70,23 +72,40 @@ impl Atom for StblAtom {
             warn!("missing stco or co64 atom");
         }
 
-        let Some(stsd) = stsd
-        else {
+        let Some(stsd) = stsd else {
             return decode_error("isomp4 (stbl): missing stsd atom");
         };
-        let Some(stts) = stts
-        else {
+        let Some(stts) = stts else {
             return decode_error("isomp4 (stbl): missing stts atom");
         };
-        let Some(stsc) = stsc
-        else {
+        let Some(stsc) = stsc else {
             return decode_error("isomp4 (stbl): missing stsc atom");
         };
-        let Some(stsz) = stsz
-        else {
+        let Some(stsz) = stsz else {
             return decode_error("isomp4 (stbl): missing stsz atom");
         };
 
-        Ok(StblAtom { stsd, stts, stsc, stsz, stco, co64 })
+        if ctts
+            .as_ref()
+            .is_some_and(|table| table.sample_count != stsz.sample_count)
+        {
+            return decode_error("isomp4 (stbl): ctts sample count differs from stsz");
+        }
+        if stss
+            .as_ref()
+            .is_some_and(|table| !table.validate_count(stsz.sample_count))
+        {
+            return decode_error("isomp4 (stbl): sync sample exceeds sample count");
+        }
+        Ok(StblAtom {
+            stsd,
+            stts,
+            stsc,
+            stsz,
+            stco,
+            co64,
+            ctts,
+            stss,
+        })
     }
 }

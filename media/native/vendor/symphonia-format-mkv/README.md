@@ -1,5 +1,9 @@
 NativeKit carries symphonia-format-mkv 0.6.1 from crates.io with this local correction: Preserve Opus codec delay and DiscardPadding at 48 kHz sample precision, including laced blocks and seek resets. Derive exact laced packet offsets from Opus headers when container durations are absent or coarse. End unknown-size masters at the stable source boundary, while rejecting truncated headers/payloads. Upstream MPL-2.0 licensing is unchanged. Remove the patch after verifying an upstream release with equivalent behavior.
 
+Video packets also preserve SimpleBlock key-frame flags and BlockGroup random
+access status (absence of ReferenceBlock). Matroska carries presentation timing;
+the demuxer does not invent a separate decode timestamp for reordered codecs.
+
 # Symphonia MKV/WebM Demuxer
 
 [<img alt="Docs.rs" src="https://img.shields.io/badge/docs.rs-symphonia_format_mkv-brightgreen?style=for-the-badge" height="22"/>](https://docs.rs/symphonia-format-mkv)

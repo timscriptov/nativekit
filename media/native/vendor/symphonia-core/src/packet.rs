@@ -48,6 +48,8 @@ use crate::units::{Duration, Timestamp};
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct Packet {
+    /// Random-access status supplied by the container; None means unspecified.
+    pub key_frame: Option<bool>,
     /// The track ID of the track this packet belongs to.
     pub track_id: u32,
     /// The presentation timestamp (PTS) of the packet in `TimeBase` units.+
@@ -78,6 +80,7 @@ impl Packet {
     /// Create a new untrimmed `Packet`.
     pub fn new(track_id: u32, pts: Timestamp, dur: Duration, data: impl Into<Box<[u8]>>) -> Self {
         Packet {
+            key_frame: None,
             track_id,
             pts,
             dts: pts,
@@ -88,13 +91,21 @@ impl Packet {
         }
     }
 
+    /// Attach container random-access metadata without inferring it from a codec payload.
+    pub fn with_key_frame(mut self, key_frame: bool) -> Self {
+        self.key_frame = Some(key_frame);
+        self
+    }
+
     /// Get the duration of all *decoded* frames in the packet in `TimeBase` units.
     ///
     /// This duration includes any delay or padding frames that may be produced by the decoder. As
     /// such, this is a sum of the duration, start trim, and end trim.
     #[inline]
     pub const fn block_dur(&self) -> Duration {
-        self.dur.saturating_add(self.trim_start).saturating_add(self.trim_end)
+        self.dur
+            .saturating_add(self.trim_start)
+            .saturating_add(self.trim_end)
     }
 
     /// Get a `BufReader` to read the packet data buffer sequentially.
@@ -107,6 +118,7 @@ impl Packet {
     #[inline]
     pub fn as_packet_ref(&self) -> PacketRef<'_> {
         PacketRef {
+            key_frame: self.key_frame,
             track_id: self.track_id,
             pts: self.pts,
             dts: self.dts,
@@ -144,6 +156,8 @@ impl std::fmt::Debug for Packet {
 #[derive(Clone, Copy)]
 #[non_exhaustive]
 pub struct PacketRef<'a> {
+    /// Random-access status supplied by the container; None means unspecified.
+    pub key_frame: Option<bool>,
     /// The track ID of the track this packet belongs to.
     pub track_id: u32,
     /// The presentation timestamp (PTS) of the packet in `TimeBase` units.+
@@ -177,6 +191,7 @@ impl<'a> PacketRef<'a> {
     /// raw FFI pointers (e.g., a C++ `std::vector` payload) using `std::slice::from_raw_parts`.
     pub fn new(track_id: u32, pts: Timestamp, dur: Duration, data: &'a [u8]) -> Self {
         PacketRef {
+            key_frame: None,
             track_id,
             pts,
             dts: pts,
@@ -190,7 +205,9 @@ impl<'a> PacketRef<'a> {
     /// Get the duration of all *decoded* frames in the packet in `TimeBase` units.
     #[inline]
     pub const fn block_dur(&self) -> Duration {
-        self.dur.saturating_add(self.trim_start).saturating_add(self.trim_end)
+        self.dur
+            .saturating_add(self.trim_start)
+            .saturating_add(self.trim_end)
     }
 
     /// Get a `BufReader` to read the packet data buffer sequentially.
@@ -279,6 +296,7 @@ mod builder {
         /// Build the packet.
         pub fn build(self) -> Packet {
             Packet {
+                key_frame: None,
                 track_id: self.track_id.0,
                 pts: self.pts.0,
                 dts: self.dts.unwrap_or(self.pts.0),
@@ -294,6 +312,7 @@ mod builder {
         /// Build a non-owning packet.
         pub fn build_packet_ref(self) -> PacketRef<'a> {
             PacketRef {
+                key_frame: None,
                 track_id: self.track_id.0,
                 pts: self.pts.0,
                 dts: self.dts.unwrap_or(self.pts.0),
@@ -320,7 +339,13 @@ mod builder {
             block_dur: Duration,
             end_pts: Option<Timestamp>,
         ) -> PacketBuilder<T, HasPts, HasDur, B> {
-            let Self { track_id, pts, buf, dts, .. } = self;
+            let Self {
+                track_id,
+                pts,
+                buf,
+                dts,
+                ..
+            } = self;
 
             // All frames with a negative PTS must be trimmed first. This duration may exceed the
             // number of decoded frames.
@@ -337,24 +362,58 @@ mod builder {
                 }
             }
 
-            let dur = block_dur.saturating_sub(self.trim_start).saturating_sub(self.trim_end);
+            let dur = block_dur
+                .saturating_sub(self.trim_start)
+                .saturating_sub(self.trim_end);
 
-            PacketBuilder { track_id, pts, dur: HasDur(dur), buf, dts, trim_start, trim_end }
+            PacketBuilder {
+                track_id,
+                pts,
+                dur: HasDur(dur),
+                buf,
+                dts,
+                trim_start,
+                trim_end,
+            }
         }
     }
 
     impl<T, P, B> PacketBuilder<T, P, NoDur, B> {
         /// Provide the packet's duration including delay and padding frames.
         pub fn dur(self, dur: Duration) -> PacketBuilder<T, P, HasDur, B> {
-            let Self { track_id, pts, buf, dts, trim_start, trim_end, .. } = self;
-            PacketBuilder { track_id, pts, dur: HasDur(dur), buf, dts, trim_start, trim_end }
+            let Self {
+                track_id,
+                pts,
+                buf,
+                dts,
+                trim_start,
+                trim_end,
+                ..
+            } = self;
+            PacketBuilder {
+                track_id,
+                pts,
+                dur: HasDur(dur),
+                buf,
+                dts,
+                trim_start,
+                trim_end,
+            }
         }
     }
 
     impl<T, P, D, B> PacketBuilder<T, P, D, B> {
         /// Provide the track ID.
         pub fn track_id(self, track_id: u32) -> PacketBuilder<HasTrackId, P, D, B> {
-            let Self { pts, dur, buf, dts, trim_start, trim_end, .. } = self;
+            let Self {
+                pts,
+                dur,
+                buf,
+                dts,
+                trim_start,
+                trim_end,
+                ..
+            } = self;
             PacketBuilder {
                 track_id: HasTrackId(track_id),
                 pts,
@@ -368,24 +427,72 @@ mod builder {
 
         /// Provide the presentation timestamp (PTS).
         pub fn pts(self, pts: Timestamp) -> PacketBuilder<T, HasPts, D, B> {
-            let Self { track_id, dur, buf, dts, trim_start, trim_end, .. } = self;
-            PacketBuilder { track_id, pts: HasPts(pts), dur, buf, dts, trim_start, trim_end }
+            let Self {
+                track_id,
+                dur,
+                buf,
+                dts,
+                trim_start,
+                trim_end,
+                ..
+            } = self;
+            PacketBuilder {
+                track_id,
+                pts: HasPts(pts),
+                dur,
+                buf,
+                dts,
+                trim_start,
+                trim_end,
+            }
         }
 
         /// Provide the packet's data buffer.
         ///
         /// When holding an owned data buffer, an owning `Packet` is built.
         pub fn data(self, buf: impl Into<Box<[u8]>>) -> PacketBuilder<T, P, D, HasBuf> {
-            let Self { track_id, pts, dur, dts, trim_start, trim_end, .. } = self;
-            PacketBuilder { track_id, pts, dur, buf: HasBuf(buf.into()), dts, trim_start, trim_end }
+            let Self {
+                track_id,
+                pts,
+                dur,
+                dts,
+                trim_start,
+                trim_end,
+                ..
+            } = self;
+            PacketBuilder {
+                track_id,
+                pts,
+                dur,
+                buf: HasBuf(buf.into()),
+                dts,
+                trim_start,
+                trim_end,
+            }
         }
 
         /// Provide the packet's data buffer as a non-owning reference.
         ///
         /// When holding a non-owning data buffer reference, a non-owning `PacketRef` is built.
         pub fn data_by_ref<'a>(self, buf: &'a [u8]) -> PacketBuilder<T, P, D, HasBufRef<'a>> {
-            let Self { track_id, pts, dur, dts, trim_start, trim_end, .. } = self;
-            PacketBuilder { track_id, pts, dur, buf: HasBufRef(buf), dts, trim_start, trim_end }
+            let Self {
+                track_id,
+                pts,
+                dur,
+                dts,
+                trim_start,
+                trim_end,
+                ..
+            } = self;
+            PacketBuilder {
+                track_id,
+                pts,
+                dur,
+                buf: HasBufRef(buf),
+                dts,
+                trim_start,
+                trim_end,
+            }
         }
 
         /// Provide the decode timestamp (DTS).
@@ -412,8 +519,19 @@ pub use builder::PacketBuilder;
 
 #[cfg(test)]
 mod tests {
-    use super::PacketBuilder;
+    use super::{Packet, PacketBuilder};
     use crate::units::{Duration, Timestamp};
+
+    #[test]
+    fn container_key_frame_metadata_survives_clone_and_borrow() {
+        let packet = Packet::new(1, Timestamp::new(0), Duration::new(1), vec![1, 2]);
+        assert_eq!(packet.key_frame, None);
+        for key in [false, true] {
+            let tagged = packet.clone().with_key_frame(key);
+            assert_eq!(tagged.clone().key_frame, Some(key));
+            assert_eq!(tagged.as_packet_ref().key_frame, Some(key));
+        }
+    }
 
     #[test]
     fn verify_packet_ref_creation() {

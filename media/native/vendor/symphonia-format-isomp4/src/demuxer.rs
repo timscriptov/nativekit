@@ -93,10 +93,12 @@ struct NextSampleInfo {
     track_num: usize,
     /// The track id.
     track_id: u32,
-    /// The timestamp of the next sample.
-    ts: Timestamp,
-    /// The timestamp expressed in seconds.
-    time: Time,
+    /// Native container timestamps, without rebasing DTS for signed CTS offsets.
+    pts: Timestamp,
+    dts: Timestamp,
+    key_frame: bool,
+    /// Exact signed decode time as a rational (ticks * timebase numerator, denominator).
+    time: (i128, u32),
     /// The duration of the next sample.
     dur: Duration,
     /// The segment containing the next sample.
@@ -121,13 +123,19 @@ pub struct TimeSpan {
 
 impl Default for TimeSpan {
     fn default() -> Self {
-        Self { timescale: NonZero::new(1).expect("1 is non-zero"), duration: Duration::ZERO }
+        Self {
+            timescale: NonZero::new(1).expect("1 is non-zero"),
+            duration: Duration::ZERO,
+        }
     }
 }
 
 impl TimeSpan {
     pub fn new(timescale: NonZero<u32>, duration: Duration) -> Self {
-        TimeSpan { timescale, duration }
+        TimeSpan {
+            timescale,
+            duration,
+        }
     }
 }
 
@@ -145,6 +153,8 @@ pub struct IsoMp4Reader<'s> {
     track_states: Vec<TrackState>,
     /// Optional, movie extends atom used for fragmented streams.
     moov: Arc<MoovAtom>,
+    is_seekable: bool,
+    segments_ended: bool,
 }
 
 impl<'s> IsoMp4Reader<'s> {
@@ -164,8 +174,7 @@ impl<'s> IsoMp4Reader<'s> {
             mss.seek(SeekFrom::Start(pos))?;
             info!("stream is seekable with len={len} bytes.");
             Some(len)
-        }
-        else {
+        } else {
             None
         };
 
@@ -278,8 +287,7 @@ impl<'s> IsoMp4Reader<'s> {
         if moov.is_fragmented() {
             if !sidx_timespans.is_empty() {
                 info!("stream is segmented with a segment index.");
-            }
-            else {
+            } else {
                 info!("stream is segmented without a segment index.");
             }
         }
@@ -303,8 +311,7 @@ impl<'s> IsoMp4Reader<'s> {
                     .unwrap_or_else(|| {
                         TimeSpan::new(trak.mdia.mdhd.timescale, trak.mdia.mdhd.duration.into())
                     })
-            }
-            else {
+            } else {
                 // If non-fragmented, use the total duration (media timescale) from the track's
                 // stts atom. Since edits are not currently supported, this is the duration of all
                 // samples that will be yielded.
@@ -338,7 +345,17 @@ impl<'s> IsoMp4Reader<'s> {
         media_info.with_time_base(TimeBase::from_recip(moov.mvhd.timescale));
         media_info.with_duration(Duration::new(moov.mvhd.duration));
 
-        Ok(IsoMp4Reader { iter: it, media_info, tracks, metadata, track_states, segs, moov })
+        Ok(IsoMp4Reader {
+            iter: it,
+            is_seekable,
+            segments_ended: false,
+            media_info,
+            tracks,
+            metadata,
+            track_states,
+            segs,
+            moov,
+        })
     }
 
     /// Idempotently gets information regarding the next sample of the media stream. This function
@@ -346,33 +363,39 @@ impl<'s> IsoMp4Reader<'s> {
     fn next_sample_info(&self) -> Result<Option<NextSampleInfo>> {
         let mut earliest = None;
 
-        // TODO: Consider returning samples based on lowest byte position in the track instead of
-        // timestamp. This may be important if video tracks are ever decoded (i.e., DTS vs. PTS).
+        // Interleave tracks by decoding time, never by presentation order (B-frames).
 
         for (state, track) in self.track_states.iter().zip(&self.tracks) {
             // Get the timebase of the track used to calculate the presentation time.
-            let tb = track.time_base.expect("track always created with a timebase");
+            let tb = track
+                .time_base
+                .expect("track always created with a timebase");
 
             // Get the next timestamp for the next sample of the current track. The next sample may
             // be in a future segment.
             for (seg_idx_delta, seg) in self.segs[state.cur_seg..].iter().enumerate() {
                 // Try to get the timestamp for the next sample of the track from the segment.
                 if let Some(timing) = seg.sample_timing(state.track_num, state.next_sample)? {
-                    // Calculate the presentation time using the timestamp.
-                    let Some(ts) = timing.ts.try_into().ok()
-                    else {
-                        return Ok(None);
+                    let shifted = |offset: i64| -> Result<Timestamp> {
+                        let value = i128::from(timing.ts) + i128::from(offset);
+                        i64::try_from(value)
+                            .map(Timestamp::new)
+                            .map_err(|_| Error::DecodeError("isomp4: sample timestamp overflow"))
                     };
-
-                    let Some(sample_time) = tb.calc_time(ts)
-                    else {
-                        return Ok(None);
-                    };
+                    let pts = shifted(timing.composition_offset)?;
+                    let dts = shifted(0)?;
+                    let sample_time = (
+                        i128::from(dts.get()) * i128::from(tb.numer.get()),
+                        tb.denom.get(),
+                    );
 
                     // Compare the presentation time of the sample from this track to other tracks,
                     // and select the track with the earliest presentation time.
                     match earliest {
-                        Some(NextSampleInfo { time, .. }) if time <= sample_time => {
+                        Some(NextSampleInfo { time, .. })
+                            if time.0 * i128::from(sample_time.1)
+                                <= sample_time.0 * i128::from(time.1) =>
+                        {
                             // Earliest is less than or equal to the track's next sample
                             // presentation time. No need to update earliest.
                         }
@@ -382,7 +405,9 @@ impl<'s> IsoMp4Reader<'s> {
                             earliest = Some(NextSampleInfo {
                                 track_num: state.track_num,
                                 track_id: state.track_id,
-                                ts,
+                                pts,
+                                dts,
+                                key_frame: timing.key_frame,
                                 time: sample_time,
                                 dur: Duration::from(timing.dur),
                                 seg_idx: seg_idx_delta + state.cur_seg,
@@ -401,6 +426,40 @@ impl<'s> IsoMp4Reader<'s> {
         Ok(earliest)
     }
 
+    fn needs_segment_lookahead(&self, next: &NextSampleInfo) -> bool {
+        if !self.is_seekable || self.segments_ended || !self.moov.is_fragmented() {
+            return false;
+        }
+        let last = self.segs.last().expect("movie segment exists");
+        self.track_states
+            .iter()
+            .zip(&self.tracks)
+            .any(|(state, track)| {
+                if state.next_sample < last.track_sample_range(state.track_num).end {
+                    return false;
+                }
+                let tb = track.time_base.expect("track time base");
+                let end = last.track_ts_range(state.track_num).end;
+                let bound = i128::from(end) * i128::from(tb.numer.get());
+                bound * i128::from(next.time.1) <= next.time.0 * i128::from(tb.denom.get())
+            })
+    }
+
+    fn advance_segments(&mut self) -> Result<bool> {
+        if self.segments_ended {
+            return Ok(false);
+        }
+        match self.iter.seek_atom_end() {
+            Ok(_) | Err(AtomError::NoPendingAtom) => (),
+            Err(_) => return decode_error("isomp4: sync lost"),
+        }
+        let found = self.try_read_more_segments()?;
+        if !found {
+            self.segments_ended = true;
+        }
+        Ok(found)
+    }
+
     fn consume_next_sample(&mut self, info: &NextSampleInfo) -> Result<Option<SampleDataInfo>> {
         // Get the track state.
         let track = &mut self.track_states[info.track_num];
@@ -417,8 +476,7 @@ impl<'s> IsoMp4Reader<'s> {
         // then the base position is the position of current the sample.
         let pos = if sample_data_desc.base_pos > track.next_sample_pos {
             sample_data_desc.base_pos
-        }
-        else {
+        } else {
             track.next_sample_pos
         };
 
@@ -429,7 +487,10 @@ impl<'s> IsoMp4Reader<'s> {
         track.next_sample += 1;
         track.next_sample_pos = pos + u64::from(sample_data_desc.size);
 
-        Ok(Some(SampleDataInfo { pos, len: sample_data_desc.size }))
+        Ok(Some(SampleDataInfo {
+            pos,
+            len: sample_data_desc.size,
+        }))
     }
 
     fn try_read_more_segments(&mut self) -> Result<bool> {
@@ -437,7 +498,10 @@ impl<'s> IsoMp4Reader<'s> {
         //
         // Note, there will always be one segment because the moov atom was converted into a segment
         // when the reader was instantiated.
-        let last_seg = self.segs.last().expect("always at least one segment from moov atom");
+        let last_seg = self
+            .segs
+            .last()
+            .expect("always at least one segment from moov atom");
         if last_seg.all_tracks_ended() {
             return Ok(false);
         }
@@ -469,11 +533,13 @@ impl<'s> IsoMp4Reader<'s> {
                     // A moof segment can only be created if the media is fragmented.
                     if self.moov.is_fragmented() {
                         // Get the last segment.
-                        let last_seg =
-                            self.segs.last().expect("always at least one segment from moov atom");
+                        let last_seg = self
+                            .segs
+                            .last()
+                            .expect("always at least one segment from moov atom");
 
                         // Create a new segment for the moof atom.
-                        let seg = MoofSegment::new(moof, self.moov.clone(), last_seg.as_ref());
+                        let seg = MoofSegment::new(moof, self.moov.clone(), last_seg.as_ref())?;
 
                         // Segments should have a monotonic sequence number.
                         if seg.sequence_num() <= last_seg.sequence_num() {
@@ -482,8 +548,7 @@ impl<'s> IsoMp4Reader<'s> {
 
                         // Push the segment.
                         self.segs.push(Box::new(seg));
-                    }
-                    else {
+                    } else {
                         return decode_error("isomp4: moof atom present without mvex atom");
                     }
                 }
@@ -500,11 +565,14 @@ impl<'s> IsoMp4Reader<'s> {
     fn seek_track_by_time(&mut self, track_num: usize, time: Time) -> Result<SeekedTo> {
         // Convert time to timestamp for the track.
         if let Some(track) = self.tracks.get(track_num) {
-            let tb = track.time_base.expect("track always created with a timebase");
-            let ts = tb.calc_timestamp(time).ok_or(Error::SeekError(SeekErrorKind::OutOfRange))?;
+            let tb = track
+                .time_base
+                .expect("track always created with a timebase");
+            let ts = tb
+                .calc_timestamp(time)
+                .ok_or(Error::SeekError(SeekErrorKind::OutOfRange))?;
             self.seek_track_by_ts(track_num, ts)
-        }
-        else {
+        } else {
             seek_error(SeekErrorKind::Unseekable)
         }
     }
@@ -524,12 +592,46 @@ impl<'s> IsoMp4Reader<'s> {
 
         let mut seg_skip = 0;
 
+        let is_video = self.tracks[track_num]
+            .codec_params
+            .as_ref()
+            .and_then(|params| params.video())
+            .is_some();
+        let mut best_sync = None;
         let seek_loc = 'locate: loop {
             // Iterate over all segments and attempt to find the segment and sample number that
             // contains the desired timestamp. Skip segments already examined.
             for (seg_idx, seg) in self.segs.iter().enumerate().skip(seg_skip) {
+                if is_video {
+                    if let Some((sample_num, pts)) = seg.sync_sample_before(track_num, ts.get())? {
+                        if best_sync.as_ref().is_none_or(|(_, previous)| {
+                            (pts <= ts.get() && (*previous > ts.get() || pts > *previous))
+                                || (pts > ts.get() && *previous > ts.get() && pts < *previous)
+                        }) {
+                            best_sync = Some((
+                                SeekLocation {
+                                    seg_idx,
+                                    sample_num,
+                                },
+                                pts,
+                            ));
+                        }
+                    }
+                    // This segment covers the target decode time. Future fragments
+                    // begin at or after its end; do not require reading to EOF.
+                    if seg.track_ts_range(track_num).end > ts.get() as u64 {
+                        if let Some((location, _)) = best_sync.take() {
+                            break 'locate location;
+                        }
+                    }
+                    seg_skip = seg_idx + 1;
+                    continue;
+                }
                 if let Some(sample_num) = seg.ts_sample(track_num, ts.get() as u64)? {
-                    break 'locate SeekLocation { seg_idx, sample_num };
+                    break 'locate SeekLocation {
+                        seg_idx,
+                        sample_num,
+                    };
                 }
 
                 // Mark the segment as examined.
@@ -537,7 +639,7 @@ impl<'s> IsoMp4Reader<'s> {
             }
 
             // Otherwise, try to read more segments from the stream.
-            if !self.try_read_more_segments()? {
+            if !self.advance_segments()? {
                 return seek_error(SeekErrorKind::OutOfRange);
             }
         };
@@ -551,7 +653,8 @@ impl<'s> IsoMp4Reader<'s> {
         };
 
         // Try to convert the sample timing to a timestamp.
-        let actual_ts = match Timestamp::try_from(timing.ts) {
+        let actual_pts = i128::from(timing.ts) + i128::from(timing.composition_offset);
+        let actual_ts = match i64::try_from(actual_pts).map(Timestamp::new) {
             Ok(ts) => ts,
             _ => return seek_error(SeekErrorKind::OutOfRange),
         };
@@ -578,7 +681,11 @@ impl<'s> IsoMp4Reader<'s> {
             actual_ts.saturating_delta(ts),
         );
 
-        Ok(SeekedTo { track_id: track.track_id, required_ts: ts, actual_ts })
+        Ok(SeekedTo {
+            track_id: track.track_id,
+            required_ts: ts,
+            actual_ts,
+        })
     }
 }
 
@@ -620,24 +727,25 @@ impl FormatReader for IsoMp4Reader<'_> {
         let next_sample_info = loop {
             // Using the current set of segments, try to get the next sample info.
             if let Some(info) = self.next_sample_info()? {
+                // Audio and video fragments need not end on the same timestamp.
+                // On stable random-access sources, inspect the next fragment before
+                // emitting a later packet from a track that still has buffered data.
+                if self.needs_segment_lookahead(&info) {
+                    self.advance_segments()?;
+                    continue;
+                }
                 break info;
-            }
-            else {
+            } else {
                 // The inner reader of the atom iterator has been used/seeked around to read
                 // packets, so resync the reader and iterator by seeking to the end of the current
                 // pending atom. Under regular circumstances, no actual expensive seek operation is
                 // performed since the reader should be at the end of the last iterated atom if we
                 // are trying to read another.
-                match self.iter.seek_atom_end() {
-                    Ok(_) | Err(AtomError::NoPendingAtom) => (),
-                    Err(_) => return decode_error("sync lost"),
-                };
-
                 // No more segments. If the stream is unseekable, it may be the case that there are
                 // more segments coming. If the stream is seekable it might be fragmented and no
                 // segments are found in the moov atom. Iterate atoms until a new segment is found
                 // or the end-of-stream is reached
-                if !self.try_read_more_segments()? {
+                if !self.advance_segments()? {
                     return Ok(None);
                 }
             }
@@ -649,15 +757,19 @@ impl FormatReader for IsoMp4Reader<'_> {
             None => return decode_error("isomp4: failed to get next sample data"),
         };
 
-        let data =
-            self.iter.read_raw_boxed_slice_exact(sample_info.pos, sample_info.len as usize)?;
+        let data = self
+            .iter
+            .read_raw_boxed_slice_exact(sample_info.pos, sample_info.len as usize)?;
 
-        Ok(Some(Packet::new(
+        let mut packet = Packet::new(
             next_sample_info.track_id,
-            next_sample_info.ts,
+            next_sample_info.pts,
             next_sample_info.dur,
             data,
-        )))
+        )
+        .with_key_frame(next_sample_info.key_frame);
+        packet.dts = next_sample_info.dts;
+        Ok(Some(packet))
     }
 
     fn metadata(&mut self) -> Metadata<'_> {
@@ -678,16 +790,20 @@ impl FormatReader for IsoMp4Reader<'_> {
                 // The seek timestamp is in timebase units specific to the selected track. Get the
                 // selected track and use the timebase to convert the timestamp into time units so
                 // that the other tracks can be seeked.
-                if let Some((track_num, track)) =
-                    self.tracks.iter().enumerate().find(|(_, track)| track.id == track_id)
+                if let Some((track_num, track)) = self
+                    .tracks
+                    .iter()
+                    .enumerate()
+                    .find(|(_, track)| track.id == track_id)
                 {
                     // Convert to time units.
                     let tb = match track.time_base {
                         Some(tb) => tb,
                         None => return seek_error(SeekErrorKind::Unseekable),
                     };
-                    let time =
-                        tb.calc_time(ts).ok_or(Error::SeekError(SeekErrorKind::Unseekable))?;
+                    let time = tb
+                        .calc_time(ts)
+                        .ok_or(Error::SeekError(SeekErrorKind::Unseekable))?;
 
                     // Seek all tracks excluding the primary track to the desired time.
                     for t in 0..self.track_states.len() {
@@ -698,8 +814,7 @@ impl FormatReader for IsoMp4Reader<'_> {
 
                     // Seek the primary track and return the result.
                     self.seek_track_by_ts(track_num, ts)
-                }
-                else {
+                } else {
                     seek_error(SeekErrorKind::InvalidTrack)
                 }
             }

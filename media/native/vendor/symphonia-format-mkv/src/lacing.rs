@@ -70,6 +70,7 @@ pub(crate) fn read_xiph_sizes<R: ReadBytes>(mut reader: R, num_frames: usize) ->
 }
 
 pub(crate) struct Frame {
+    pub(crate) key_frame: bool,
     /// The Matroska track number (Symphonia's track ID).
     pub(crate) track_num: u32,
     /// The frame's presentation timestamp.
@@ -150,6 +151,7 @@ pub(crate) fn extract_frames(
     block: &[u8],
     block_duration: Option<TrackTicks>,
     discard_padding: i64,
+    block_key_frame: Option<bool>,
     cluster_ts: SegmentTicks,
     tracks: &HashMap<u32, TrackState>,
     frames: &mut VecDeque<Frame>,
@@ -159,6 +161,7 @@ pub(crate) fn extract_frames(
     let track_num = read_unsigned_vint(&mut reader)? as u32;
     let block_rel_ts = SignedTrackTicks::from((reader.read_be_u16()? as i16) as i64);
     let flags = reader.read_byte()?;
+    let key_frame = block_key_frame.unwrap_or(flags & 0x80 != 0);
     let lacing = parse_flags(flags)?;
 
     // Get the track associated with the block. It's an error if the track doesn't exist.
@@ -177,6 +180,7 @@ pub(crate) fn extract_frames(
             let data = reader.read_boxed_slice_exact(block.len() - reader.pos() as usize)?;
             let dur = FrameDurationIter::new(block_duration, track, 1).next();
             frames.push_back(Frame {
+                key_frame,
                 track_num,
                 pts,
                 data,
@@ -214,6 +218,7 @@ pub(crate) fn extract_frames(
                 let dur = dur_it.next();
 
                 frames.push_back(Frame {
+                    key_frame,
                     track_num,
                     pts,
                     data,
@@ -234,6 +239,7 @@ pub(crate) fn extract_frames(
             let size = block.len() - reader.pos() as usize;
             let data = reader.read_boxed_slice_exact(size)?;
             frames.push_back(Frame {
+                key_frame,
                 track_num,
                 pts,
                 data,
@@ -258,6 +264,7 @@ pub(crate) fn extract_frames(
                 let dur = dur_it.next();
 
                 frames.push_back(Frame {
+                    key_frame,
                     track_num,
                     pts,
                     data,
@@ -284,7 +291,8 @@ pub(crate) fn extract_frames(
         for frame in frames.iter_mut().skip(first_frame) {
             frame.pts = block_pts;
             frame.opus_offset = offset;
-            offset = offset.checked_add(opus_duration(&frame.data)?)
+            offset = offset
+                .checked_add(opus_duration(&frame.data)?)
                 .ok_or(Error::DecodeError("mkv: opus laced duration overflow"))?;
         }
     }

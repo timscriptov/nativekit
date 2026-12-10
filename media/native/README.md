@@ -6,6 +6,31 @@ parent module. Video codecs and hardware decoding are not implemented yet.
 Applications should use the common API rather than implement adapters around this
 internal ABI.
 
+The video container foundation preserves MP4 composition timestamps (`ctts` and
+`trun`), fragment decode epochs (`tfdt`) and sync-sample metadata (`stss`, fragment
+flags, Matroska SimpleBlock/BlockGroup flags). MP4 packets expose raw container
+DTS and PTS = DTS + composition offset, without a decoder-specific DTS shift.
+Video seeks select a sync sample by presentation time; fragmented sync scans
+have a one-million-sample operation limit. Edit lists are still unsupported.
+This foundation does not yet provide a video decoder or an A/V player.
+
+Generate the independent packet corpus with FFmpeg/FFprobe installed:
+
+```sh
+node media/native/tests/fixtures-video.mjs /tmp/nativekit-video-fixtures
+NATIVEKIT_VIDEO_FIXTURES=/tmp/nativekit-video-fixtures \
+  cargo test --manifest-path media/native/Cargo.toml --locked \
+  --features system-tests --test packets -- --nocapture
+```
+
+The output directory must be empty. Tests cover H.264 B-frames in MP4/fMP4/MKV,
+VP8/VP9 WebM, signed composition offsets, nonzero fragment epochs, mixed audio
+and video, reordered track defaults, repeated seeks and malformed sample tables.
+The generator keeps FFprobe's output but derives MP4 PTS/DTS independently from
+ISO BMFF boxes. FFprobe 8.x has a known signed-CTS fragment timestamp error
+([FFmpeg PR #25929](https://mail-archive.com/ffmpeg-devel@ffmpeg.org/msg191976.html));
+the oracle checks that discrepancy explicitly instead of reproducing it.
+
 The engine uses [Symphonia 0.6.1](https://docs.rs/symphonia/0.6.1/symphonia/)
 (MPL-2.0) with its nonexperimental audio codecs and formats enabled. The engine's
 own code is MIT. Its dependency sources and licenses are identified by Cargo.lock;
@@ -13,8 +38,9 @@ distribution must include the dependency notices and MPL source availability.
 The Opus codec uses pinned pure-Rust symphonia-opus 0.1.3, without system libopus.
 The Ogg, MP4 and Matroska crates carry local container corrections under vendor,
 with their MPL licenses and descriptions in their READMEs.
-The core crate is included under vendor with its MPL license and two small fixes
-for pointer-width overflow in buffered seeking and retained-history accounting.
+The core crate is included under vendor with its MPL license, fixes for
+pointer-width overflow in buffered seeking and retained-history accounting, and
+optional container key-frame metadata on packets.
 The exact upstream checksum and modifications are recorded in its README.
 
 An owned decoder reads a stable random-access byte source in requests of at most

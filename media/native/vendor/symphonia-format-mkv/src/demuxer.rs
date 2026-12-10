@@ -587,11 +587,16 @@ impl<'s> MkvReader<'s> {
                         };
 
                         // Get block data and duration.
-                        let (data, duration, padding) = match block_type {
-                            MkvElement::SimpleBlock => (self.iter.read_binary()?, None, None),
+                        let (data, duration, padding, key_frame) = match block_type {
+                            MkvElement::SimpleBlock => (self.iter.read_binary()?, None, None, None),
                             MkvElement::BlockGroup => {
                                 let group = self.iter.read_master_element::<BlockGroupElement>()?;
-                                (group.data, group.duration, group.discard_padding)
+                                (
+                                    group.data,
+                                    group.duration,
+                                    group.discard_padding,
+                                    Some(group.reference_block.is_none()),
+                                )
                             }
                             _ => unreachable!(),
                         };
@@ -601,6 +606,7 @@ impl<'s> MkvReader<'s> {
                             &data,
                             duration,
                             padding.map(|v| v.get()).unwrap_or(0),
+                            key_frame,
                             cluster_ts,
                             &self.track_states,
                             &mut self.frames,
@@ -722,8 +728,9 @@ impl FormatReader for MkvReader<'_> {
                     let delay = nanos_samples(state.codec_delay.get());
                     let candidate = rescale(raw, state.track_time_base, tb)?
                         .get()
-                        .checked_add(i64::try_from(frame.opus_offset)
-                            .map_err(|_| Error::DecodeError("mkv: opus laced timestamp overflow"))?)
+                        .checked_add(i64::try_from(frame.opus_offset).map_err(|_| {
+                            Error::DecodeError("mkv: opus laced timestamp overflow")
+                        })?)
                         .ok_or(Error::DecodeError("mkv: opus timestamp overflow"))?
                         .checked_sub(
                             i64::try_from(delay)
@@ -739,7 +746,8 @@ impl FormatReader for MkvReader<'_> {
                         .unwrap_or(candidate);
                     let decoded = crate::lacing::opus_duration(&frame.data)?;
                     let start = pts.unsigned_abs().min(decoded) * u64::from(pts < 0);
-                    let start = start.checked_add(frame.trim_start)
+                    let start = start
+                        .checked_add(frame.trim_start)
                         .ok_or(Error::DecodeError("mkv: opus trim overflow"))?;
                     let valid = decoded
                         .checked_sub(start)
@@ -759,15 +767,19 @@ impl FormatReader for MkvReader<'_> {
                             .trim_start(Duration::new(start))
                             .trim_end(Duration::new(frame.trim_end))
                             .data(frame.data)
-                            .build(),
+                            .build()
+                            .with_key_frame(frame.key_frame),
                     ));
                 }
-                return Ok(Some(Packet::new(
-                    frame.track_num,
-                    frame.pts.into_ts(),
-                    frame.dur.into_dur(),
-                    frame.data,
-                )));
+                return Ok(Some(
+                    Packet::new(
+                        frame.track_num,
+                        frame.pts.into_ts(),
+                        frame.dur.into_dur(),
+                        frame.data,
+                    )
+                    .with_key_frame(frame.key_frame),
+                ));
             }
 
             if !self.next_element()? {
