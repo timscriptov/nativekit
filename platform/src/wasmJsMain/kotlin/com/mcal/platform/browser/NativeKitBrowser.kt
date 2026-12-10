@@ -213,6 +213,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         fun dispose(action: () -> Unit) { try { action() } catch (error: Throwable) {
             if (failure == null) failure = error else if (failure !== error) failure?.addSuppressed(error)
         } }
+        dispose { window?.saveStateBeforeClose() }
         dispose { lifecycle.moveTo(LifecycleState.Destroyed) }
         dispose { webViewHost.dispose() }
         dispose { services.close() }

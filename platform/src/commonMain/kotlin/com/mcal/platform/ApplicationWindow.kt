@@ -11,6 +11,8 @@ import com.mcal.lifecycle.LifecycleOwner
 import com.mcal.ui.UiScope
 import com.mcal.ui.renderer.UiPixels
 import com.mcal.ui.runtime.UiScene
+import com.mcal.ui.runtime.UiCompositionOwner
+import com.mcal.savedstate.SavedStateRegistry
 import kotlinx.coroutines.CoroutineScope
 import com.mcal.webview.*
 import kotlin.coroutines.EmptyCoroutineContext
@@ -34,6 +36,7 @@ public class ApplicationWindow internal constructor(
     prepareMedia: () -> Unit = {},
     public val system: SystemServices = UnavailableSystemServices,
     internal val webViewHost: WebViewHost? = null,
+    public val savedStateRegistry: SavedStateRegistry = SavedStateRegistry(),
     private val requestClose: () -> Unit,
 ) : LifecycleOwner {
     /** Pending media opens, decoders and players inherit the window lifetime. */
@@ -46,6 +49,11 @@ public class ApplicationWindow internal constructor(
     public val captureOwner: CaptureOwner = CaptureOwner(CoroutineScope(scope.coroutineContext + audio + media), lifecycle, capture)
     public val webViews: WebViewOwner = webViewHost?.let(::WebViewOwner) ?: WebViewOwner.unavailable()
     public val scope: CoroutineScope = CoroutineScope(scope.coroutineContext + audio + media + captureOwner + webViews + (webViewHost ?: EmptyCoroutineContext))
+    private var savedStateSnapshot: String? = null
+    init { scene.attachOwner(UiCompositionOwner(lifecycle, this.scope.coroutineContext, savedStateRegistry)) }
+    /** Captures the live window state, or its last snapshot after the window closes. */
+    public fun saveState(): String = savedStateSnapshot ?: savedStateRegistry.encode()
+    internal fun saveStateBeforeClose() { savedStateSnapshot = savedStateRegistry.encode() }
     /** Optional dynamic RGBA sources, e.g. a decoded image or camera frame. */
     public var images: (String) -> UiPixels? = { null }
     public var onBack: () -> Boolean = { false }

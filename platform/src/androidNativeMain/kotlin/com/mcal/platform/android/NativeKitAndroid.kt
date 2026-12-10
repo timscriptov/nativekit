@@ -247,6 +247,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
     private fun close() {
         destroyed = true; resumed = false
         fun release(block: () -> Unit) { try { block() } catch (error: Throwable) { androidLog(error.stackTraceToString()) } }
+        release { window?.saveStateBeforeClose() }
         release { lifecycle.moveTo(LifecycleState.Destroyed) }
         release { webViewHost?.dispose() }; webViewHost = null
         release { accessibility?.close() }; accessibility = null

@@ -258,6 +258,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         closeRequested.store(1)
         closing = true
         fun dispose(action: () -> Unit) { try { action() } catch (error: Throwable) { fail(error) } }
+        dispose { window?.saveStateBeforeClose() }
         dispose { lifecycle.moveTo(LifecycleState.Destroyed) }
         dispose { accessibility?.close() }; accessibility = null
         dispose { webViewHost?.dispose() }; webViewHost = null

@@ -176,6 +176,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         fun release(action: () -> Unit) { try { action() } catch (error: Throwable) { println(error.stackTraceToString()) } }
         active = false; visible = false; release { syncLifecycle() }
         closed = true; stopFrames()
+        release { window?.saveStateBeforeClose() }
         release { lifecycleOwner.moveTo(LifecycleState.Destroyed) }
         release { accessibility?.close() }; accessibility = null
         release { webViewHost?.dispose() }; webViewHost = null
