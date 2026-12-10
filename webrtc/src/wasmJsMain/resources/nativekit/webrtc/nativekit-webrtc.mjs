@@ -197,7 +197,9 @@ export async function openWebRtc(optionsJson) {
       const bytes=size(w,h);
       if(t.canvas.width!==w||t.canvas.height!==h||!t.canvasLease){
         const replacement=acquire(t,bytes);if(!replacement)return {error:'WebRTC media buffer budget exceeded'};
-        try{t.canvas.width=w;t.canvas.height=h;}catch(e){release(replacement);throw e;}
+        // Clear both axes before assigning either new dimension: changing
+        // 16x1920 to 1920x16 must never allocate an intermediate 1920x1920.
+        try{t.canvas.width=0;t.canvas.height=0;t.canvas.width=w;t.canvas.height=h;}catch(e){release(replacement);throw e;}
         release(t.canvasLease);t.canvasLease=replacement;
       }
       const lease=acquire(t,bytes);if(!lease)return {error:'WebRTC media buffer budget exceeded'};

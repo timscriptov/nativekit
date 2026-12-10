@@ -6,7 +6,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class BrowserMediaBudgetTest {
-    @Test fun budgetIsSharedAndReleasedByTrackAndPeerClose() = runTest {
+    @Test fun budgetIsSharedAndReleasedByTrackAndPeerClose() = runTest { withContext(Dispatchers.Default) {
         verifyWebRtcGateEnvironment()
         val owner=CoroutineScope(Dispatchers.Default+Job())
         val runtime=WebRtcRuntime.open(owner,WebRtcRuntimeOptions(maximumPeers=2,maximumTracksPerPeer=4,maximumBufferBytes=1024*1024))
@@ -31,5 +31,5 @@ class BrowserMediaBudgetTest {
                 first.removeTrack(replacement.id)
             } finally {first.closeAndJoin();second.closeAndJoin()}
         } finally {withContext(NonCancellable){runtime.closeAndJoin();owner.cancel();owner.coroutineContext[Job]!!.join()}}
-    }
+    } }
 }
