@@ -84,6 +84,7 @@ public object NativeKitBrowser {
 internal class BrowserWindowHost(private val application: NativeKitApplication, private val options: BrowserWindowOptions) {
     private val lifecycle = Lifecycle()
     private val input = InputDispatcher()
+    private val services = BrowserServices()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, error -> report(error) })
     private val closed = CompletableDeferred<Unit>()
     private val sizeReady = CompletableDeferred<Unit>()
@@ -141,7 +142,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
             forceDraw = true; requestFrame()
         }
         capture = devices
-        val appWindow = ApplicationWindow(ui, input, scope, lifecycle, devices, requestClose = ::requestClose)
+        val appWindow = ApplicationWindow(ui, input, scope, lifecycle, devices, system = services, requestClose = ::requestClose)
         window = appWindow
         controller = UiInputController(ui, input, onBack = {
             if (!ui.dismissModal()) appWindow.onBack()
@@ -208,6 +209,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
             if (failure == null) failure = error else if (failure !== error) failure?.addSuppressed(error)
         } }
         dispose { lifecycle.moveTo(LifecycleState.Destroyed) }
+        dispose { services.close() }
         dispose { capture?.dispose() }; capture = null
         dispose { scope.cancel() }
         dispose { bindings?.close() }; bindings = null

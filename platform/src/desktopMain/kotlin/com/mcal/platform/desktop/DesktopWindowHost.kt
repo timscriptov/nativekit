@@ -52,6 +52,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
     private var text: TextEngine? = null
     private var ui: UiScene? = null
     private var window: ApplicationWindow? = null
+    private var services: DesktopServices? = null
     private var gpu: NativeWgpuContext? = null
     private var device: WgpuGraphicsDevice? = null
     private var failure: Throwable? = null
@@ -93,7 +94,8 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
                 weight = if (style.emphasized) 700 else 400, italic = style.italic)).use { it.metrics.width }
         }, ime)
         ui = scene
-        val appWindow = ApplicationWindow(scene, input, ownerScope, lifecycle, requestClose = {
+        val system = DesktopServices(api); services = system
+        val appWindow = ApplicationWindow(scene, input, ownerScope, lifecycle, system = system, requestClose = {
             // Avoid reentrant destruction from a pointer/composition callback.
             if (closeRequested.compareAndSet(0, 1))
                 queue.dispatch(EmptyCoroutineContext, Runnable { closing = true })
@@ -210,6 +212,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         closing = true
         fun dispose(action: () -> Unit) { try { action() } catch (error: Throwable) { fail(error) } }
         dispose { lifecycle.moveTo(LifecycleState.Destroyed) }
+        dispose { services?.close() }; services = null
         dispose { bindings?.focus(false); editing?.active(false) }
         dispose { scope?.cancel() }
         // Keep the owner queue and system libraries alive while finalizers suspend/resume.

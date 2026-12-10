@@ -1,7 +1,15 @@
 # Application host
 
-The SDK supplies Android, browser and Linux window hosts. Windows/Apple
-launchers and several system services remain under development.
+The SDK supplies Android, browser and Linux window hosts. A Windows SDL host
+exists in source; Windows launcher packaging and Apple hosts remain under
+development. Several system services are also incomplete.
+
+`ApplicationWindow.system` exposes a common service boundary. Browser hosts
+can request notification permission, show notifications and open links; Linux
+and Windows desktop hosts can open links through SDL. File picking, drop
+delivery and the remaining host services are not yet implemented; unavailable
+operations report that condition instead of reporting success. Browser prompts
+and link opening are subject to browser permission and user-activation rules.
 
 Application code implements `NativeKitApplication` in `commonMain` and receives
 an `ApplicationWindow`. The window supplies its UI scene, normalized input,

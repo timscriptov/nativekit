@@ -37,6 +37,7 @@ internal class Sdl : AutoCloseable {
     val startText = symbol("SDL_StartTextInput").reinterpret<CFunction<() -> Unit>>()
     val stopText = symbol("SDL_StopTextInput").reinterpret<CFunction<() -> Unit>>()
     val textRect = symbol("SDL_SetTextInputRect").reinterpret<CFunction<(CPointer<nk_sdl_rect>) -> Unit>>()
+    val openUrl = symbol("SDL_OpenURL").reinterpret<CFunction<(CPointer<ByteVar>) -> Int>>()
     val clipboard = symbol("SDL_GetClipboardText").reinterpret<CFunction<() -> CPointer<ByteVar>?>>()
     val setClipboard = symbol("SDL_SetClipboardText").reinterpret<CFunction<(CPointer<ByteVar>) -> Int>>()
     val free = symbol("SDL_free").reinterpret<CFunction<(COpaquePointer?) -> Unit>>()

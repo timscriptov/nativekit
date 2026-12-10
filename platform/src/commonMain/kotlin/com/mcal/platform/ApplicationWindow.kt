@@ -30,6 +30,7 @@ public class ApplicationWindow internal constructor(
     prepareAudio: () -> Unit = {},
     requestAudioInput: suspend () -> Unit = {},
     prepareMedia: () -> Unit = {},
+    public val system: SystemServices = UnavailableSystemServices,
     private val requestClose: () -> Unit,
 ) : LifecycleOwner {
     /** Pending media opens, decoders and players inherit the window lifetime. */
