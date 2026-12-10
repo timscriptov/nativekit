@@ -1,5 +1,5 @@
 //! Internal realtime codec seam. Source-built libopus and OpenH264; no downloaded codec binaries.
-use crate::{backend, failure, Result};
+use crate::{backend, failure, Budget, Lease, Result, MAX_PACKET};
 use bytes::Bytes;
 use openh264::{
     encoder::{BitRate, Encoder, EncoderConfig, FrameRate, IntraFramePeriod, Profile},
@@ -7,11 +7,117 @@ use openh264::{
 };
 use std::{
     collections::{BTreeMap, VecDeque},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use webrtc::{media::Sample, rtp::packet::Packet};
 const MAX_DIM: usize = 1920;
 const MAX_AUDIO: usize = 5760;
+const REORDER_PACKETS: usize = 32;
+const CODEC_FIXED: usize = 512 * 1024;
+const DECODE_BYTES_PER_PIXEL: usize = 48;
+
+// Reserve bounded SDK queues/codec bookkeeping before accepting a remote track.
+// Pixel-dependent native decoder memory is funded from validated SPS dimensions.
+pub fn receiver_storage(mime: &str, maximum: usize) -> Result<usize> {
+    if mime.eq_ignore_ascii_case("video/h264") {
+        maximum
+            .checked_mul(2)
+            .and_then(|bytes| bytes.checked_add((REORDER_PACKETS + 2) * MAX_PACKET))
+            .and_then(|bytes| bytes.checked_add(CODEC_FIXED))
+            .ok_or_else(|| failure("Limit", "Remote H264 storage overflow"))
+    } else if mime.eq_ignore_ascii_case("audio/opus") {
+        Ok(CODEC_FIXED)
+    } else {
+        Ok(0)
+    }
+}
+
+pub struct VideoDecoder {
+    // Drop the native allocator and owned RGBA before returning its high-water lease.
+    decoder: Option<openh264::decoder::Decoder>,
+    latest: Option<VideoFrame>,
+    dimensions: Option<(usize, usize)>,
+    reservation: Lease,
+}
+impl VideoDecoder {
+    fn approve(&mut self, bytes: &[u8]) -> Result<()> {
+        let dimensions = validate_sps(bytes)?;
+        let required = dimensions
+            .0
+            .checked_mul(dimensions.1)
+            .and_then(|pixels| pixels.checked_mul(DECODE_BYTES_PER_PIXEL))
+            .ok_or_else(|| failure("Limit", "H264 pixel reservation overflow"))?;
+        self.reservation.grow(required)?;
+        if self.dimensions != Some(dimensions) {
+            // Fund first, then free the previous native allocation before creating another.
+            // A denied expansion leaves the prior decoder/frame and reservation unchanged.
+            self.latest = None;
+            drop(self.decoder.take());
+            self.dimensions = None;
+            self.decoder = Some(openh264::decoder::Decoder::new().map_err(backend)?);
+            self.dimensions = Some(dimensions);
+        }
+        Ok(())
+    }
+    fn decode(&mut self, access: &[u8], timestamp: u64) -> Result<()> {
+        // Scan the assembled Annex-B bytes as well as RTP NAL headers: malformed
+        // slice/FU payload must not inject an unbudgeted SPS via an embedded start code.
+        let mut sps = None;
+        let mut dimensions = None;
+        for unit in annexb_units(access)? {
+            if unit[0] & 0x80 != 0 {
+                return Err(failure("Configuration", "Invalid H264 forbidden bit"));
+            }
+            if unit[0] & 31 == 7 {
+                if unit[0] & 0x60 == 0 {
+                    return Err(failure("Configuration", "Invalid H264 SPS reference idc"));
+                }
+                let size = validate_sps(&unit[1..])?;
+                if dimensions.is_some_and(|previous| previous != size) {
+                    return Err(failure(
+                        "Configuration",
+                        "Conflicting H264 SPS dimensions in one access unit",
+                    ));
+                }
+                dimensions = Some(size);
+                sps = Some(&unit[1..]);
+            }
+        }
+        if let Some(bytes) = sps {
+            self.approve(bytes)?;
+        }
+        let Some(decoder) = self.decoder.as_mut() else {
+            return Ok(());
+        };
+        if let Some(yuv) = decoder.decode(access).map_err(backend)? {
+            let (width, height) = yuv.dimensions();
+            let required = width
+                .checked_mul(height)
+                .and_then(|pixels| pixels.checked_mul(DECODE_BYTES_PER_PIXEL));
+            if width == 0
+                || height == 0
+                || width > MAX_DIM
+                || height > MAX_DIM
+                || required.is_none_or(|bytes| bytes > self.reservation.bytes)
+            {
+                return Err(failure(
+                    "Limit",
+                    "Decoded H264 frame exceeded its validated SPS reservation",
+                ));
+            }
+            let mut rgba = vec![0; width * height * 4];
+            yuv.write_rgba8(&mut rgba);
+            self.latest = Some(VideoFrame {
+                rgba,
+                width,
+                height,
+                timestamp,
+            });
+        }
+        Ok(())
+    }
+}
 pub enum Sender {
     Audio {
         encoder: opus::Encoder,
@@ -189,14 +295,12 @@ pub enum Receiver {
         clock: Clock,
     },
     Video {
-        decoder: openh264::decoder::Decoder,
+        codec: VideoDecoder,
         packets: BTreeMap<u16, Packet>,
         expected: Option<u16>,
         timestamp: Option<u32>,
         access: Vec<u8>,
         fu: bool,
-        approved_sps: bool,
-        latest: Option<VideoFrame>,
         maximum: usize,
         clock: Clock,
     },
@@ -220,7 +324,7 @@ impl Clock {
     }
 }
 impl Receiver {
-    pub fn new(mime: &str, maximum: usize) -> Result<Self> {
+    pub fn new(mime: &str, maximum: usize, budget: Arc<Budget>) -> Result<Self> {
         match mime.to_ascii_lowercase().as_str() {
             "audio/opus" => Ok(Self::Audio {
                 decoder: opus::Decoder::new(48000, opus::Channels::Stereo).map_err(backend)?,
@@ -230,14 +334,17 @@ impl Receiver {
                 clock: Clock::default(),
             }),
             "video/h264" => Ok(Self::Video {
-                decoder: openh264::decoder::Decoder::new().map_err(backend)?,
+                codec: VideoDecoder {
+                    decoder: None,
+                    latest: None,
+                    dimensions: None,
+                    reservation: budget.reserve(0)?,
+                },
                 packets: BTreeMap::new(),
                 expected: None,
                 timestamp: None,
-                access: Vec::with_capacity(65536),
+                access: Vec::with_capacity(maximum.min(65536)),
                 fu: false,
-                approved_sps: false,
-                latest: None,
                 maximum,
                 clock: Clock::default(),
             }),
@@ -245,6 +352,9 @@ impl Receiver {
         }
     }
     pub fn push(&mut self, packet: Packet) -> Result<()> {
+        if packet.payload.len() > MAX_PACKET {
+            return Err(failure("Limit", "RTP payload exceeds packet storage bound"));
+        }
         match self {
             Self::Encoded => Ok(()),
             Self::Audio {
@@ -282,14 +392,12 @@ impl Receiver {
                 Ok(())
             }
             Self::Video {
-                decoder,
+                codec,
                 packets,
                 expected,
                 timestamp,
                 access,
                 fu,
-                approved_sps,
-                latest,
                 maximum,
                 clock,
             } => {
@@ -311,7 +419,7 @@ impl Receiver {
                     *expected = Some(sequence)
                 }
                 packets.insert(sequence, packet);
-                if packets.len() > 32 {
+                if packets.len() > REORDER_PACKETS {
                     let next = *expected;
                     let closest = packets
                         .keys()
@@ -332,32 +440,14 @@ impl Receiver {
                         *fu = false;
                     }
                     *timestamp = Some(packet.header.timestamp);
-                    if let Err(error) =
-                        append_h264(access, fu, &packet.payload, *maximum, approved_sps)
-                    {
+                    if let Err(error) = append_h264(access, fu, &packet.payload, *maximum) {
                         access.clear();
                         *fu = false;
                         return Err(error);
                     }
                     if packet.header.marker {
-                        if !*fu && *approved_sps && !access.is_empty() {
-                            if let Some(yuv) = decoder.decode(access).map_err(backend)? {
-                                let (w, h) = yuv.dimensions();
-                                if w > MAX_DIM || h > MAX_DIM {
-                                    return Err(failure(
-                                        "Limit",
-                                        "Decoded H264 frame exceeded its validated SPS bound",
-                                    ));
-                                }
-                                let mut rgba = vec![0; w * h * 4];
-                                yuv.write_rgba8(&mut rgba);
-                                *latest = Some(VideoFrame {
-                                    rgba,
-                                    width: w,
-                                    height: h,
-                                    timestamp: clock.nanos(packet.header.timestamp, 90000),
-                                });
-                            }
+                        if !*fu && !access.is_empty() {
+                            codec.decode(access, clock.nanos(packet.header.timestamp, 90000))?;
                         }
                         access.clear();
                         *fu = false;
@@ -380,47 +470,85 @@ impl Receiver {
         }
     }
     pub fn video_ref(&self) -> Option<&VideoFrame> {
-        if let Self::Video { latest, .. } = self {
-            latest.as_ref()
+        if let Self::Video { codec, .. } = self {
+            codec.latest.as_ref()
         } else {
             None
         }
     }
     pub fn drop_video(&mut self) {
-        if let Self::Video { latest, .. } = self {
-            *latest = None;
+        if let Self::Video { codec, .. } = self {
+            codec.latest = None;
         }
     }
 }
-fn nal(output: &mut Vec<u8>, bytes: &[u8], maximum: usize, approved: &mut bool) -> Result<()> {
+fn annexb_units(bytes: &[u8]) -> Result<Vec<&[u8]>> {
+    if !bytes.starts_with(&[0, 0, 0, 1]) {
+        return Err(failure("Configuration", "Missing H264 Annex-B prefix"));
+    }
+    let mut output = Vec::new();
+    let mut at = 4;
+    loop {
+        if output.len() >= 1024 {
+            return Err(failure("Limit", "H264 NAL count exceeds access-unit bound"));
+        }
+        let next = bytes[at..]
+            .windows(3)
+            .position(|prefix| prefix == [0, 0, 1])
+            .map(|offset| at + offset);
+        let end = next
+            .map(|position| {
+                if position > at && bytes[position - 1] == 0 {
+                    position - 1
+                } else {
+                    position
+                }
+            })
+            .unwrap_or(bytes.len());
+        let unit = bytes
+            .get(at..end)
+            .filter(|unit| !unit.is_empty())
+            .ok_or_else(|| failure("Configuration", "Empty H264 Annex-B NAL"))?;
+        output.push(unit);
+        match next {
+            Some(position) => {
+                at = position + 3;
+            }
+            None => return Ok(output),
+        }
+    }
+}
+fn nal(output: &mut Vec<u8>, bytes: &[u8], maximum: usize) -> Result<()> {
     if bytes.is_empty() {
         return Err(failure("Backend", "Empty H264 NAL"));
     }
-    if bytes[0] & 31 == 7 {
-        validate_sps(&bytes[1..])?;
-        *approved = true;
+    if bytes[0] & 0x80 != 0 {
+        return Err(failure("Configuration", "Invalid H264 forbidden bit"));
     }
     if output.len().saturating_add(bytes.len() + 4) > maximum {
         return Err(failure("Limit", "H264 assembly exceeded its bound"));
     }
+    if bytes[0] & 31 == 7 {
+        if bytes[0] & 0x60 == 0 {
+            return Err(failure("Configuration", "Invalid H264 SPS reference idc"));
+        }
+        validate_sps(&bytes[1..])?;
+    }
+    output
+        .try_reserve_exact(bytes.len() + 4)
+        .map_err(|_| failure("Limit", "H264 access-unit allocation failed"))?;
     output.extend_from_slice(&[0, 0, 0, 1]);
     output.extend_from_slice(bytes);
     Ok(())
 }
-fn append_h264(
-    output: &mut Vec<u8>,
-    fu: &mut bool,
-    payload: &[u8],
-    maximum: usize,
-    approved: &mut bool,
-) -> Result<()> {
+fn append_h264(output: &mut Vec<u8>, fu: &mut bool, payload: &[u8], maximum: usize) -> Result<()> {
     if payload.is_empty() {
         return Err(failure("Backend", "Empty H264 RTP payload"));
     }
     match payload[0] & 31 {
         1..=23 => {
             *fu = false;
-            nal(output, payload, maximum, approved)
+            nal(output, payload, maximum)
         }
         24 => {
             let mut offset = 1;
@@ -430,7 +558,7 @@ fn append_h264(
                 if n == 0 || offset + n > payload.len() {
                     return Err(failure("Backend", "Malformed H264 STAP-A"));
                 }
-                nal(output, &payload[offset..offset + n], maximum, approved)?;
+                nal(output, &payload[offset..offset + n], maximum)?;
                 offset += n;
             }
             if offset != payload.len() {
@@ -452,7 +580,7 @@ fn append_h264(
                         "Fragmented SPS is not accepted by the bounded H264 decoder",
                     ));
                 }
-                nal(output, &[header], maximum, approved)?;
+                nal(output, &[header], maximum)?;
                 *fu = true;
             }
             if !*fu {
@@ -461,6 +589,9 @@ fn append_h264(
             if output.len() + payload.len() - 2 > maximum {
                 return Err(failure("Limit", "H264 fragments exceeded their bound"));
             }
+            output
+                .try_reserve_exact(payload.len() - 2)
+                .map_err(|_| failure("Limit", "H264 fragment allocation failed"))?;
             output.extend_from_slice(&payload[2..]);
             if end {
                 *fu = false;
@@ -482,7 +613,7 @@ impl Bits {
         let b = *self
             .bytes
             .get(self.at / 8)
-            .ok_or_else(|| failure("Backend", "Truncated H264 SPS"))?;
+            .ok_or_else(|| failure("Configuration", "Truncated H264 SPS"))?;
         let v = (b >> (7 - self.at % 8)) & 1;
         self.at += 1;
         Ok(v as u32)
@@ -513,34 +644,132 @@ impl Bits {
         })
     }
 }
-/// Validate dimensions/reference count before handing a network SPS to the codec allocator.
-fn validate_sps(bytes: &[u8]) -> Result<()> {
+fn hrd(b: &mut Bits) -> Result<()> {
+    let cpb = b.ue()?;
+    if cpb > 31 {
+        return Err(failure("Configuration", "H264 HRD CPB count exceeds 32"));
+    }
+    b.bits(8)?;
+    for _ in 0..=cpb {
+        b.ue()?;
+        b.ue()?;
+        b.bit()?;
+    }
+    b.bits(20)?;
+    Ok(())
+}
+fn vui(b: &mut Bits, references: u32) -> Result<()> {
+    if b.bit()? != 0 {
+        let aspect = b.bits(8)?;
+        if aspect == 255 {
+            if b.bits(16)? == 0 || b.bits(16)? == 0 {
+                return Err(failure("Configuration", "Invalid H264 aspect ratio"));
+            }
+        } else if aspect > 16 {
+            return Err(failure("Configuration", "Unsupported H264 aspect ratio"));
+        }
+    }
+    if b.bit()? != 0 {
+        b.bit()?;
+    }
+    if b.bit()? != 0 {
+        b.bits(4)?;
+        if b.bit()? != 0 {
+            b.bits(24)?;
+        }
+    }
+    if b.bit()? != 0 && (b.ue()? > 5 || b.ue()? > 5) {
+        return Err(failure("Configuration", "Invalid H264 chroma location"));
+    }
+    if b.bit()? != 0 {
+        if b.bits(32)? == 0 || b.bits(32)? == 0 {
+            return Err(failure("Configuration", "Invalid H264 timing info"));
+        }
+        b.bit()?;
+    }
+    let nal_hrd = b.bit()? != 0;
+    if nal_hrd {
+        hrd(b)?;
+    }
+    let vcl_hrd = b.bit()? != 0;
+    if vcl_hrd {
+        hrd(b)?;
+    }
+    if nal_hrd || vcl_hrd {
+        b.bit()?;
+    }
+    b.bit()?;
+    if b.bit()? != 0 {
+        b.bit()?;
+        for _ in 0..4 {
+            if b.ue()? > 16 {
+                return Err(failure(
+                    "Configuration",
+                    "H264 VUI bound exceeds supported range",
+                ));
+            }
+        }
+        let reorder = b.ue()?;
+        let buffering = b.ue()?;
+        if buffering > 4 || buffering < references || reorder > buffering {
+            return Err(failure(
+                "Limit",
+                "H264 VUI decoder buffering exceeds four frames",
+            ));
+        }
+    }
+    Ok(())
+}
+/// Validate the complete SPS before native allocation. Budget uses coded (uncropped)
+/// progressive 8-bit 4:2:0 dimensions and at most four reference/buffered frames.
+fn validate_sps(bytes: &[u8]) -> Result<(usize, usize)> {
     if bytes.len() > 65536 {
         return Err(failure("Limit", "H264 SPS exceeds bound"));
     }
     let mut rbsp = Vec::with_capacity(bytes.len());
     let mut zeros = 0;
-    for &byte in bytes {
+    for (index, &byte) in bytes.iter().enumerate() {
         if zeros >= 2 && byte == 3 {
+            if bytes.get(index + 1).is_none_or(|next| *next > 3) {
+                return Err(failure(
+                    "Configuration",
+                    "Invalid H264 emulation prevention",
+                ));
+            }
             zeros = 0;
             continue;
+        }
+        if zeros >= 2 && byte <= 2 {
+            return Err(failure("Configuration", "Unescaped H264 SPS start code"));
         }
         rbsp.push(byte);
         zeros = if byte == 0 { zeros + 1 } else { 0 };
     }
     let mut b = Bits { bytes: rbsp, at: 0 };
     let profile = b.bits(8)?;
-    b.bits(16)?;
-    b.ue()?;
-    if [100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].contains(&profile) {
-        let chroma = b.ue()?;
-        if chroma != 1 || b.ue()? != 0 || b.ue()? != 0 {
+    if ![66, 77, 88, 100].contains(&profile) {
+        return Err(failure("Configuration", "Unsupported H264 SPS profile"));
+    }
+    if b.bits(8)? & 3 != 0 {
+        return Err(failure("Configuration", "Invalid H264 SPS reserved flags"));
+    }
+    b.bits(8)?;
+    if b.ue()? > 31 {
+        return Err(failure("Configuration", "H264 SPS id exceeds 31"));
+    }
+    if profile == 100 {
+        if b.ue()? != 1 || b.ue()? != 0 || b.ue()? != 0 {
             return Err(failure(
                 "Configuration",
                 "H264 decoder requires 8-bit 4:2:0",
             ));
         }
-        b.bit()?;
+        if b.bit()? != 0 {
+            return Err(failure(
+                "Configuration",
+                "H264 transform bypass is unsupported",
+            ));
+        }
         if b.bit()? != 0 {
             for i in 0..8 {
                 if b.bit()? != 0 {
@@ -548,7 +777,14 @@ fn validate_sps(bytes: &[u8]) -> Result<()> {
                     let mut next = 8;
                     for _ in 0..if i < 6 { 16 } else { 64 } {
                         if next != 0 {
-                            next = (last + b.se()? + 256) % 256
+                            let delta = b.se()?;
+                            if !(-128..=127).contains(&delta) {
+                                return Err(failure(
+                                    "Configuration",
+                                    "Invalid H264 scaling list delta",
+                                ));
+                            }
+                            next = (last + delta + 256) % 256;
                         }
                         last = if next == 0 { last } else { next };
                     }
@@ -556,16 +792,20 @@ fn validate_sps(bytes: &[u8]) -> Result<()> {
             }
         }
     }
-    b.ue()?;
+    if b.ue()? > 12 {
+        return Err(failure("Configuration", "Invalid H264 frame number width"));
+    }
     let order = b.ue()?;
     if order == 0 {
-        b.ue()?;
+        if b.ue()? > 12 {
+            return Err(failure("Configuration", "Invalid H264 picture order width"));
+        }
     } else if order == 1 {
         b.bit()?;
         b.se()?;
         b.se()?;
         let n = b.ue()?;
-        if n > 256 {
+        if n > 255 {
             return Err(failure("Limit", "H264 SPS cycle bound exceeded"));
         }
         for _ in 0..n {
@@ -574,16 +814,431 @@ fn validate_sps(bytes: &[u8]) -> Result<()> {
     } else if order > 2 {
         return Err(failure("Configuration", "Invalid H264 picture order"));
     }
-    if b.ue()? > 4 {
+    let references = b.ue()?;
+    if references > 4 {
         return Err(failure("Limit", "H264 reference frame bound exceeded"));
     }
     b.bit()?;
-    let width = (b.ue()? + 1) * 16;
-    let map_height = b.ue()? + 1;
-    let frame = b.bit()?;
-    let height = (2 - frame) * map_height * 16;
-    if width > MAX_DIM as u32 || height > MAX_DIM as u32 {
+    let width_mbs = b
+        .ue()?
+        .checked_add(1)
+        .ok_or_else(|| failure("Limit", "H264 width overflow"))?;
+    let height_mbs = b
+        .ue()?
+        .checked_add(1)
+        .ok_or_else(|| failure("Limit", "H264 height overflow"))?;
+    if width_mbs > MAX_DIM as u32 / 16 || height_mbs > MAX_DIM as u32 / 16 {
         return Err(failure("Limit", "H264 SPS dimensions exceed 1920 pixels"));
     }
-    Ok(())
+    if b.bit()? == 0 {
+        return Err(failure(
+            "Configuration",
+            "H264 decoder requires progressive frames",
+        ));
+    }
+    b.bit()?;
+    let width = width_mbs as usize * 16;
+    let height = height_mbs as usize * 16;
+    if b.bit()? != 0 {
+        let horizontal = b
+            .ue()?
+            .checked_add(b.ue()?)
+            .and_then(|value| value.checked_mul(2));
+        let vertical = b
+            .ue()?
+            .checked_add(b.ue()?)
+            .and_then(|value| value.checked_mul(2));
+        if horizontal.is_none_or(|crop| crop as usize >= width)
+            || vertical.is_none_or(|crop| crop as usize >= height)
+        {
+            return Err(failure("Configuration", "Invalid H264 cropping"));
+        }
+    }
+    if b.bit()? != 0 {
+        vui(&mut b, references)?;
+    }
+    if b.bit()? != 1 {
+        return Err(failure("Configuration", "Missing H264 SPS stop bit"));
+    }
+    while b.at % 8 != 0 {
+        if b.bit()? != 0 {
+            return Err(failure("Configuration", "Invalid H264 SPS alignment"));
+        }
+    }
+    if b.at != b.bytes.len() * 8 {
+        return Err(failure(
+            "Configuration",
+            "Unexpected H264 SPS trailing data",
+        ));
+    }
+    Ok((width, height))
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+    use crate::{AtomicUsize, Ordering};
+    use webrtc::rtp::{codecs::h264::H264Payloader, header::Header, packetizer::Payloader};
+
+    #[derive(Clone)]
+    struct Sps {
+        width_mbs: u32,
+        height_mbs: u32,
+        references: u32,
+        profile: u8,
+        chroma: u32,
+        depth: u32,
+        id: u32,
+        frame_number: u32,
+        order: u32,
+        cycle: u32,
+        progressive: bool,
+        scaling_delta: Option<i32>,
+        buffering: Option<(u32, u32)>,
+    }
+    impl Default for Sps {
+        fn default() -> Self {
+            Self {
+                width_mbs: 4,
+                height_mbs: 3,
+                references: 1,
+                profile: 66,
+                chroma: 1,
+                depth: 0,
+                id: 0,
+                frame_number: 0,
+                order: 0,
+                cycle: 0,
+                progressive: true,
+                scaling_delta: None,
+                buffering: None,
+            }
+        }
+    }
+    fn bit(out: &mut Vec<bool>, value: bool) {
+        out.push(value);
+    }
+    fn bits(out: &mut Vec<bool>, value: u32, count: u32) {
+        for shift in (0..count).rev() {
+            bit(out, (value >> shift) & 1 != 0);
+        }
+    }
+    fn ue(out: &mut Vec<bool>, value: u32) {
+        let encoded = value + 1;
+        let count = 32 - encoded.leading_zeros();
+        for _ in 1..count {
+            bit(out, false);
+        }
+        bits(out, encoded, count);
+    }
+    // Independent canonical SPS syntax fixture, including rbsp trailing bits and EBSP escapes.
+    fn sps(spec: Sps) -> Vec<u8> {
+        let mut out = Vec::new();
+        bits(&mut out, spec.profile as u32, 8);
+        bits(&mut out, 0, 8);
+        bits(&mut out, 31, 8);
+        ue(&mut out, spec.id);
+        if spec.profile == 100 {
+            ue(&mut out, spec.chroma);
+            ue(&mut out, spec.depth);
+            ue(&mut out, 0);
+            bit(&mut out, false);
+            bit(&mut out, spec.scaling_delta.is_some());
+            if let Some(delta) = spec.scaling_delta {
+                for list in 0..8 {
+                    bit(&mut out, list == 0);
+                    if list == 0 {
+                        for entry in 0..16 {
+                            let value = if entry == 0 { delta } else { 0 };
+                            ue(
+                                &mut out,
+                                if value <= 0 {
+                                    (-value * 2) as u32
+                                } else {
+                                    (value * 2 - 1) as u32
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        ue(&mut out, spec.frame_number);
+        ue(&mut out, spec.order);
+        if spec.order == 0 {
+            ue(&mut out, 0);
+        } else if spec.order == 1 {
+            bit(&mut out, false);
+            ue(&mut out, 0);
+            ue(&mut out, 0);
+            ue(&mut out, spec.cycle);
+            for _ in 0..spec.cycle {
+                ue(&mut out, 0);
+            }
+        }
+        ue(&mut out, spec.references);
+        bit(&mut out, false);
+        ue(&mut out, spec.width_mbs - 1);
+        ue(&mut out, spec.height_mbs - 1);
+        bit(&mut out, spec.progressive);
+        if !spec.progressive {
+            bit(&mut out, false);
+        }
+        bit(&mut out, true);
+        bit(&mut out, false);
+        bit(&mut out, spec.buffering.is_some());
+        if let Some((reorder, buffering)) = spec.buffering {
+            // VUI: no aspect/overscan/video/chroma/timing/HRD/pic-struct, bounded restriction.
+            for _ in 0..8 {
+                bit(&mut out, false);
+            }
+            bit(&mut out, true);
+            bit(&mut out, true);
+            for _ in 0..4 {
+                ue(&mut out, 0);
+            }
+            ue(&mut out, reorder);
+            ue(&mut out, buffering);
+        }
+        bit(&mut out, true);
+        while out.len() % 8 != 0 {
+            bit(&mut out, false);
+        }
+        let rbsp: Vec<u8> = out
+            .chunks_exact(8)
+            .map(|bits| {
+                bits.iter()
+                    .fold(0u8, |byte, bit| (byte << 1) | u8::from(*bit))
+            })
+            .collect();
+        let mut bytes = Vec::new();
+        let mut zeros = 0;
+        for byte in rbsp {
+            if zeros == 2 && byte <= 3 {
+                bytes.push(3);
+                zeros = 0;
+            }
+            bytes.push(byte);
+            zeros = if byte == 0 { zeros + 1 } else { 0 };
+        }
+        bytes
+    }
+    fn budget(maximum: usize) -> Arc<Budget> {
+        Arc::new(Budget {
+            used: AtomicUsize::new(0),
+            maximum,
+        })
+    }
+    fn decoder(budget: Arc<Budget>) -> VideoDecoder {
+        VideoDecoder {
+            decoder: None,
+            latest: None,
+            dimensions: None,
+            reservation: budget.reserve(0).unwrap(),
+        }
+    }
+    fn send(receiver: &mut Receiver, width: usize, height: usize, sequence: &mut u16) {
+        let mut sender = Sender::video(width, height, 30).unwrap();
+        let rgba: Vec<u8> = (0..width * height)
+            .flat_map(|_| [30, 150, 210, 255])
+            .collect();
+        let mut payloader = H264Payloader::default();
+        let timestamp = u32::from(*sequence) * 3000;
+        for n in 0..4 {
+            let Some(sample) = sender.rgba(&rgba, width, height, 4 * 1024 * 1024).unwrap() else {
+                continue;
+            };
+            let packets = payloader.payload(1200, &sample.data).unwrap();
+            for (index, payload) in packets.iter().enumerate() {
+                receiver
+                    .push(Packet {
+                        header: Header {
+                            sequence_number: *sequence,
+                            timestamp: timestamp + n * 3000,
+                            marker: index + 1 == packets.len(),
+                            ..Default::default()
+                        },
+                        payload: payload.clone(),
+                    })
+                    .unwrap();
+                *sequence = sequence.wrapping_add(1);
+            }
+        }
+    }
+
+    #[test]
+    fn real_decoder_resolution_changes_keep_high_water_and_owned_frames_then_release() {
+        let budget = budget(1024 * 1024);
+        let mut receiver = Receiver::new("video/H264", 4 * 1024 * 1024, budget.clone()).unwrap();
+        let mut sequence = 0;
+        send(&mut receiver, 64, 48, &mut sequence);
+        assert_eq!(budget.used.load(Ordering::Acquire), 64 * 48 * 48);
+        let retained = receiver.video_ref().unwrap().rgba.clone();
+        send(&mut receiver, 128, 64, &mut sequence);
+        assert_eq!(budget.used.load(Ordering::Acquire), 128 * 64 * 48);
+        assert_eq!(
+            (
+                receiver.video_ref().unwrap().width,
+                receiver.video_ref().unwrap().height
+            ),
+            (128, 64)
+        );
+        send(&mut receiver, 64, 48, &mut sequence);
+        assert_eq!(budget.used.load(Ordering::Acquire), 128 * 64 * 48);
+        let frame = receiver.video_ref().unwrap().rgba.clone();
+        let Receiver::Video { codec, .. } = &mut receiver else {
+            unreachable!()
+        };
+        let error = codec
+            .approve(&sps(Sps {
+                width_mbs: 80,
+                height_mbs: 45,
+                ..Sps::default()
+            }))
+            .unwrap_err();
+        assert_eq!(error.0, "Limit");
+        assert_eq!(codec.dimensions, Some((64, 48)));
+        assert_eq!(codec.latest.as_ref().unwrap().rgba, frame);
+        assert_eq!(budget.used.load(Ordering::Acquire), 128 * 64 * 48);
+        assert!(retained
+            .chunks_exact(4)
+            .all(|p| p[0].abs_diff(30) < 25 && p[1].abs_diff(150) < 25 && p[2].abs_diff(210) < 25));
+        drop(receiver);
+        assert_eq!(budget.used.load(Ordering::Acquire), 0);
+        for _ in 0..3 {
+            let mut receiver = decoder(budget.clone());
+            receiver.approve(&sps(Sps::default())).unwrap();
+            drop(receiver);
+            assert_eq!(
+                budget.used.load(Ordering::Acquire),
+                0,
+                "Repeated open/close leaked a decoder reservation"
+            );
+        }
+    }
+
+    #[test]
+    fn hostile_sps_is_rejected_before_native_allocation_or_budget_growth() {
+        let mut bad = vec![
+            Sps {
+                references: 5,
+                ..Sps::default()
+            },
+            Sps {
+                width_mbs: 121,
+                ..Sps::default()
+            },
+            Sps {
+                height_mbs: 121,
+                ..Sps::default()
+            },
+            Sps {
+                profile: 100,
+                depth: 1,
+                ..Sps::default()
+            },
+            Sps {
+                profile: 100,
+                chroma: 3,
+                ..Sps::default()
+            },
+            Sps {
+                profile: 100,
+                scaling_delta: Some(128),
+                ..Sps::default()
+            },
+            Sps {
+                progressive: false,
+                ..Sps::default()
+            },
+            Sps {
+                frame_number: 13,
+                ..Sps::default()
+            },
+            Sps {
+                order: 3,
+                ..Sps::default()
+            },
+            Sps {
+                order: 1,
+                cycle: 256,
+                ..Sps::default()
+            },
+            Sps {
+                id: (1 << 21) - 1,
+                ..Sps::default()
+            },
+            Sps {
+                buffering: Some((0, 5)),
+                ..Sps::default()
+            },
+            Sps {
+                buffering: Some((3, 2)),
+                ..Sps::default()
+            },
+        ]
+        .into_iter()
+        .map(sps)
+        .collect::<Vec<_>>();
+        let valid = sps(Sps::default());
+        for end in 0..valid.len() {
+            bad.push(valid[..end].to_vec());
+        }
+        let mut trailing = valid.clone();
+        trailing.push(0);
+        bad.push(trailing);
+        let mut epb = valid.clone();
+        epb.extend([0, 0, 3, 4]);
+        bad.push(epb);
+        let budget = budget(1024 * 1024);
+        let mut decoder = decoder(budget.clone());
+        for bytes in bad {
+            assert!(decoder.approve(&bytes).is_err());
+            assert!(decoder.decoder.is_none());
+            assert!(decoder.dimensions.is_none());
+            assert_eq!(budget.used.load(Ordering::Acquire), 0);
+        }
+        assert_eq!(
+            validate_sps(&sps(Sps {
+                profile: 100,
+                scaling_delta: Some(0),
+                buffering: Some((0, 1)),
+                ..Sps::default()
+            }))
+            .unwrap(),
+            (64, 48)
+        );
+    }
+
+    #[test]
+    fn injected_sps_and_nal_count_cannot_bypass_decoder_budget() {
+        let budget = budget(1024 * 1024);
+        let mut decoder = decoder(budget.clone());
+        let mut access = vec![0, 0, 0, 1, 0x65, 0x88, 0, 0, 1, 0x67];
+        access.extend(sps(Sps {
+            width_mbs: 80,
+            height_mbs: 45,
+            ..Sps::default()
+        }));
+        assert_eq!(decoder.decode(&access, 0).unwrap_err().0, "Limit");
+        assert!(decoder.decoder.is_none());
+        assert_eq!(budget.used.load(Ordering::Acquire), 0);
+        let mut access = Vec::new();
+        for _ in 0..1025 {
+            access.extend([0, 0, 0, 1, 9, 0xf0]);
+        }
+        assert_eq!(decoder.decode(&access, 0).unwrap_err().0, "Limit");
+        assert!(decoder.decoder.is_none());
+        assert_eq!(budget.used.load(Ordering::Acquire), 0);
+        let mut access = vec![0, 0, 0, 1, 0x67];
+        access.extend(sps(Sps::default()));
+        access.extend([0, 0, 0, 1, 0x67]);
+        access.extend(sps(Sps {
+            width_mbs: 8,
+            ..Sps::default()
+        }));
+        assert_eq!(decoder.decode(&access, 0).unwrap_err().0, "Configuration");
+        assert!(decoder.decoder.is_none());
+        assert_eq!(budget.used.load(Ordering::Acquire), 0);
+    }
 }

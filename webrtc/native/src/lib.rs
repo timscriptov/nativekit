@@ -85,8 +85,26 @@ impl Drop for Lease {
         self.budget.used.fetch_sub(self.bytes, Ordering::AcqRel);
     }
 }
+impl Lease {
+    // Codec high-water reservations only grow while the native allocator is alive.
+    // Failed growth leaves both the owner's usage and this lease unchanged.
+    fn grow(&mut self, bytes: usize) -> Result<()> {
+        if bytes > self.bytes {
+            self.budget.acquire(bytes - self.bytes)?;
+            self.bytes = bytes;
+        }
+        Ok(())
+    }
+}
 impl Budget {
     fn reserve(self: &Arc<Self>, bytes: usize) -> Result<Lease> {
+        self.acquire(bytes)?;
+        Ok(Lease {
+            budget: self.clone(),
+            bytes,
+        })
+    }
+    fn acquire(&self, bytes: usize) -> Result<()> {
         let mut used = self.used.load(Ordering::Acquire);
         loop {
             let next = used
@@ -97,12 +115,7 @@ impl Budget {
                 .used
                 .compare_exchange_weak(used, next, Ordering::AcqRel, Ordering::Acquire)
             {
-                Ok(_) => {
-                    return Ok(Lease {
-                        budget: self.clone(),
-                        bytes,
-                    })
-                }
+                Ok(_) => return Ok(()),
                 Err(value) => used = value,
             }
         }
@@ -426,9 +439,11 @@ impl Owner {
             let local_count=p.locals.lock().await.len();
             let mime=track.codec().capability.mime_type;
             let video=mime.eq_ignore_ascii_case("video/h264");
-            let reserve=64*65535+if video{1920*1920*48+p.options.maximum_encoded_frame_bytes*2}else{512*1024};
+            let reserve = match codecs::receiver_storage(&mime, p.options.maximum_encoded_frame_bytes).and_then(|bytes| bytes.checked_add(PACKETS * MAX_PACKET).ok_or_else(|| failure("Limit", "Remote RTP storage overflow"))) {
+                Ok(bytes) => bytes, Err(e) => { p.enqueue(json!({"type":"error","kind":e.0,"message":e.1})); return; }
+            };
             let lease=match p.budget.reserve(reserve){Ok(v)=>v,Err(e)=>{p.enqueue(json!({"type":"error","kind":e.0,"message":e.1}));return}};
-            let decoder=match codecs::Receiver::new(&mime,p.options.maximum_encoded_frame_bytes){Ok(v)=>v,Err(e)=>{p.enqueue(json!({"type":"error","kind":e.0,"message":e.1}));return}};
+            let decoder=match codecs::Receiver::new(&mime,p.options.maximum_encoded_frame_bytes,p.budget.clone()){Ok(v)=>v,Err(e)=>{p.enqueue(json!({"type":"error","kind":e.0,"message":e.1}));return}};
             {let mut queues=lock(&p.remote);if queues.len()+local_count>=p.options.maximum_tracks_per_peer{drop(queues);p.enqueue(json!({"type":"error","kind":"Limit","message":"Remote track limit exceeded"}));let p=p.clone();executor().spawn(async move{p.close().await;});return}queues.insert(id.clone(),PacketQueue{packets:VecDeque::new(),dropped:0,decoder,_lease:lease});}
             p.enqueue(json!({"type":"track","track":id,"kind":track.kind().to_string().to_lowercase(),"local":false,"label":track.id()}));
             let task_id=id.clone();let weak=Arc::downgrade(&p);let task=executor().spawn(async move{
@@ -439,7 +454,7 @@ impl Owner {
                     }};
                     let Some(p)=weak.upgrade()else{break};if p.closed.load(Ordering::Acquire){break}
                     if let Ok(bytes)=packet.marshal(){if bytes.len()>MAX_PACKET{continue}let mut remote=lock(&p.remote);let Some(q)=remote.get_mut(&id)else{break};if q.packets.len()>=PACKETS{q.packets.pop_front();q.dropped+=1;}q.packets.push_back(bytes.to_vec());
-                        if let Err(e)=q.decoder.push(packet){if e.0=="Limit"||e.0=="Configuration"{drop(remote);p.enqueue(json!({"type":"error","kind":e.0,"message":e.1}));break;}q.dropped+=1;}
+                        if let Err(e)=q.decoder.push(packet){if e.0=="Limit"||e.0=="Configuration"{remote.remove(&id);drop(remote);p.enqueue(json!({"type":"error","kind":e.0,"message":e.1}));break;}q.dropped+=1;}
                     }
                 }
                 if let Some(p)=weak.upgrade(){p.enqueue(json!({"type":"trackEnded","track":id}));}

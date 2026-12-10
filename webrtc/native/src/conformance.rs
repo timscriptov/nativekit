@@ -4,10 +4,19 @@ use webrtc::rtp::{
     codecs::h264::H264Payloader, header::Header, packet::Packet, packetizer::Payloader,
 };
 
+fn test_budget(maximum: usize) -> Arc<Budget> {
+    Arc::new(Budget {
+        used: AtomicUsize::new(0),
+        maximum,
+    })
+}
+
 #[test]
 fn opus_pcm_roundtrip_and_bounded_queue() {
     let mut sender = codecs::Sender::audio().unwrap();
-    let mut receiver = codecs::Receiver::new("audio/opus", 4 * 1024 * 1024).unwrap();
+    let mut receiver =
+        codecs::Receiver::new("audio/opus", 4 * 1024 * 1024, test_budget(32 * 1024 * 1024))
+            .unwrap();
     for block in 0..12u16 {
         let input: Vec<f32> = (0..960)
             .map(|i| {
@@ -46,7 +55,9 @@ fn opus_pcm_roundtrip_and_bounded_queue() {
 #[test]
 fn h264_rgba_rtp_roundtrip() {
     let mut sender = codecs::Sender::video(64, 48, 30).unwrap();
-    let mut receiver = codecs::Receiver::new("video/H264", 4 * 1024 * 1024).unwrap();
+    let mut receiver =
+        codecs::Receiver::new("video/H264", 4 * 1024 * 1024, test_budget(32 * 1024 * 1024))
+            .unwrap();
     let mut payloader = H264Payloader::default();
     let mut sequence = 0u16;
     let rgba: Vec<u8> = (0..64 * 48)
@@ -145,147 +156,236 @@ async fn ffi_runtime_close_drains_owned_jobs() {
     assert!(lock(jobs()).values().all(|j| j.runtime != runtime));
 }
 
+async fn ffi_request(runtime: u64, value: Value) -> Value {
+    let bytes = serde_json::to_vec(&value).unwrap();
+    job_value(unsafe { nk_webrtc_request(runtime, bytes.as_ptr(), bytes.len()) }).await
+}
+fn ffi_events(runtime: u64, peer: u64) -> Vec<Value> {
+    let mut events = Vec::new();
+    for _ in 0..256 {
+        let size = unsafe { nk_webrtc_event(runtime, peer, std::ptr::null_mut(), 0) };
+        if size == 0 {
+            return events;
+        }
+        assert!((1..=1048576).contains(&size), "Invalid public event length");
+        let mut bytes = vec![0; size as usize];
+        let copied = unsafe { nk_webrtc_event(runtime, peer, bytes.as_mut_ptr(), bytes.len()) };
+        // State coalescing may replace the head between peek/copy. A larger event remains queued.
+        if copied > bytes.len() as i64 {
+            continue;
+        }
+        assert!(copied > 0);
+        let event: Value = serde_json::from_slice(&bytes[..copied as usize]).unwrap();
+        assert_ne!(
+            event["type"], "error",
+            "Public peer event failure: {}",
+            event["kind"]
+        );
+        events.push(event);
+    }
+    panic!("Public event queue did not drain within its bounded capacity");
+}
 #[tokio::test]
 async fn local_ice_dtls_srtp_pcm_and_video_loopback() {
-    let owner = Arc::new(Owner {
-        budget: Arc::new(Budget {
-            used: AtomicUsize::new(0),
-            maximum: 256 * 1024 * 1024,
-        }),
-        options: Options {
-            maximum_peers: 2,
-            maximum_tracks_per_peer: 4,
-            event_capacity: 128,
-            maximum_encoded_frame_bytes: 4 * 1024 * 1024,
-            maximum_buffer_bytes: 256 * 1024 * 1024,
-        },
-        peers: Default::default(),
-        closed: AtomicBool::new(false),
-    });
-    async fn call(owner: &Arc<Owner>, value: Value) -> Value {
-        owner.clone().request(value).await.unwrap()
-    }
-    let a = call(
-        &owner,
+    // Match the public Kotlin caller exactly; 256MiB previously hid a fixed 1920x1920
+    // receiver reservation that could never fit a 64x48 stream into this owner budget.
+    let options = br#"{"maximumPeers":2,"maximumTracksPerPeer":4,"eventCapacity":256,"maximumEncodedFrameBytes":4194304,"maximumBufferBytes":33554432}"#;
+    let runtime = unsafe { nk_webrtc_open(options.as_ptr(), options.len()) };
+    assert_ne!(runtime, 0);
+    let owned = owner(runtime).unwrap();
+    let a = ffi_request(
+        runtime,
         json!({"op":"peer","configuration":{"iceServers":[],"relayOnly":false}}),
     )
     .await["id"]
         .as_u64()
         .unwrap();
-    let b = call(
-        &owner,
+    let b = ffi_request(
+        runtime,
         json!({"op":"peer","configuration":{"iceServers":[],"relayOnly":false}}),
     )
     .await["id"]
         .as_u64()
         .unwrap();
-    let audio = call(&owner, json!({"op":"addAudio","peer":a})).await["id"]
+    let audio = ffi_request(runtime, json!({"op":"addAudio","peer":a})).await["id"]
         .as_str()
         .unwrap()
         .to_owned();
-    let video = call(
-        &owner,
+    let video = ffi_request(
+        runtime,
         json!({"op":"addVideo","peer":a,"width":64,"height":48,"frameRate":30}),
     )
     .await["id"]
         .as_str()
         .unwrap()
         .to_owned();
-    let offer = call(&owner, json!({"op":"offer","peer":a})).await;
-    call(
-        &owner,
+    let offer = ffi_request(runtime, json!({"op":"offer","peer":a})).await;
+    ffi_request(
+        runtime,
         json!({"op":"localDescription","peer":a,"description":offer}),
     )
     .await;
-    call(
-        &owner,
+    ffi_request(
+        runtime,
         json!({"op":"remoteDescription","peer":b,"description":offer}),
     )
     .await;
-    let answer = call(&owner, json!({"op":"answer","peer":b})).await;
-    call(
-        &owner,
+    let answer = ffi_request(runtime, json!({"op":"answer","peer":b})).await;
+    ffi_request(
+        runtime,
         json!({"op":"localDescription","peer":b,"description":answer}),
     )
     .await;
-    call(
-        &owner,
+    ffi_request(
+        runtime,
         json!({"op":"remoteDescription","peer":a,"description":answer}),
     )
     .await;
-    let sender = owner.peer(a).await.unwrap();
-    let receiver = owner.peer(b).await.unwrap();
+    let mut remote_audio = None;
+    let mut remote_video = None;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    while sender.pc.connection_state().to_string() != "connected"
-        || receiver.pc.connection_state().to_string() != "connected"
-    {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "ICE/DTLS loopback must connect without public services"
-        );
-        for (from, to) in [(&sender, &receiver), (&receiver, &sender)] {
-            let events = std::mem::take(&mut *lock(&from.events));
-            for event in events {
+    loop {
+        for (from, to) in [(a, b), (b, a)] {
+            for event in ffi_events(runtime, from) {
+                if from == b && event["type"] == "track" {
+                    let id = event["track"].as_str().unwrap().to_owned();
+                    if event["kind"] == "audio" {
+                        remote_audio = Some(id);
+                    } else if event["kind"] == "video" {
+                        remote_video = Some(id);
+                    }
+                }
                 if event["type"] == "ice" {
-                    let candidate = if event["candidate"].is_null() {
-                        RTCIceCandidateInit::default()
-                    } else {
-                        serde_json::from_value(event["candidate"].clone()).unwrap()
-                    };
-                    to.pc.add_ice_candidate(candidate).await.unwrap();
+                    ffi_request(
+                        runtime,
+                        json!({"op":"ice","peer":to,"candidate":event["candidate"]}),
+                    )
+                    .await;
                 }
             }
         }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    let audio = sender.locals.lock().await.get(&audio).cloned().unwrap();
-    let video = sender.locals.lock().await.get(&video).cloned().unwrap();
-    let pcm: Vec<f32> = (0..1920)
-        .map(|i| (i as f32 * 440. * std::f32::consts::TAU / 96000.).sin() * 0.2)
-        .collect();
-    let rgba: Vec<u8> = (0..64 * 48).flat_map(|_| [30, 150, 210, 255]).collect();
-    for _ in 0..15 {
-        let samples = lock(&audio.codec).as_mut().unwrap().pcm(&pcm, 2).unwrap();
-        for sample in samples {
-            audio.track.write_sample(&sample).await.unwrap();
-        }
-        let sample = lock(&video.codec)
-            .as_mut()
-            .unwrap()
-            .rgba(&rgba, 64, 48, 4 * 1024 * 1024)
-            .unwrap();
-        if let Some(sample) = sample {
-            video.track.write_sample(&sample).await.unwrap();
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let ready = {
-            let all = lock(&receiver.remote);
-            let audio = all.values().any(|q| {
-                q.decoder
-                    .audio_ref()
-                    .is_some_and(|b| b.samples.iter().any(|v| v.abs() > 0.05))
-            });
-            let video = all.values().any(|q| {
-                q.decoder
-                    .video_ref()
-                    .is_some_and(|f| f.width == 64 && f.height == 48 && f.rgba[1] > 100)
-            });
-            audio && video
-        };
-        if ready {
+        let sender = ffi_request(runtime, json!({"op":"state","peer":a})).await;
+        let receiver = ffi_request(runtime, json!({"op":"state","peer":b})).await;
+        if sender["connection"] == "connected" && receiver["connection"] == "connected" {
             break;
         }
         assert!(
             tokio::time::Instant::now() < deadline,
-            "Encrypted RTP must deliver decoded PCM and RGBA"
+            "Public ABI ICE/DTLS must connect without public services"
         );
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    drop(audio);
-    drop(video);
-    owner.close().await;
-    assert_eq!(owner.budget.used.load(Ordering::Acquire), 0);
+    let mut heard = false;
+    let mut seen = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    for block in 0..100 {
+        let mut pcm: Vec<f32> = (0..960)
+            .map(|i| ((i + block * 960) as f32 * 440. * std::f32::consts::TAU / 48000.).sin() * 0.2)
+            .collect();
+        let job = unsafe {
+            nk_webrtc_write_audio(
+                runtime,
+                a,
+                audio.as_ptr(),
+                audio.len(),
+                pcm.as_ptr(),
+                pcm.len(),
+                1,
+            )
+        };
+        pcm.fill(0.); // Public ABI must own input before returning an asynchronous job.
+        assert_eq!(job_value(job).await, true);
+        let mut rgba: Vec<u8> = (0..64 * 48).flat_map(|_| [30, 150, 210, 255]).collect();
+        let job = unsafe {
+            nk_webrtc_write_video(
+                runtime,
+                a,
+                video.as_ptr(),
+                video.len(),
+                rgba.as_ptr(),
+                rgba.len(),
+                64,
+                48,
+            )
+        };
+        rgba.fill(0);
+        job_value(job).await;
+        for event in ffi_events(runtime, b) {
+            if event["type"] == "track" {
+                let id = event["track"].as_str().unwrap().to_owned();
+                if event["kind"] == "audio" {
+                    remote_audio = Some(id);
+                } else if event["kind"] == "video" {
+                    remote_video = Some(id);
+                }
+            }
+        }
+        ffi_events(runtime, a);
+        if let Some(track) = &remote_audio {
+            let mut bytes = vec![0u8; 32 + 5760 * 2 * 4];
+            let size = unsafe {
+                nk_webrtc_read_audio(
+                    runtime,
+                    b,
+                    track.as_ptr(),
+                    track.len(),
+                    bytes.as_mut_ptr(),
+                    bytes.len(),
+                )
+            };
+            if size > 0 {
+                assert!((32..=bytes.len() as i64).contains(&size));
+                assert_eq!(u32::from_le_bytes(bytes[0..4].try_into().unwrap()), 2);
+                assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 48000);
+                let count = u32::from_le_bytes(bytes[24..28].try_into().unwrap()) as usize;
+                assert_eq!(size as usize, 32 + count * 4);
+                let samples: Vec<f32> = bytes[32..size as usize]
+                    .chunks_exact(4)
+                    .map(|v| f32::from_le_bytes(v.try_into().unwrap()))
+                    .collect();
+                assert!(samples.iter().all(|v| v.is_finite() && v.abs() <= 1.));
+                heard |= samples.iter().any(|v| v.abs() > 0.05);
+            }
+        }
+        if let Some(track) = &remote_video {
+            let mut bytes = vec![0u8; 16 + 64 * 48 * 4];
+            let size = unsafe {
+                nk_webrtc_read_video(
+                    runtime,
+                    b,
+                    track.as_ptr(),
+                    track.len(),
+                    bytes.as_mut_ptr(),
+                    bytes.len(),
+                )
+            };
+            if size > 0 {
+                assert_eq!(size as usize, bytes.len());
+                assert_eq!(u32::from_le_bytes(bytes[0..4].try_into().unwrap()), 64);
+                assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 48);
+                assert!(bytes[16..].chunks_exact(4).all(|p| p[0].abs_diff(30) < 25
+                    && p[1].abs_diff(150) < 25
+                    && p[2].abs_diff(210) < 25));
+                seen = true;
+            }
+        }
+        assert!(owned.budget.used.load(Ordering::Acquire) <= 33554432);
+        if heard && seen {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "Public ABI encrypted RTP must deliver decoded PCM/RGBA within 32MiB"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        heard && seen,
+        "Public ABI decoder did not produce both media kinds"
+    );
+    job_value(nk_webrtc_close(runtime)).await;
+    assert!(owned.closed.load(Ordering::Acquire));
+    assert!(owned.peers.lock().await.is_empty());
+    assert_eq!(owned.budget.used.load(Ordering::Acquire), 0);
+    assert!(lock(jobs()).values().all(|job| job.runtime != runtime));
 }
