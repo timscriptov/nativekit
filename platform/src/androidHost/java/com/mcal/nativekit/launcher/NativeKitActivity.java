@@ -4,6 +4,9 @@ import android.app.NativeActivity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.ActivityNotFoundException;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
@@ -41,6 +44,14 @@ public final class NativeKitActivity extends NativeActivity {
             int anchor, int caret, int from, int to);
     private static native void nativeSubmitted(long owner, long epoch);
     private static native void nativeCapturePermissionResult(long owner, long token, int granted, int blocked, int error);
+
+    public boolean nativeKitOpenUrl(String url) {
+        mainThread();
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
+            return true;
+        } catch (ActivityNotFoundException | SecurityException error) { return false; }
+    }
 
     public int nativeKitCaptureAbi() { return 1; }
     public void nativeKitBindCapture(long owner) {
