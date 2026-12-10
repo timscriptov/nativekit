@@ -2,7 +2,7 @@
 
 The SDK supplies Android, browser and Linux window hosts. Windows and macOS SDL
 hosts exist in source; their launcher packaging remains under development.
-An initial UIKit rendering and touch host is also present in source. iOS text,
+An initial UIKit rendering, touch and text host is also present in source. iOS
 system services, capture and accessibility are not yet wired. Apple host and
 service execution has not been validated.
 

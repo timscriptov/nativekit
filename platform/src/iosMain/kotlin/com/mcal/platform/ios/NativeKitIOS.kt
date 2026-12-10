@@ -36,6 +36,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     private val content = IOSContentView(this)
     private var frameLink: CADisplayLink? = null
     private var text: TextEngine? = null
+    private var textInput: IOSTextInput? = null
     private var scene: UiScene? = null
     private var window: ApplicationWindow? = null
     private var inputController: UiInputController? = null
@@ -60,7 +61,8 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         val fonts = listOf("Inter.ttf", "JetBrainsMono-Regular.ttf", "NotoSerif.ttf", "NotoSansArabic.ttf", "NotoSansHebrew.ttf")
             .map(::readFont)
         val engine = NativeTextEngine.open(fonts); text = engine
-        val ui = UiScene(TextEngineUiTextMeasurer(engine) { scale }); scene = ui
+        val editing = IOSTextInput(content) {}; textInput = editing
+        val ui = UiScene(TextEngineUiTextMeasurer(engine) { scale }, editing); scene = ui
         val owner = ApplicationWindow(ui, input, scope, lifecycleOwner,
             requestClose = { dispatch_async(dispatch_get_main_queue()) { close() } })
         window = owner
@@ -80,6 +82,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     public fun setApplicationActive(value: Boolean) {
         check(NSThread.isMainThread); if (closed) return
         active = value; syncLifecycle()
+        textInput?.active(value)
         if (value && visible) startFrames() else stopFrames()
     }
     private fun syncLifecycle() {
@@ -125,15 +128,17 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     internal fun touch(touch: UITouch, action: PointerAction) {
         if (closed) return
         val point = touch.locationInView(content)
+        val pressure = if (touch.maximumPossibleForce > 0.0) (touch.force / touch.maximumPossibleForce).toFloat().coerceIn(0f, 1f) else 0f
         point.useContents {
             input.dispatch(InputEvent.Pointer(touchDevice, touch.objcPtr().toLong(), PointerKind.Touch, action,
-                x.toFloat(), y.toFloat(), pressure = touch.force.toFloat()))
+                x.toFloat(), y.toFloat(), pressure = pressure))
         }
     }
     public fun close() {
         check(NSThread.isMainThread); if (closed) return
         closed = true; stopFrames(); lifecycleOwner.moveTo(LifecycleState.Destroyed)
         scope.cancel(); inputController?.close(); inputController = null; input.close()
+        textInput?.dispose(); textInput = null
         val oldScene = scene; scene = null
         val oldText = text; text = null
         val oldGraphics = graphics; graphics = null
