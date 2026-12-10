@@ -81,9 +81,10 @@ public class KeyValueDatabase private constructor(private val files: FileSystem,
         // was created but the browser/tab died before its transactional writer committed.
         repeat(2) { slot ->
             val path="$directory/snapshot-$slot.nkdb"; val info=files.info(path) ?: return@repeat
-            if(info.kind!=FileKind.File || info.size==null) { invalid=true; return@repeat }
-            if(info.size>limits.snapshotBytes)throw IoLimitException("Snapshot exceeds configured limit")
-            if(info.size==0L)return@repeat // Never a valid commit; initial OPFS handle placeholder.
+            val size=info.size
+            if(info.kind!=FileKind.File || size==null) { invalid=true; return@repeat }
+            if(size>limits.snapshotBytes)throw IoLimitException("Snapshot exceeds configured limit")
+            if(size==0L)return@repeat // Never a valid commit; initial OPFS handle placeholder.
             val decoded=try { files.openRead(path).use { it.source(closeUnderlying=false).use { input -> SnapshotCodec.decode(input.readByteArray(limits.snapshotBytes),limits) } } }
                 catch(error: StorageCorruptionException){invalid=true;return@repeat}
             if(decoded.revision%2!=slot.toLong()) { invalid=true; return@repeat }

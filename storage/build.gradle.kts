@@ -37,6 +37,7 @@ kotlin {
     }
     if (targets.withType<KotlinNativeTarget>().isNotEmpty()) {
         val posix=sourceSets.create("posixMain") { dependsOn(sourceSets.getByName("nativeMain")) }
+        sourceSets.matching { it.name in setOf("linuxMain", "appleMain", "androidNativeMain") }.configureEach { dependsOn(posix) }
         targets.withType<KotlinNativeTarget>().configureEach { if(name!="mingwX64")compilations.getByName("main").defaultSourceSet.dependsOn(posix) }
     }
 }

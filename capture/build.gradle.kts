@@ -22,6 +22,7 @@ kotlin {
         val desktop = sourceSets.maybeCreate("desktopMain").apply {
             dependsOn(sourceSets.getByName("nativeMain"))
         }
+        sourceSets.matching { it.name == "linuxMain" }.configureEach { dependsOn(desktop) }
         desktopTargets.forEach { it.compilations.getByName("main").defaultSourceSet.dependsOn(desktop) }
     }
 }
