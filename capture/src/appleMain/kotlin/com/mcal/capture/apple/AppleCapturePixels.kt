@@ -39,7 +39,7 @@ internal fun captureJpeg(frame:VideoFrame):ByteArray {
         try {
             val color=CGColorSpaceCreateDeviceRGB() ?: throw CaptureException(CaptureErrorCode.Device,"Cannot create photo color space")
             try {
-                val image=CGImageCreate(frame.width.toULong(),frame.height.toULong(),8u,32u,(frame.width*4).toULong(),color,kCGBitmapByteOrder32Big or kCGImageAlphaLast,provider,null,false,kCGRenderingIntentDefault)
+                val image=CGImageCreate(frame.width.toULong(),frame.height.toULong(),8u,32u,(frame.width*4).toULong(),color,kCGBitmapByteOrder32Big or CGImageAlphaInfo.kCGImageAlphaLast.value,provider,null,false,CGColorRenderingIntent.kCGRenderingIntentDefault)
                     ?: throw CaptureException(CaptureErrorCode.Device,"Cannot create photo image")
                 try {
                     val encoded=CFDataCreateMutable(kCFAllocatorDefault,0) ?: throw CaptureException(CaptureErrorCode.Device,"Cannot allocate JPEG output")

@@ -225,7 +225,7 @@ internal class AppleCaptureBackend(
         val started=sink.startWriting()
         reserve.writerStarted(required=started)
         if(!started)throw CaptureException(CaptureErrorCode.Device,sink.error?.localizedDescription?:error.value?.localizedDescription?:"Recording writer failed")
-        sink.startSessionAtSourceTime(kCMTimeZero)
+        sink.startSessionAtSourceTime(kCMTimeZero.readValue())
     }
     private fun append(sample:CMSampleBufferRef,audio:Boolean) {
         val sink=checkNotNull(writer);val input=checkNotNull(if(audio)audioWriter else videoWriter)
@@ -260,12 +260,17 @@ internal class AppleCaptureBackend(
         val shift=CMTimeMake(checkNotNull(clock.originNanos)+clock.removedNanos,1_000_000_000)
         for(index in 0 until count.value.toInt()) {
             val entry=entries[index]
-            val original=entry.presentationTimeStamp
+            // Embedded C structs are borrowed views, not assignable CValue properties.
+            // Snapshot every original field before placing transformed values into this array.
+            val original=entry.presentationTimeStamp.readValue()
+            val originalDuration=entry.duration.readValue()
+            val originalDecode=entry.decodeTimeStamp.readValue()
             val converted=hostTime(original)
-            if(CMTimeGetSeconds(entry.duration).isFinite()&&CMTimeGetSeconds(entry.duration)>=0)
-                entry.duration=CMTimeSubtract(hostTime(CMTimeAdd(original,entry.duration)),converted)
-            entry.presentationTimeStamp=CMTimeSubtract(converted,shift)
-            if(CMTimeGetSeconds(entry.decodeTimeStamp).isFinite())entry.decodeTimeStamp=CMTimeSubtract(hostTime(entry.decodeTimeStamp),shift)
+            if(CMTimeGetSeconds(originalDuration).isFinite()&&CMTimeGetSeconds(originalDuration)>=0)
+                CMTimeSubtract(hostTime(CMTimeAdd(original,originalDuration)),converted).place(entry.duration.ptr)
+            CMTimeSubtract(converted,shift).place(entry.presentationTimeStamp.ptr)
+            if(CMTimeGetSeconds(originalDecode).isFinite())
+                CMTimeSubtract(hostTime(originalDecode),shift).place(entry.decodeTimeStamp.ptr)
         }
         val out=alloc<CMSampleBufferRefVar>();out.value=null
         status=CMSampleBufferCreateCopyWithNewTiming(kCFAllocatorDefault,sample,count.value,entries,out.ptr)

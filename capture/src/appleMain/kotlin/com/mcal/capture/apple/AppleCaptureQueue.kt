@@ -7,7 +7,9 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 internal class AppleCaptureQueue {
-    val native=checkNotNull(dispatch_queue_create("com.mcal.nativekit.capture",DISPATCH_QUEUE_SERIAL))
+    // A null attribute creates a serial queue. The C macro imports as a pointer, while
+    // Apple dispatch objects/attributes use their Objective-C representation in Kotlin.
+    val native:dispatch_queue_t=checkNotNull(dispatch_queue_create("com.mcal.nativekit.capture",null))
     fun post(block:()->Unit) {dispatch_async(native,block)}
     suspend fun <T> call(block:()->T):T=suspendCancellableCoroutine { pending ->
         post {

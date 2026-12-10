@@ -26,6 +26,7 @@ public interface AppleCaptureAudioLease:AsyncCloseable {
     /** Revocation must await this backend stop before changing shared audio-session policy. */
     public fun installInputShutdown(stopInput:suspend()->Unit):AutoCloseable
 }
+@OptIn(AppleCaptureHostApi::class)
 internal fun captureInputShutdown(lease:AppleCaptureAudioLease,stop:suspend()->Unit):AutoCloseable =
     lease.installInputShutdown { withContext(NonCancellable) { stop() } }
 
