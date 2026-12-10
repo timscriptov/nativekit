@@ -5,6 +5,10 @@ import com.mcal.capture.*
 import kotlinx.cinterop.*
 import platform.posix.*
 
+// ino_t has different widths across Apple targets. Read it only in leaf code and
+// expose a stable unsigned value to the shared file-ownership checks.
+internal expect fun captureOutputInode(info: COpaquePointer): ULong
+
 /** A private sibling directory gives AVAssetWriter a nonexistent path. The destination is never
  * opened with truncation: link() publishes atomically only if no destination exists. Cleanup
  * compares device/inode and never removes a replaced file or directory.
@@ -32,11 +36,11 @@ internal class AppleCaptureOutput(private val destination: String, extension: St
     private fun identity(fd:Int,regularFile:Boolean=false):Identity=memScoped {
         val value=alloc<stat>();if(fstat(fd,value.ptr)!=0)throw CaptureFailure("stat capture output",errno)
         if(regularFile&&(value.st_mode.toUInt() and S_IFMT.toUInt())!=S_IFREG.toUInt())throw CaptureException(CaptureErrorCode.Configuration,"Capture writer output is not a regular file")
-        Identity(value.st_dev.toLong(),value.st_ino.toULong())
+        Identity(value.st_dev.toLong(),captureOutputInode(value.ptr.reinterpret()))
     }
     private fun current(path:String):Identity?=memScoped {
         val value=alloc<stat>();if(lstat(path,value.ptr)!=0)return@memScoped null
-        Identity(value.st_dev.toLong(),value.st_ino.toULong())
+        Identity(value.st_dev.toLong(),captureOutputInode(value.ptr.reinterpret()))
     }
     fun writerStarted(required:Boolean=true) {
         check(!closed && fileFd<0)

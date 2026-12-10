@@ -15,6 +15,11 @@ kotlin.sourceSets.matching { it.name == "wasmJsMain" }.configureEach {
     dependencies { implementation(libs.kotlinx.browser) }
 }
 kotlin {
+    targets.withType<KotlinNativeTarget>().configureEach {
+        if (konanTarget.family.isAppleFamily) {
+            compilations.getByName("main").defaultSourceSet.kotlin.srcDir("src/appleTargetMain/kotlin")
+        }
+    }
     val desktopTargets = targets.withType<KotlinNativeTarget>().filter {
         it.name.startsWith("linux") || it.name == "mingwX64"
     }
