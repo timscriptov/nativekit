@@ -13,4 +13,4 @@ keyring = { version = "=3.6.3", default-features = false, features = ["windows-n
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "=3.6.3", default-features = false, features = ["async-secret-service", "async-io", "crypto-rust"] }
 [dependencies]
-zeroize = "=1.8.2"
+zeroize = "=1.9.2"

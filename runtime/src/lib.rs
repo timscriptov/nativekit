@@ -26,6 +26,9 @@ pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *c
     use nativekit_zip::*;
     use nativekit_ui_accessibility::*;
     use nativekit_webrtc::*;
+    use nativekit_capture::*;
+    use nativekit_image::*;
+    use nativekit_storage::*;
     if name.is_null() || length == 0 || length > 128 {
         return std::ptr::null();
     }
@@ -89,6 +92,33 @@ pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *c
         nk_webrtc_write_video,
         nk_webrtc_read_audio,
         nk_webrtc_read_video,
+        nk_capture_abi_version,
+        nk_capture_capabilities,
+        nk_capture_probe_json,
+        nk_capture_open,
+        nk_capture_poll,
+        nk_capture_frame_info,
+        nk_capture_frame_copy,
+        nk_capture_pause,
+        nk_capture_rotation,
+        nk_capture_cancel,
+        nk_capture_finish,
+        nk_capture_close,
+        nk_capture_error,
+        nk_capture_jpeg,
+        nk_image_abi_version,
+        nk_image_open,
+        nk_image_get_info,
+        nk_image_frame,
+        nk_image_copy_error,
+        nk_image_close,
+        nk_image_decoder_reset,
+        nk_storage_secret_abi_version,
+        nk_storage_secret_backend,
+        nk_storage_secret_get,
+        nk_storage_secret_set,
+        nk_storage_secret_delete,
+        nk_storage_secret_copy_error,
         nk_qr_abi_version,
         nk_qr_last_error,
         nk_qr_encode,
@@ -206,6 +236,9 @@ mod tests {
             include_str!("../../text/native/exports.txt"),
             include_str!("../../ui/native/exports.txt"),
             include_str!("../../webrtc/native/exports.txt"),
+            include_str!("../../capture/native/exports.txt"),
+            include_str!("../../image/native/exports.txt"),
+            include_str!("../../storage/native/exports.txt"),
         ] {
             for name in manifest.lines().filter(|name| !name.is_empty()) {
                 assert!(
@@ -226,6 +259,11 @@ mod tests {
             "nk_net_abi_version",
             "nk_audio_abi_version",
             "nk_media_abi_version",
+            "nk_ui_a11y_abi_version",
+            "nk_webrtc_abi_version",
+            "nk_capture_abi_version",
+            "nk_image_abi_version",
+            "nk_storage_secret_abi_version",
         ] {
             let entry = unsafe { nk_runtime_lookup(name.as_ptr(), name.len()) };
             assert!(!entry.is_null());

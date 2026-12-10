@@ -7,7 +7,7 @@ kotlin {
     sourceSets.commonTest.dependencies { implementation(libs.coroutines.test) }
     if(providers.gradleProperty("storageRuntimeTests").orNull=="true") {
         sourceSets.commonTest.get().kotlin.srcDir("src/runtimeConformanceTest/kotlin")
-        wasmJs { browser { testTask { useKarma { useChromeHeadless() } } } }
+        targets.findByName("wasmJs")?.let { wasmJs { browser { testTask { useKarma { useChromeHeadless() } } } } }
     }
     if (targets.withType<KotlinNativeTarget>().isNotEmpty()) {
         val posix=sourceSets.create("posixMain") { dependsOn(sourceSets.getByName("nativeMain")) }

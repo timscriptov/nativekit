@@ -14,6 +14,7 @@ nativekit-renderer = { path = "../renderer" }
 nativekit-text = { path = "../text/native" }
 nativekit-qr = { path = "../qr/native" }
 nativekit-zip = { path = "../zip/native" }
+nativekit-image = { path = "../image/native" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 nativekit-net = { path = "../net/native" }
@@ -21,6 +22,8 @@ nativekit-audio = { path = "../audio/native" }
 nativekit-media = { path = "../media/native" }
 nativekit-ui-accessibility = { path = "../ui/native" }
 nativekit-webrtc = { path = "../webrtc/native" }
+nativekit-capture = { path = "../capture/native" }
+nativekit-storage = { path = "../storage/native" }
 
 # Cargo applies dependency patches only from the top-level workspace. Keep the
 # media source's bounded IO and precise Opus container fixes in this runtime.

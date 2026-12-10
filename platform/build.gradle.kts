@@ -14,9 +14,6 @@ import groovy.json.JsonOutput
 
 plugins { alias(libs.plugins.kotlin.multiplatform) }
 val usePrebuiltSdlInterop = providers.gradleProperty("usePrebuiltSdlInterop").orNull == "true"
-val linuxHostVariant = providers.gradleProperty("nativekit.linuxHost").orElse("sdl").get().also {
-    require(it in setOf("sdl", "gtk")) { "nativekit.linuxHost must be sdl or gtk" }
-}
 val sdkKotlinCompilerVersion = libs.versions.kotlin.get()
 val sdlPins = Properties().apply { rootProject.file("runtime/native-artifacts.properties").inputStream().use(::load) }
 val verifyDesktopPublications = tasks.register("verifyDesktopPublications") {
@@ -215,6 +212,8 @@ kotlin {
         api(project(":media"))
         api(project(":webview"))
         api(project(":savedstate"))
+        api(project(":image-ui"))
+        api(project(":storage"))
         api(libs.coroutines)
     }
     sourceSets.matching { it.name == "wasmJsMain" }.configureEach { dependencies { implementation(libs.kotlinx.browser) } }
@@ -227,13 +226,15 @@ kotlin {
         val desktop = sourceSets.maybeCreate("desktopMain").apply { dependsOn(native) }
         if (desktopTargets.any { it.name.startsWith("linux") }) {
             val linux = sourceSets.maybeCreate("linuxMain").apply { dependsOn(desktop) }
-            val host = sourceSets.maybeCreate(if (linuxHostVariant == "gtk") "linuxGtkMain" else "linuxSdlMain").apply {
+            // Both hosts share one public KLIB. GTK/WebKit code is resolved from the
+            // optional helper only when selected; this CInterop carries structs only.
+            val host = sourceSets.maybeCreate("linuxGtkMain").apply {
                 dependsOn(linux)
             }
             desktopTargets.filter { it.name.startsWith("linux") }.forEach {
                 val leaf = it.compilations.getByName("main").defaultSourceSet
                 if (host !in leaf.dependsOn) leaf.dependsOn(host)
-                if (linuxHostVariant == "gtk") it.compilations.getByName("main").cinterops.create("gtkHost") {
+                it.compilations.getByName("main").cinterops.create("gtkHost") {
                     definitionFile.set(project.file("src/nativeInterop/cinterop/gtk-host.def"))
                     includeDirs(rootProject.file("webview/native/linux"))
                 }
