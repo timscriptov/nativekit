@@ -23,6 +23,8 @@ internal class IOSSystemServices(private val controller: IOSWindowController) : 
     private val pending = mutableSetOf<Pending>()
     private var closed = false
     private val picker = IOSDocumentPicker(controller)
+    private val drops = IOSDropReceiver(controller.view)
+    override val droppedFiles get() = drops.files
     private fun alive() { check(NSThread.isMainThread && !closed) { "System services belong to their active UIKit window" } }
     private suspend fun <T> await(register: ((Result<T>) -> Unit) -> Unit): T = withContext(Dispatchers.Main.immediate) {
         alive()
@@ -77,7 +79,8 @@ internal class IOSSystemServices(private val controller: IOSWindowController) : 
         if (closed) return
         alive(); closed = true
         picker.close()
+        drops.close()
         val requests = pending.toList(); pending.clear(); requests.forEach { it.cancel() }
     }
-    suspend fun awaitClosed() { picker.awaitClosed() }
+    suspend fun awaitClosed() { picker.awaitClosed(); drops.awaitClosed() }
 }

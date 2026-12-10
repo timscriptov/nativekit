@@ -3,7 +3,7 @@
 The SDK supplies Android, browser and Linux window hosts. Windows and macOS SDL
 hosts exist in source; their launcher packaging remains under development.
 An initial UIKit rendering, touch, text and accessibility host is also present
-in source. iOS system services and capture are not yet wired. Apple host and
+in source. iOS capture is not yet wired. Apple host and
 service execution has not been validated.
 
 `ApplicationWindow.system` exposes a common service boundary. Browser hosts
@@ -16,7 +16,8 @@ Linux also sends notifications and selects files through desktop services over
 the session D-Bus. Windows selects files through a native dialog and displays
 tray notifications; MIME filters use registered file extensions. The macOS
 source host uses AppKit file selection and notifications. Wayland picker dialogs currently have no exported
-parent window handle. Other host services are incomplete; unavailable operations report that
+parent window handle. The UIKit source host supplies notification permission,
+document selection and file drops with bounded temporary copies. Other host services are incomplete; unavailable operations report that
 condition instead of reporting success. Browser prompts and link opening are
 subject to browser permission and user-activation rules. Each selected or
 delivered file is an owned random-access source and must be closed. Dropped
