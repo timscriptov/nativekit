@@ -30,7 +30,7 @@ struct Geometry {end:usize,rect:Rect,rtl:bool}
 struct TextRunSpec {line:usize,start_byte:usize,end_byte:usize,offsets:Vec<usize>,lengths:Vec<u8>,geometry:Option<Geometry>,positions:Vec<f32>,widths:Vec<f32>}
 fn rect_valid(rect:Rect,container:Rect)->bool {
     [rect.x0,rect.y0,rect.x1,rect.y1].iter().all(|n|n.is_finite())&&rect.width()>=0.&&rect.height()>0.
-        &&rect.x0>=container.x0-.01&&rect.y0>=container.y0-.01&&rect.x1<=container.x1+.01&&rect.y1<=container.y1+.01
+        &&rect.x0>=container.x0-0.01&&rect.y0>=container.y0-0.01&&rect.x1<=container.x1+0.01&&rect.y1<=container.y1+0.01
 }
 fn text_runs(value:&str,geometry:Option<&TextGeometry>,container:Rect,coordinates:bool)->Result<Vec<TextRunSpec>> {
     let mut supplied=HashMap::new();
@@ -64,8 +64,8 @@ fn text_runs(value:&str,geometry:Option<&TextGeometry>,container:Rect,coordinate
         let line=geometry.and_then(|geometry|geometry.lines.iter().rposition(|&(start,finish)|start<=offset&&offset<=finish)).unwrap_or(hard_line);
         let joins=!previous_break&&result.last().is_some_and(|run|run.line==line&&match(run.geometry,item){
             (None,None)=>true,
-            (Some(old),Some(next))=>old.rtl==next.rtl&&(old.rect.y0-next.rect.y0).abs()<.01&&(old.rect.y1-next.rect.y1).abs()<.01
-                &&if old.rtl{(next.rect.x1-old.rect.x0).abs()<.01}else{(old.rect.x1-next.rect.x0).abs()<.01},
+            (Some(old),Some(next))=>old.rtl==next.rtl&&(old.rect.y0-next.rect.y0).abs()<0.01&&(old.rect.y1-next.rect.y1).abs()<0.01
+                &&if old.rtl{(next.rect.x1-old.rect.x0).abs()<0.01}else{(old.rect.x1-next.rect.x0).abs()<0.01},
             _=>false,
         });
         if joins {
