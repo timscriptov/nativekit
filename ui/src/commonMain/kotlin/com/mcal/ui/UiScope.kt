@@ -1543,7 +1543,7 @@ internal constructor(
                     .remember("$path:key-identities") { KeyGroups() }
                     .value
                     .also { keyRegistry = it }
-        val token = stableKeyToken(identity) ?: registry.identities.getOrPut(identity) { registry.serial++ }.toString()
+        val token = com.mcal.ui.runtime.stableUiKeyToken(identity) ?: registry.identities.getOrPut(identity) { registry.serial++ }.toString()
         val scope =
             UiScope(scene, theme, "$path@key:$token/", textStyle, textColor, centeredText, tabWidth)
         val result = scope.block()
@@ -1555,29 +1555,6 @@ internal constructor(
     /** A stable, independently observed vertical content group with no spacing. */
     public fun RecomposeScope(key: String, content: UiScope.() -> Unit) {
         group(key, UiModifier(), UiNode.Axis.Vertical, 0f, content = content)
-    }
-
-    // Primitive keys survive process recreation and ordering changes; arbitrary object keys
-    // retain normal in-memory identity for the lifetime of this composition.
-    private fun stableKeyToken(keys: List<Any?>): String? {
-        val parts = keys.map { key ->
-            when (key) {
-                null -> "n"
-                is String -> "s$key"
-                is Char -> "c$key"
-                is Boolean -> "b$key"
-                is Byte -> "y$key"
-                is Short -> "h$key"
-                is Int -> "i$key"
-                is Long -> "l$key"
-                is Float -> "f$key"
-                is Double -> "d$key"
-                else -> return null
-            }
-        }
-        return "p" + parts.joinToString("z") { value ->
-            value.map { it.code.toString(16).padStart(4, '0') }.joinToString("")
-        }
     }
 
     private class KeyGroups {

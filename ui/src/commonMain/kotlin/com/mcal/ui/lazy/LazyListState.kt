@@ -31,6 +31,7 @@ public class LazyListState(
     public var firstVisibleItemKey: Any? = null
         internal set
     internal var anchorOffset: Float = initialFirstVisibleItemScrollOffset
+    internal var restoredAnchorToken: String? = null
 
     internal var snapExtent:Float=0f
     internal var snapWheelThreshold:Float=0f
@@ -52,11 +53,15 @@ public val LazyListStateSaver: com.mcal.ui.runtime.UiSaver<LazyListState> = obje
     override fun save(value: LazyListState): kotlinx.serialization.json.JsonElement = kotlinx.serialization.json.buildJsonObject {
         put("index", kotlinx.serialization.json.JsonPrimitive(value.firstVisibleItemIndex))
         put("offset", kotlinx.serialization.json.JsonPrimitive(value.firstVisibleItemScrollOffset))
+        val token = value.restoredAnchorToken ?: value.firstVisibleItemKey?.let { com.mcal.ui.runtime.stableUiKeyToken(listOf(it)) }
+        token?.let { put("key", kotlinx.serialization.json.JsonPrimitive(it)) }
     }
     override fun restore(value: kotlinx.serialization.json.JsonElement): LazyListState {
         val data = value as kotlinx.serialization.json.JsonObject
         val index = (data.getValue("index") as kotlinx.serialization.json.JsonPrimitive).content.toInt()
         val offset = (data.getValue("offset") as kotlinx.serialization.json.JsonPrimitive).content.toFloat()
-        return LazyListState(index, offset)
+        return LazyListState(index, offset).also { state ->
+            state.restoredAnchorToken = (data["key"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+        }
     }
 }

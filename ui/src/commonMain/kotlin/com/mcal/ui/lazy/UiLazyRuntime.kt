@@ -10,7 +10,7 @@ internal class UiLazyRuntime(
     private val forget: (String) -> Unit,
     private val deactivate: (String) -> Unit = {},
 ) {
-    private data class Identity(var index: Int, val token: Int)
+    private data class Identity(var index: Int, val token: String)
 
     private val identities = HashMap<Any, Identity>()
     private val cache = HashMap<Int, UiNode.Group>()
@@ -27,6 +27,13 @@ internal class UiLazyRuntime(
     val prefix = "@lazy/$key/"
 
     init {
+        state.restoredAnchorToken?.let { token ->
+            val index = (0 until provider.count).firstOrNull {
+                com.mcal.ui.runtime.stableUiKeyToken(listOf(provider.key(it))) == token
+            }
+            if (index != null) state.pending = index to state.anchorOffset
+            state.restoredAnchorToken = null
+        }
         if(state.pending==null){
             val saved=state.firstVisibleItemKey?.let{findKey(provider,it)}
             state.pending=(saved ?: state.firstVisibleItemIndex) to state.anchorOffset
@@ -94,7 +101,7 @@ internal class UiLazyRuntime(
     fun item(index: Int): UiNode.Group =
         cache.getOrPut(index) {
             val id = provider.key(index)
-            val identity = identities.getOrPut(id) { Identity(index, serial++) }
+            val identity = identities.getOrPut(id) { Identity(index, com.mcal.ui.runtime.stableUiKeyToken(listOf(id)) ?: (serial++).toString()) }
             require(identity.index == index) { "Duplicate lazy item key: $id" }
             compose(provider, index, "$prefix${identity.token}/")
         }
