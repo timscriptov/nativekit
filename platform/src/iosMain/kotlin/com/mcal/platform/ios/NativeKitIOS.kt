@@ -92,12 +92,13 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         super.viewDidAppear(animated); visible = true; syncLifecycle(); startFrames()
     }
     override fun viewWillDisappear(animated: Boolean) {
-        super.viewWillDisappear(animated); visible = false; textInput?.active(false); stopFrames(); syncLifecycle()
+        super.viewWillDisappear(animated); visible = false; textInput?.active(false); scene?.focus(null); stopFrames(); syncLifecycle()
     }
     public fun setApplicationActive(value: Boolean) {
         check(NSThread.isMainThread); if (closed) return
         active = value; syncLifecycle()
         textInput?.active(value)
+        if (!value) scene?.focus(null)
         if (value && visible) startFrames() else stopFrames()
     }
     private fun syncLifecycle() {
