@@ -5,6 +5,12 @@ Application code uses the same lifecycle and capture types in `commonMain`.
 `CaptureFactory` is the SDK driver boundary; applications using a supplied window
 host do not implement it.
 
+Window coroutine scopes also carry a `CaptureOwner`. Device consumers such as
+WebRTC inherit it to bind capture through the same provider and lifecycle.
+Closing the owner cancels and joins pending permission/binding operations, then
+awaits device release. Bindings cannot outlive their window; no platform adapter
+is needed in application code.
+
 Android supplies Camera2 preview, JPEG capture, AAC-LC microphone recording in
 M4A, and H.264/AAC video in MP4. Device access and encoding run in the native
 engine. The SDK's Android host supplies the OS permission dialogs. The browser

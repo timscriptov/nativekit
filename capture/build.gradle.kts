@@ -3,6 +3,7 @@
 plugins { alias(libs.plugins.kotlin.multiplatform) }
 kotlin.sourceSets.getByName("commonMain").dependencies {
     api(libs.coroutines)
+    implementation(libs.atomicfu)
     api(project(":lifecycle"))
     api(project(":runtime-core"))
     api(project(":io"))
