@@ -1,6 +1,7 @@
 @file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
 
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -252,7 +253,7 @@ kotlin {
         val runtimeSha=providers.gradleProperty("linuxHostTestRuntimeSha256").orNull
         require((runtimePath==null)==(runtimeSha==null)) { "Set both linuxHostTestRuntime and linuxHostTestRuntimeSha256 for a fresh Linux host runtime" }
         val freshRuntime=runtimePath?.let { path ->
-            val file=java.io.File(path)
+            val file=File(path)
             require(file.isAbsolute && path.isNotBlank()) { "linuxHostTestRuntime must be an absolute path" }
             require(runtimeSha!!.matches(Regex("[0-9a-f]{64}"))) { "linuxHostTestRuntimeSha256 must be a lowercase SHA-256" }
             file.canonicalFile
