@@ -7,13 +7,16 @@ import com.mcal.platform.*
 import com.mcal.rhi.*
 import com.mcal.text.*
 import com.mcal.ui.geometry.UiInsets
+import com.mcal.ui.geometry.UiRect
 import com.mcal.ui.input.UiInputController
 import com.mcal.ui.render.TextEngineUiTextMeasurer
 import com.mcal.ui.renderer.GraphicsCanvas
 import com.mcal.ui.runtime.UiScene
+import com.mcal.ui.semantics.NativeUiAccessibilityBridge
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import platform.CoreGraphics.CGRectMake
+import platform.CoreGraphics.CGPointMake
 import platform.Foundation.*
 import platform.QuartzCore.CADisplayLink
 import platform.UIKit.*
@@ -42,6 +45,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     private var window: ApplicationWindow? = null
     private var inputController: UiInputController? = null
     private var webViewHost: PlatformWebViewHost? = null
+    private var accessibility: NativeUiAccessibilityBridge? = null
     private var gpu: NativeWgpuContext? = null
     private var graphics: WgpuGraphicsDevice? = null
     private var width = 0
@@ -65,6 +69,8 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         val engine = NativeTextEngine.open(fonts); text = engine
         val editing = IOSTextInput(content) {}; textInput = editing
         val ui = UiScene(TextEngineUiTextMeasurer(engine) { scale }, editing); scene = ui
+        val generation = IOSAccessibilityIds.next()
+        accessibility = NativeUiAccessibilityBridge.open(content.objcPtr().toLong().toULong(), generation, generation, "NativeKit")
         val webHost = PlatformWebViewHost(WebViewHostKind.IOSView, content.objcPtr().toLong(),
             dispatcher = Dispatchers.Main.immediate, checkThread = { check(NSThread.isMainThread) { "Web views belong to the UIKit main thread" } })
         webViewHost = webHost
@@ -105,6 +111,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     private fun drawFrame(link: CADisplayLink) {
         if (closed || !active || !visible) return
         webViewHost?.pump()
+        accessibility?.pollActions()
         val ui = scene ?: return
         val dimensions = content.bounds.useContents { size.width to size.height }
         val density = (content.window?.screen?.scale ?: UIScreen.mainScreen.scale).toFloat().coerceAtLeast(1f)
@@ -128,6 +135,12 @@ public class IOSWindowController(private val application: NativeKitApplication) 
             UiInsets(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
         }
         ui.prepare(w / density, h / density, insets)
+        val originInWindow = content.convertPoint(CGPointMake(0.0, 0.0), toView = null)
+        val originOnScreen = content.window?.convertPoint(originInWindow, toWindow = null) ?: originInWindow
+        originOnScreen.useContents {
+            accessibility?.setWindowMetrics(UiRect(x.toFloat(), y.toFloat(), w / density, h / density), 1f, active && visible)
+        }
+        accessibility?.update(ui.semantics(), ui::performAccessibilityAction)
         ui.draw(GraphicsCanvas(device.beginFrame(ui.theme.colors.surface), { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), seconds)
         device.present()
     }
@@ -142,10 +155,13 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     }
     public fun close() {
         check(NSThread.isMainThread); if (closed) return
-        closed = true; stopFrames(); lifecycleOwner.moveTo(LifecycleState.Destroyed)
-        webViewHost?.dispose(); webViewHost = null
-        scope.cancel(); inputController?.close(); inputController = null; input.close()
-        textInput?.dispose(); textInput = null
+        closed = true; stopFrames()
+        fun release(action: () -> Unit) { try { action() } catch (error: Throwable) { println(error.stackTraceToString()) } }
+        release { lifecycleOwner.moveTo(LifecycleState.Destroyed) }
+        release { accessibility?.close() }; accessibility = null
+        release { webViewHost?.dispose() }; webViewHost = null
+        release { scope.cancel() }; release { inputController?.close() }; inputController = null; release { input.close() }
+        release { textInput?.dispose() }; textInput = null
         val oldScene = scene; scene = null
         val oldText = text; text = null
         val oldGraphics = graphics; graphics = null
@@ -160,6 +176,11 @@ public class IOSWindowController(private val application: NativeKitApplication) 
             }
         }
     }
+}
+
+private object IOSAccessibilityIds {
+    private var next = 0L
+    fun next(): Long { check(NSThread.isMainThread && next < Long.MAX_VALUE); return ++next }
 }
 
 private class IOSContentView(private val owner: IOSWindowController) : UIView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0)) {
