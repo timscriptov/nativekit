@@ -8,6 +8,8 @@ import org.gradle.api.publish.maven.MavenPublication
 
 plugins { base; `maven-publish` }
 
+apply(from = "sdl-macos.gradle.kts")
+
 @CacheableTask
 abstract class FetchRuntimeArchive : DefaultTask() {
     @get:Input abstract val downloadUrl: Property<String>
