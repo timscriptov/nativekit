@@ -178,6 +178,25 @@ Closing a source retires it, releases its storage lease and drops its large arra
 references, so keeping a closed source object does not keep its PCM buffers alive.
 Output failure is observed even when every source is idle; reopening is explicit.
 
+`mixer.openBus()` creates a bounded group with its own gain, mute, meter and
+DSP chain. Pass `bus = group` to `openChannel`, or use `channel.setBus(group)`
+for future processing blocks. A null bus routes directly to the master. The order
+is source processing → bus sum/effects/gain/mute → master processing. Buses are
+single-level and belong to one mixer. Closing a bus requires detaching or closing
+its channels first; mixer close closes channels and buses together. Bus tails
+are shared output and require `mixer.finish()` / `mixer.drain()` to await them.
+Per-source playback positions exclude shared bus tails and delays.
+
+`replaceEffects(specifications, maximumTailMillis)` on a mixer, channel or bus
+atomically replaces future blocks and discards the previous processor history
+and remaining tail. Already rendered output and accepted source PCM are retained.
+The SDK copies descriptions and reserves the entire pending chain while the old
+chain remains live. Validation, allocation or storage-limit failure preserves the
+old chain. Initial chain storage remains conservatively reserved until its owner
+closes; replacement storage is released on the next replacement or close. Source
+and master replacement reject input that has already ended. DSP construction and
+swapping are serialized with processing, outside hardware callbacks.
+
 `source.playback()` reads a fresh device-processing position. Its input-frame and
 nanosecond position advances only for converted PCM which reached the OS render
 callback. Queued/submitted frames, device silence during underruns, effect-only

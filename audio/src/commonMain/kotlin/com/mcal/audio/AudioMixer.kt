@@ -125,6 +125,7 @@ public class AudioMixer internal constructor(
     internal val lock = SynchronizedObject()
     internal val pulse = MixerPulse()
     private val channels = mutableListOf<AudioMixerChannel>()
+    private val buses = mutableListOf<AudioMixerBus>()
     private var channelSlots = 0
     private var bytes = baseBytes
     public val bufferBytes: Long get() = synchronized(lock) { bytes }
@@ -197,11 +198,12 @@ public class AudioMixer internal constructor(
         if (completion.value != null || lifetime.isClosing || !scope.isActive) throw closed()
         failure?.let { throw it }
     }
-    public suspend fun openChannel(format: PcmFormat, options: AudioMixerChannelOptions = AudioMixerChannelOptions()): AudioMixerChannel =
+    public suspend fun openChannel(format: PcmFormat, options: AudioMixerChannelOptions = AudioMixerChannelOptions(), bus: AudioMixerBus? = null): AudioMixerChannel =
         openAudioResource(lifetime, scope) {
             synchronized(lock) {
                 alive()
                 if (inputEnded) throw AudioException(AudioFailure.InvalidInput, "Mixer input has ended")
+                bus?.checkOwner(this@AudioMixer)
                 if (channelSlots >= this@AudioMixer.options.maximumChannels) throw AudioException(AudioFailure.Limit, "Mixer channel limit reached")
                 if (this@AudioMixer.format.channels != 2 && options.balance != 0.0)
                     throw AudioException(AudioFailure.Unsupported, "Balance requires stereo output")
@@ -221,11 +223,13 @@ public class AudioMixer internal constructor(
                 try {
                     // Coefficient construction must not hold either the mixer or runtime registry lock.
                     val created = AudioMixerChannel(this@AudioMixer, format, options, allocation.matrix, allocation.effects, allocation.lease, this@AudioMixer.options.blockFrames)
+                    created.bus = bus
                     source = created
                     currentCoroutineContext().ensureActive()
                     synchronized(lock) {
                         alive()
                         if (inputEnded) throw AudioException(AudioFailure.InvalidInput, "Mixer input has ended")
+                        bus?.checkOwner(this@AudioMixer)
                         lifetime.create { created }; playbackClock.attach(created); channels += created
                     }
                     pulse.signal()
@@ -240,6 +244,43 @@ public class AudioMixer internal constructor(
                 }
             }
         }
+    /** A single-level group processed after its channels and before the master chain. */
+    public fun openBus(options: AudioMixerBusOptions = AudioMixerBusOptions()): AudioMixerBus = synchronized(lock) {
+        alive()
+        if (inputEnded) throw AudioException(AudioFailure.InvalidInput, "Mixer input has ended")
+        if (buses.size >= 64) throw AudioException(AudioFailure.Limit, "Mixer bus limit reached")
+        val plan = PcmEffectPlan(format, options.effects)
+        val storage = reserveStorage(this.options.blockFrames * format.channels * 12L + format.channels * 16L + plan.bufferBytes)
+        try {
+            AudioMixerBus(this, options, plan, this.options.blockFrames, storage).also { buses += it }
+        } catch (error: Throwable) { storage.release(); throw error }
+    }
+    internal fun reserveStorage(amount: Long): AudioLease {
+        alive()
+        if (amount > options.maximumBufferBytes - bytes) throw AudioException(AudioFailure.Limit, "Mixer storage budget exceeded")
+        val storage = lifetime.reserveBytes(amount)
+        bytes += amount
+        return AudioLease { synchronized(lock) { bytes -= amount; storage.release() } }
+    }
+    internal fun removeBus(bus: AudioMixerBus) { buses.removeAll { it === bus } }
+    internal fun hasChannels(bus: AudioMixerBus): Boolean = channels.any { it.bus === bus }
+    private var replacementEffects: AudioLease? = null
+    /** Atomically changes future blocks, discarding the old DSP history and tail.
+     * Queued device samples and source playback positions are preserved.
+     */
+    public fun replaceEffects(specifications: List<PcmEffectSpec>, maximumTailMillis: Int = options.maximumTailMillis) {
+        val plan = PcmEffectPlan(format, specifications)
+        synchronized(lock) {
+            alive()
+            if (inputEnded) throw AudioException(AudioFailure.InvalidInput, "Mixer input has ended")
+            val storage = reserveStorage(plan.bufferBytes)
+            try {
+                val replacement = MixerEffects(plan, maximumTailMillis)
+                effects = replacement; replacementEffects?.release(); replacementEffects = storage
+                pulse.signal()
+            } catch (error: Throwable) { storage.release(); throw error }
+        }
+    }
     private data class Allocation(val matrix: PcmChannelMatrix, val effects: PcmEffectPlan, val lease: AudioLease)
     public fun setGainDb(gainDb: Double, rampFrames: Int = 0) { synchronized(lock) { alive(); checkNotNull(gain).setGainDb(gainDb, rampFrames) } }
     public fun levels(resetAfterRead: Boolean = false): PcmLevels = synchronized(lock) { alive(); checkNotNull(meter).levels(resetAfterRead) }
@@ -314,17 +355,25 @@ public class AudioMixer internal constructor(
             prepared += source
         }
         if (prepared.any { it.needsEndTail }) targetFrames = options.blockFrames
+        for (bus in buses) bus.beginBlock()
         for (source in prepared) {
             val count = source.render(targetFrames)
             frames = maxOf(frames, count)
             val pcm = source.samples
-            for (index in 0 until count * format.channels) sums[index] += pcm[index]
+            val bus = source.bus
+            if (bus == null) for (index in 0 until count * format.channels) sums[index] += pcm[index]
+            else bus.add(pcm, count)
             positions += MixerPosition(source, source.renderedFrames, source.convertedFrames, source.renderEnded, count, source.preparedFrames)
+        }
+        for (bus in buses) {
+            val count = bus.render(options.blockFrames, channels.filter { it.bus === bus }.all { it.renderEnded })
+            frames = maxOf(frames, count)
+            for (index in 0 until count * format.channels) sums[index] += bus.samples[index]
         }
         for (index in 0 until frames * format.channels) mixed[index] = pcmFloat(sums[index])
         val effects = checkNotNull(effects)
         effects.processInput(mixed, frames)
-        val sourcesEnded = channelSlots == channels.size && channels.all { it.renderEnded }
+        val sourcesEnded = channelSlots == channels.size && channels.all { it.renderEnded } && buses.all { !it.hasTail }
         // A short producer write is not EOF. Preserve master history while input is live.
         frames = effects.appendTail(mixed, frames, if (sourcesEnded) options.blockFrames else frames)
         checkNotNull(gain).process(mixed, frames = frames)
@@ -358,6 +407,8 @@ public class AudioMixer internal constructor(
         synchronized(lock) {
             playbackClock.clear()
             for (source in channels.toList()) source.closeLocked()
+            for (bus in buses.toList()) bus.closeLocked()
+            replacementEffects?.release(); replacementEffects = null
             mixed = null; sums = null; gain = null; limiter = null; meter = null; effects = null; bytes = 0
             lease.release(); lifetime.retire(this@AudioMixer)
             if (failure == null) mutableState.value = AudioStreamState.Closed
@@ -380,6 +431,7 @@ public class AudioMixerChannel internal constructor(
     private val lease: AudioLease,
     private val blockFrames: Int,
 ) : AsyncCloseable {
+    internal var bus: AudioMixerBus? = null
     public val queueFrames: Int = options.queueFrames
     private var queue: FloatArray? = FloatArray(queueFrames * format.channels)
     private var converter: PcmConverter? = PcmConverter(format, owner.format, options.conversion, matrix)
@@ -389,6 +441,26 @@ public class AudioMixerChannel internal constructor(
     private var balance: PcmStereoBalance? = if (owner.format.channels == 2) PcmStereoBalance(owner.format, options.balance) else null
     private var meter: PcmLevelMeter? = PcmLevelMeter(owner.format)
     private var effects: MixerEffects? = MixerEffects(effectPlan, options.maximumTailMillis)
+    private val defaultTailMillis = options.maximumTailMillis
+    private var replacementEffects: AudioLease? = null
+    /** Replaces DSP history at the next block; accepted PCM and device playback are preserved. */
+    public fun replaceEffects(specifications: List<PcmEffectSpec>, maximumTailMillis: Int = defaultTailMillis) {
+        val plan = PcmEffectPlan(owner.format, specifications)
+        synchronized(owner.lock) {
+            alive()
+            if (ending) throw AudioException(AudioFailure.InvalidInput, "Audio source has ended")
+            val storage = owner.reserveStorage(plan.bufferBytes)
+            try {
+                val replacement = MixerEffects(plan, maximumTailMillis)
+                effects = replacement; replacementEffects?.release(); replacementEffects = storage
+                owner.pulse.signal()
+            } catch (error: Throwable) { storage.release(); throw error }
+        }
+    }
+    /** Routes future processing blocks. A null bus routes directly to the master. */
+    public fun setBus(bus: AudioMixerBus?) { synchronized(owner.lock) {
+        alive(); bus?.checkOwner(owner); this.bus = bus; owner.pulse.signal()
+    } }
     private var head = 0
     private var queued = 0
     private var accepted = 0L
@@ -551,6 +623,7 @@ public class AudioMixerChannel internal constructor(
         if (closed) return
         closed = true
         queue = null; converter = null; buffer = null; gain = null; balance = null; meter = null; effects = null; queued = 0
+        replacementEffects?.release(); replacementEffects = null; bus = null
         owner.retire(this); lease.release(); terminal.complete(closed())
         mutableState.value = AudioMixerChannelState.Closed
     }

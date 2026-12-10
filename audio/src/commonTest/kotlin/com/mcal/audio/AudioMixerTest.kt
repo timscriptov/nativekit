@@ -86,6 +86,57 @@ class AudioMixerTest {
         }
     }
 
+    @Test fun busGroupsChannelsBeforeMasterAndOwnsItsTail() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono)
+        try {
+            val mixer = driver.openMixer(options())
+            val bus = mixer.openBus(AudioMixerBusOptions(effects = listOf(PcmEffectSpec.Echo(2, wetGain = .5))))
+            val a = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true), bus)
+            val b = mixer.openChannel(mono, AudioMixerChannelOptions(paused = true), bus)
+            a.writeFully(floatArrayOf(.2f)); b.writeFully(floatArrayOf(.4f))
+            assertFailsWith<AudioException> { bus.closeAndJoin() }
+            a.setPaused(false); b.setPaused(false); mixer.finish(); mixer.drain()
+            assertContentEquals(floatArrayOf(.6f, 0f, .3f), driver.outputs.single().pcm.toFloatArray())
+            assertEquals(1, a.playback().outputFrames)
+            assertEquals(1, b.playback().outputFrames)
+            a.closeAndJoin(); b.closeAndJoin(); bus.closeAndJoin(); bus.closeAndJoin()
+            assertFailsWith<AudioException> { bus.setMuted(true) }
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun effectReplacementPreservesQueuedFramesAndRejectsOversizedPendingChain() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono)
+        try {
+            val mixer = driver.openMixer(options(maximumBufferBytes = 65536))
+            val bus = mixer.openBus()
+            val source = mixer.openChannel(mono, AudioMixerChannelOptions(queueFrames = 4, paused = true), bus)
+            source.writeFully(floatArrayOf(.8f, .4f))
+            source.replaceEffects(listOf(PcmEffectSpec.Gain(20 * log10(.5))))
+            bus.replaceEffects(listOf(PcmEffectSpec.Gain(20 * log10(.5))))
+            mixer.replaceEffects(listOf(PcmEffectSpec.Gain(20 * log10(.5))))
+            val before = mixer.bufferBytes
+            val error = assertFailsWith<AudioException> { source.replaceEffects(listOf(PcmEffectSpec.Echo(24000))) }
+            assertEquals(AudioFailure.Limit, error.kind); assertEquals(before, mixer.bufferBytes)
+            source.setPaused(false); mixer.finish(); mixer.drain()
+            val actual = driver.outputs.single().pcm
+            assertEquals(2, actual.size); assertEquals(.1f, actual[0], .000001f); assertEquals(.05f, actual[1], .000001f)
+            assertEquals(2, source.playback().sourceFrames)
+        } finally { driver.closeAndJoin() }
+    }
+
+    @Test fun busCannotCrossMixerOwnershipOrAcceptRoutesAfterClose() = runTest {
+        val driver = Driver(StandardTestDispatcher(testScheduler), mono)
+        try {
+            val mixer = driver.openMixer(options()); val other = driver.openMixer(options())
+            val bus = mixer.openBus(); val source = other.openChannel(mono)
+            assertFailsWith<IllegalArgumentException> { source.setBus(bus) }
+            assertFailsWith<IllegalArgumentException> { other.openChannel(mono, bus = bus) }
+            bus.closeAndJoin()
+            assertFailsWith<AudioException> { mixer.openChannel(mono, bus = bus) }
+            mixer.closeAndJoin(); assertEquals(0, mixer.bufferBytes)
+        } finally { driver.closeAndJoin() }
+    }
+
     @Test fun independentlyQueuedSourcesMixIntoOneOwnedOutput() = runTest {
         val driver = Driver(StandardTestDispatcher(testScheduler), stereo, AudioRuntimeOptions(maximumStreams = 1))
         try {
