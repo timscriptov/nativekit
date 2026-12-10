@@ -15,7 +15,7 @@ export async function openWebRtc(optionsJson) {
   const maxPeers=options.maximumPeers, maxTracks=options.maximumTracksPerPeer, capacity=options.eventCapacity;
   if (!Number.isInteger(maxPeers) || maxPeers<1 || maxPeers>64 || !Number.isInteger(maxTracks) || maxTracks<1 || maxTracks>32 || !Number.isInteger(capacity) || capacity<8 || capacity>4096) throw fail('Configuration','Invalid WebRTC limits');
   const get=id => { const p=peers.get(id); if(!p || p.closed) throw fail('Closed','Peer connection is closed'); return p; };
-  const stopTrack=t => { if(t.processor)t.processor.onaudioprocess=null;try { t.native.stop(); } catch {} try {t.processor?.disconnect();t.source?.disconnect();t.destination?.disconnect();} catch {} if(t.video){t.video.pause();t.video.srcObject=null;} };
+  const stopTrack=t => { if(t.processor)t.processor.onaudioprocess=null;try { t.native.stop(); } catch {} try {t.processor?.disconnect();t.source?.disconnect();t.destination?.disconnect();} catch {} if(t.video){t.video.pause();t.video.srcObject=null;} if(t.audioElement){t.audioElement.pause();t.audioElement.srcObject=null;} };
   const dispose=p => {
     if(p.closed)return; p.closed=true;
     p.pc.onicecandidate=p.pc.onconnectionstatechange=p.pc.oniceconnectionstatechange=p.pc.onicegatheringstatechange=p.pc.onsignalingstatechange=p.pc.ontrack=p.pc.onnegotiationneeded=null;
@@ -139,7 +139,12 @@ export async function openWebRtc(optionsJson) {
     readAudio(id,track) {
       const p=get(id),t=p.tracks.get(track);if(!t||t.local||t.native.kind!=='audio')throw fail('Configuration','Not a remote audio track');
       if(!t.processor) {
-        const ctx=context(p);t.source=ctx.createMediaStreamSource(new MediaStream([t.native]));
+        const ctx=context(p),stream=new MediaStream([t.native]);
+        // Some browsers only drive a received WebRTC audio track after a media
+        // element consumes it. Keep this sink muted: SDK AudioOutput owns playback.
+        t.audioElement=document.createElement('audio');t.audioElement.muted=true;t.audioElement.autoplay=true;
+        t.audioElement.srcObject=stream;void t.audioElement.play().catch(()=>{});
+        t.source=ctx.createMediaStreamSource(stream);
         // Bounded PCM extraction. The output is silent; SDK AudioOutput owns playback and routing.
         t.processor=ctx.createScriptProcessor(1024,2,2);
         t.processor.onaudioprocess=e=>{
