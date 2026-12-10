@@ -8,6 +8,13 @@ import kotlinx.coroutines.sync.withLock
 import platform.posix.*
 import kotlin.random.Random
 
+// Kotlin/Native's POSIX bindings expose struct flock, but omit the function on
+// some Unix targets. Resolve the system ABI without adding a consumer CInterop.
+private val unixFlock: CPointer<CFunction<(Int, Int) -> Int>> by lazy {
+    dlsym(RTLD_DEFAULT, "flock")?.reinterpret()
+        ?: throw IoException("System file locking is unavailable")
+}
+
 internal actual suspend fun nativeExclusiveLease(path: String): IoResource {
     var descriptor = -1
     try {
@@ -19,7 +26,7 @@ internal actual suspend fun nativeExclusiveLease(path: String): IoResource {
         while (true) {
             currentCoroutineContext().ensureActive()
             val acquired = withContext(Dispatchers.IO) {
-                if (flock(descriptor, LOCK_EX or LOCK_NB) == 0) true
+                if (unixFlock(descriptor, LOCK_EX or LOCK_NB) == 0) true
                 else if (errno == EWOULDBLOCK || errno == EAGAIN || errno == EINTR) false
                 else throw fileError("Lock namespace")
             }
