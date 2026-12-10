@@ -130,6 +130,15 @@ public abstract class GenerateAppleLauncher : DefaultTask() {
     }
 }
 
+/** Raw ld tokens; the archive remains a single argument even in paths containing spaces or commas. */
+internal fun iosRuntimeCompilerArguments(archive: File): List<String> {
+    require(archive.isAbsolute) { "The staged NativeKit iOS runtime path must be absolute" }
+    return listOf("-force_load", archive.absolutePath,
+        "-u", "_nk_runtime_lookup", "-u", "_nk_runtime_abi_version",
+        "-exported_symbol", "_nk_runtime_lookup", "-exported_symbol", "_nk_runtime_abi_version")
+        .flatMap { listOf("-linker-option", it) }
+}
+
 internal fun requireAppleToolchain() {
     check(System.getProperty("os.name").startsWith("Mac", ignoreCase = true)) { "Apple app linking and bundling require macOS and Xcode" }
     val process = ProcessBuilder("xcrun", "--find", "clang").redirectErrorStream(true).start()
@@ -377,12 +386,14 @@ public class NativeKitApplePlugin : Plugin<Project> {
                     val minimum = extension.iosMinimumVersion.get(); validateAppleMinimum(minimum, true)
                     binary.freeCompilerArgs += "-Xoverride-konan-properties=minVersion.ios=$minimum"
                 }
-                val archive = layout.buildDirectory.file("generated/nativekit/apple-resources/$name/lib/libnativekit_runtime.a").get().asFile.absolutePath
-                require(',' !in archive && '\n' !in archive && '\r' !in archive) { "Apple build path cannot contain commas or newlines" }
-                linkerOpts("-Wl,-force_load,$archive", "-Wl,-exported_symbol,_nk_runtime_lookup", "-Wl,-exported_symbol,_nk_runtime_abi_version")
+                val archive = resources.flatMap { it.directory.file("lib/libnativekit_runtime.a") }
                 listOf("UIKit", "Foundation", "QuartzCore", "CoreGraphics", "Metal", "CoreVideo", "CoreMedia", "AVFoundation", "AudioToolbox", "CoreAudio", "Security", "UserNotifications", "MobileCoreServices").forEach { linkerOpts("-framework", it) }
                 linkerOpts("-weak_framework", "UniformTypeIdentifiers")
-                linkTaskProvider.configure { it.dependsOn(tools, resources, generated) }
+                linkTaskProvider.configure { link ->
+                    link.dependsOn(tools, resources, generated)
+                    link.inputs.file(archive).withPropertyName("nativeKitIOSRuntime").withPathSensitivity(PathSensitivity.NONE)
+                    link.toolOptions.freeCompilerArgs.addAll(archive.map { iosRuntimeCompilerArguments(it.asFile) })
+                }
                 val variant = buildType.name.lowercase().replaceFirstChar(Char::uppercaseChar)
                 val unsigned = tasks.register("assembleNativeKit${capital}${variant}Unsigned", AssembleAppleBundle::class.java) {
                     it.dependsOn(linkTaskProvider, resources, generated, tools)

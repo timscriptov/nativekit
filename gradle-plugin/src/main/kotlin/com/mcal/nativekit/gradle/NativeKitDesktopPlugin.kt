@@ -11,6 +11,44 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.Properties
 import java.util.zip.ZipFile
+import java.util.concurrent.TimeUnit
+
+internal const val MAC_RUNTIME_INSTALL_NAME = "@rpath/libnativekit_runtime.dylib"
+private val macRuntimeRequiredExports = setOf("_nk_runtime_lookup", "_nk_runtime_abi_version")
+
+/** K/N invokes Apple's ld directly. Each argument stays separate, including paths with commas/spaces. */
+internal fun macRuntimeCompilerArguments(runtime: File): List<String> {
+    require(runtime.isAbsolute) { "The staged NativeKit macOS runtime path must be absolute" }
+    return (listOf("-needed_library", runtime.absolutePath) +
+        macRuntimeRequiredExports.flatMap { listOf("-u", it) })
+        .flatMap { listOf("-linker-option", it) }
+}
+
+/** Accept thin and universal otool output, requiring the relocatable install name in every slice. */
+internal fun validateMacRuntimeInstallNames(output: String) {
+    var awaitingName = false
+    var names = 0
+    for (line in output.lineSequence().map(String::trim).filter(String::isNotEmpty)) {
+        if (line.endsWith(":")) {
+            check(!awaitingName) { "NativeKit macOS runtime has no LC_ID_DYLIB" }
+            awaitingName = true
+        } else {
+            check(awaitingName && line == MAC_RUNTIME_INSTALL_NAME) {
+                "NativeKit macOS runtime must have LC_ID_DYLIB $MAC_RUNTIME_INSTALL_NAME; rebuild the matching SDK runtime"
+            }
+            awaitingName = false
+            names++
+        }
+    }
+    check(names > 0 && !awaitingName) { "NativeKit macOS runtime has no LC_ID_DYLIB" }
+}
+
+internal fun validateMacRuntimeExports(output: String) {
+    val exports = output.lineSequence().map(String::trim).toSet()
+    check(exports.containsAll(macRuntimeRequiredExports)) {
+        "NativeKit macOS runtime is missing required Root ABI exports: ${macRuntimeRequiredExports - exports}"
+    }
+}
 
 @CacheableTask
 public abstract class GenerateDesktopLauncher : DefaultTask() {
@@ -139,6 +177,34 @@ public abstract class PrepareDesktopResources : DefaultTask() {
     }
 }
 
+/** Runs only for macOS native linking; archive staging remains portable and independently inspectable. */
+public abstract class VerifyMacRuntimeLinkage : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) public abstract val runtime: RegularFileProperty
+    @TaskAction public fun verify() {
+        requireAppleToolchain()
+        verifyMacRuntime(runtime.get().asFile)
+    }
+    private fun verifyMacRuntime(file: File) {
+        fun inspect(tool: String, vararg arguments: String): String {
+            val output = File(temporaryDir, "mac-runtime-$tool.txt")
+            val process = ProcessBuilder(listOf("xcrun", tool) + arguments + file.absolutePath)
+                .redirectErrorStream(true).redirectOutput(output).start()
+            try {
+                check(process.waitFor(30, TimeUnit.SECONDS)) { "Timed out inspecting NativeKit macOS runtime with $tool" }
+                check(process.exitValue() == 0) { "Cannot inspect NativeKit macOS runtime with $tool; check the matching SDK artifact and Xcode" }
+                check(output.length() <= 4L * 1024 * 1024) { "NativeKit macOS runtime inspection exceeds its output budget" }
+                return output.readText()
+            } finally {
+                if (process.isAlive) { process.destroyForcibly(); process.waitFor() }
+                output.delete()
+            }
+        }
+        // Never patch an incompatible producer artifact in-place: its checksum and bundled bytes stay intact.
+        validateMacRuntimeInstallNames(inspect("otool", "-D"))
+        validateMacRuntimeExports(inspect("nm", "-gUj"))
+    }
+}
+
 /** The SDK generates native entrypoints; the application implements NativeKitApplication once. */
 public class NativeKitDesktopPlugin : Plugin<Project> {
     override fun apply(project: Project): Unit = with(project) {
@@ -205,6 +271,10 @@ public class NativeKitDesktopPlugin : Plugin<Project> {
                     check(selected.all { component -> component.version == version }) { "NativeKit desktop plugin and SDK libraries must use the same release ($version)" }
                 }
             }
+            val runtimeLinkage = if (macos) tasks.register("verifyNativeKitMacRuntime$capital", VerifyMacRuntimeLinkage::class.java) {
+                it.dependsOn(appleTools, resources)
+                it.runtime.set(resources.flatMap { task -> task.directory.file("Frameworks/libnativekit_runtime.dylib") })
+            } else null
             val helper = if (!macos) {
                 val artifact = configurations.create("nativeKitDesktopWebView$capital") { it.isCanBeConsumed = false; it.isTransitive = false }
                 dependencies.add(artifact.name, "com.github.timscriptov.nativekit:runtime-webview-${name.lowercase()}:$version@zip")
@@ -236,9 +306,15 @@ public class NativeKitDesktopPlugin : Plugin<Project> {
                         val minimum = extension.macosMinimumVersion.get(); validateAppleMinimum(minimum, false)
                         binary.freeCompilerArgs += "-Xoverride-konan-properties=minVersion.macos=$minimum"
                     }
-                    linkerOpts("-Wl,-rpath,@executable_path/../Frameworks")
+                    linkerOpts("-rpath", "@executable_path/../Frameworks")
                     listOf("Cocoa", "AppKit", "Foundation", "QuartzCore", "CoreGraphics", "Metal", "AVFoundation", "AudioToolbox", "CoreAudio", "Security").forEach { linkerOpts("-framework", it) }
-                    linkTaskProvider.configure { it.dependsOn(appleTools) }
+                    val stagedRuntime = resources.flatMap { it.directory.file("Frameworks/libnativekit_runtime.dylib") }
+                    linkTaskProvider.configure { link ->
+                        link.dependsOn(appleTools, resources, checkNotNull(runtimeLinkage))
+                        // Track bytes as well as arguments: changing Root must invalidate an otherwise unchanged link.
+                        link.inputs.file(stagedRuntime).withPropertyName("nativeKitMacRuntime").withPathSensitivity(PathSensitivity.NONE)
+                        link.toolOptions.freeCompilerArgs.addAll(stagedRuntime.map { macRuntimeCompilerArguments(it.asFile) })
+                    }
                 } else linkerOpts("-Wl,-rpath,\$ORIGIN/lib")
                 val variant = buildType.name.lowercase().replaceFirstChar(Char::uppercaseChar)
                 if (macos) {

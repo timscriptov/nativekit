@@ -63,6 +63,22 @@ its runtime and SDL dylibs live in `Contents/Frameworks`, with fonts in
 relative bundle symlinks. `signNativeKitMacosArm64Release` signs a separate copy
 only when `nativekit.appleSigningIdentity` is supplied.
 
+macOS executables retain the exact staged Root dylib as a required load dependency,
+using `-needed_library` and required imports of `nk_runtime_lookup` and
+`nk_runtime_abi_version`. Before native linking, an Xcode inspection task verifies
+the producer install name is `@rpath/libnativekit_runtime.dylib` and checks its
+defined Root ABI exports. The executable's `@executable_path/../Frameworks` rpath resolves the
+bundled copy; no build-directory load path or alternate Root search fallback is
+introduced. Both Debug and Release link tasks depend on checksum-verified staging
+and track the dylib bytes as an input. Bundle assembly copies that dylib, and
+signing signs the nested dylibs before the separate app copy. iOS continues to
+force-load the static Root archive and export its process lookup entrypoints.
+All Apple linker arguments are separate raw `ld` tokens, so spaces and commas in
+staged paths are preserved. Artifact resolution remains deferred until the tasks
+need inputs. Actual macOS linking, load commands, process-root lookup and signed
+bundle execution still need fresh Apple artifact and hardware validation; old
+published pins are not upgraded by this source change.
+
 Generated Android, browser, desktop and iOS entrypoints wrap the common application
 with the configured `applicationId` and the default public asset namespace. An
 application may supply its own account namespace through `ApplicationIdentity`;
