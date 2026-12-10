@@ -24,6 +24,7 @@ public class UiCompositionOwner(
     }
     private val job = SupervisorJob(coroutineContext[Job])
     private val scope = CoroutineScope(coroutineContext + job)
+    internal val cleanupContext: CoroutineContext get() = scope.coroutineContext.minusKey(Job)
     private var detachScene: (() -> Unit)? = null
     private var closed = false
     private val lastEffectJobs = LinkedHashMap<String, Job>()
@@ -70,5 +71,7 @@ public class UiCompositionOwner(
         detach?.invoke()
     }
 
-    public suspend fun closeAndJoin() { try { close() } finally { job.join() } }
+    public suspend fun closeAndJoin() = withContext(NonCancellable) {
+        try { close() } finally { job.join() }
+    }
 }

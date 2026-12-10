@@ -735,6 +735,13 @@ internal constructor(
         maxLines: Int = Int.MAX_VALUE,
     ): Unit = Text(modifier.testTag ?: autoKey(), text, modifier, style, color, maxLines)
 
+    /** Registers one native view under a stable composition key. */
+    public fun NativeSurface(key: String, modifier: Modifier, surface: NativeSurface) {
+        val identity = "$path:native:$key"
+        children.add(UiNode.Space(identity, modifier))
+        scene.effect(identity, listOf(surface)) { scene.attachNativeSurface(identity, surface) }
+    }
+
     public fun Spacer(modifier: UiModifier = UiModifier()) {
         children.add(UiNode.Space(modifier.testTag ?: autoKey(), modifier))
     }

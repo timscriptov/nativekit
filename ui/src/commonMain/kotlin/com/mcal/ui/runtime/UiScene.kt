@@ -29,6 +29,7 @@ import com.mcal.ui.widget.UiNode
 import com.mcal.lifecycle.LifecycleObservation
 import com.mcal.lifecycle.LifecycleState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import kotlin.math.abs
 import kotlin.math.cos
@@ -39,6 +40,87 @@ import kotlin.math.sin
  * Single-owner retained runtime. No per-frame composition, layout, text measurement, or GPU calls.
  */
 public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInput? = null) : AutoCloseable {
+    private class NativeEntry(val surface: com.mcal.ui.NativeSurface, var observation: AutoCloseable? = null)
+    private val nativeSurfaces = LinkedHashMap<String, NativeEntry>()
+    private val nativeFinalizers = LinkedHashSet<kotlinx.coroutines.Job>()
+    private var nativeCleanupJob: kotlinx.coroutines.CompletableJob? = null
+    private var nativeCleanupScope: kotlinx.coroutines.CoroutineScope? = null
+    private var nativeCleanupFailure: Throwable? = null
+    private var nativeCleanupFailureCount = 0
+    private var placingNativeSurfaces = false
+
+    internal fun attachNativeSurface(key: String, surface: com.mcal.ui.NativeSurface): AutoCloseable {
+        check(!closed && key !in nativeSurfaces)
+        check(nativeSurfaces.size + nativeFinalizers.size < 256) { "Too many active or closing native surfaces" }
+        if (nativeCleanupScope == null) {
+            val context = checkNotNull(owner) { "NativeSurface requires a UiCompositionOwner" }.cleanupContext
+            nativeCleanupJob = kotlinx.coroutines.SupervisorJob()
+            nativeCleanupScope = kotlinx.coroutines.CoroutineScope(context + nativeCleanupJob!!)
+        }
+        val entry = NativeEntry(surface)
+        nativeSurfaces[key] = entry
+        try {
+            entry.observation = surface.observeFocus { focused ->
+                if (!closed && nativeSurfaces[key] === entry && !placingNativeSurfaces) {
+                    if (focused && inputFlat.any { it.node.key == key }) setFocus(key, false)
+                    else if (!focused && focusedKey == key) setFocus(null, false)
+                }
+            }
+            updateNativeSurfaces()
+        } catch (error: Throwable) {
+            nativeSurfaces.remove(key)
+            try { entry.observation?.close() } catch (close: Throwable) { if (close !== error) error.addSuppressed(close) }
+            try { surface.close() } catch (close: Throwable) { if (close !== error) error.addSuppressed(close) }
+            finalizeNativeSurface(surface)
+            throw error
+        }
+        return AutoCloseable {
+            if (nativeSurfaces[key] === entry) {
+                nativeSurfaces.remove(key)
+                try { entry.observation?.close() } finally {
+                    entry.observation = null
+                    try { surface.close() } finally { finalizeNativeSurface(surface) }
+                }
+            }
+        }
+    }
+
+    /** Start finalization on the host dispatcher immediately, retaining only unfinished jobs. */
+    private fun finalizeNativeSurface(surface: com.mcal.ui.NativeSurface) {
+        lateinit var job: kotlinx.coroutines.Job
+        job = requireNotNull(nativeCleanupScope).launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try { surface.closeAndJoin() } catch (error: Throwable) {
+                val previous = nativeCleanupFailure
+                if (previous == null) nativeCleanupFailure = error
+                else if (previous !== error && nativeCleanupFailureCount < 8) previous.addSuppressed(error)
+                nativeCleanupFailureCount++
+            } finally { nativeFinalizers.remove(job) }
+        }
+        nativeFinalizers.add(job)
+        job.start()
+    }
+
+    private fun updateNativeSurfaces() {
+        if (placingNativeSurfaces) return
+        placingNativeSurfaces = true
+        try {
+            for ((key, entry) in nativeSurfaces.toMap()) {
+                val placement = flat.firstOrNull { it.node.key == key }
+                val bounds = placement?.bounds ?: UiRect(0f, 0f, 0f, 0f)
+                val clip = placement?.clip?.intersect(viewport)?.intersect(bounds) ?: bounds
+                val visible = !closed && placement != null && clip.width > 0f && clip.height > 0f &&
+                    inputFlat.any { it.node.key == key }
+                entry.surface.place(bounds, clip, visible, visible && focusedKey == key)
+            }
+        } finally { placingNativeSurfaces = false }
+    }
+
+    /** Platform routing uses this before scene pointer/scroll translation. */
+    public fun nativeSurfaceAt(x: Float, y: Float): Boolean = inputFlat.any {
+        it.node.key in nativeSurfaces && it.bounds.intersect(it.clip).intersect(viewport).contains(x, y)
+    }
+    public val nativeSurfaceFocused: Boolean get() = focusedKey in nativeSurfaces
+
     private var closed = false
     private var owner: UiCompositionOwner? = null
     private var lifecycleObservation: LifecycleObservation? = null
@@ -151,6 +233,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         recomposeGroups.clear()
         effects.values.toList().forEach { release { it.resource.close() } }
         effects.clear(); pendingEffects.clear(); usedEffects.clear()
+        nativeCleanupJob?.complete()
         lazyLists.values.forEach { runtime -> runtime.state.invalidate = {}; release { runtime.pager?.detach() } }
         lazyLists.clear()
         remembered.values.forEach { it.bindInvalidation {} }
@@ -164,7 +247,16 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         failure?.let { throw it }
     }
 
-    public suspend fun closeAndJoin() { try { close() } finally { owner?.closeAndJoin() } }
+    public suspend fun closeAndJoin() {
+        try { close() } finally {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    nativeCleanupJob?.join()
+                    nativeCleanupFailure?.let { throw it }
+                }
+            } finally { owner?.closeAndJoin() }
+        }
+    }
 
     private val emojiText=com.mcal.ui.render.UiEmojiText(measurer)
     private val measurer = UiTextCache(emojiText)
@@ -649,6 +741,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             key !in usedRecomposeGroups && lazyLists.values.none { key.startsWith(it.prefix) }
         }.forEach { key -> recomposeGroups.remove(key)?.reads?.close() }
         commitEffects()
+        updateNativeSurfaces()
     }
 
     public fun bounds(key: String): UiRect? = flat.firstOrNull { it.node.key == key }?.bounds
@@ -995,6 +1088,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         lastCaretText = (n as? UiNode.TextField)?.value
         lastCaretHandles = textFields.hasTouchHandles()
         if (p != null && reveal) reveal(p)
+        updateNativeSurfaces()
     }
 
     public fun key(key: UiKey, shift: Boolean = false): Boolean = key(key, shift, false)
@@ -2003,7 +2097,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
 
     private fun interactive(n: UiNode): Boolean =
         enabled(n) &&
-            (n is UiNode.Text && n.spanClick!=null || n.modifier.onPointerSample!=null || n.modifier.onTap!=null || n.modifier.onHorizontalSwipe!=null || n.modifier.onLongClick!=null || n.modifier.onDrag2D != null ||
+            (n.key in nativeSurfaces || n is UiNode.Text && n.spanClick!=null || n.modifier.onPointerSample!=null || n.modifier.onTap!=null || n.modifier.onHorizontalSwipe!=null || n.modifier.onLongClick!=null || n.modifier.onDrag2D != null ||
                 n is UiNode.Button ||
                 n is UiNode.Toggle ||
                 n is UiNode.Slider ||
