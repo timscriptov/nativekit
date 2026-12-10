@@ -3,6 +3,7 @@ package com.mcal.media
 
 import com.mcal.io.BrowserFiles
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import org.w3c.files.Blob
@@ -47,6 +48,28 @@ private fun opaqueReplay(name:String,afterMicros:Double):Promise<JsString> = js(
     }finally{try{if(api)await api.close();}finally{URL.revokeObjectURL(url);}}
 })()""")
 class BrowserVideoTest {
+    @Test fun realAudioAndVideoPlayerSeeksReplaysAndJoins()=runTest(timeout=60.seconds){withContext(Dispatchers.Default){
+        val runtime=openMediaRuntime()
+        try {
+            val source=BrowserFiles.openRead(fixture("av.mp4").await())
+            val player=runtime.openVideoPlayer(source,MediaVideoPlayerOptions(video=MediaVideoDecodeOptions(maximumWidth=160,maximumHeight=96,maximumPacketBytes=65536,maximumBufferedFrames=1)))
+            try {
+                val preview=withTimeout(10_000){player.frame.first{it!=null}!!}
+                assertEquals(160,preview.info.width);assertEquals(96,preview.info.height)
+                assertEquals(1,runtime.playerCount)
+                player.play();withTimeout(15_000){player.state.first{it==MediaVideoPlayerState.Ended}}
+                assertTrue(player.positionNanos()>=preview.timestampNanos)
+                player.seek(400_000_000L)
+                val sought=withTimeout(10_000){player.frame.first{it!=null && it.generation>preview.generation}!!}
+                assertTrue(sought.timestampNanos>=400_000_000L-sought.info.positionAccuracyNanos)
+                assertEquals(MediaVideoPlayerState.Paused,player.state.value)
+                player.play();withTimeout(15_000){player.state.first{it==MediaVideoPlayerState.Ended}}
+                player.closeAndJoin()
+                assertEquals(0,runtime.playerCount);assertEquals(0,runtime.decoderCount)
+                println("MEDIA_REAL_AV_PLAYER_BROWSER_DONE seek=true replay=true ownedTracks=true")
+            }finally{player.closeAndJoin()}
+        }finally{runtime.closeAndJoin()}
+    }}
     @Test fun longVp9FrameBatchesDrainAndSeek()=runTest(timeout=120.seconds){withContext(Dispatchers.Default){
         val oracle=Json.parseToJsonElement(reference("vp9-hidden.webm").await().toString()).jsonObject
         val ratio=oracle["streams"]!!.jsonArray[0].jsonObject["time_base"]!!.jsonPrimitive.content.split('/').map(String::toLong)

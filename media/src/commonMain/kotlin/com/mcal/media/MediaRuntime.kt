@@ -88,12 +88,12 @@ public class MediaRuntime internal constructor(internal val factory: MediaFactor
         MediaLease { synchronized(lock) { count--; bytes -= reserved } }
     }
     internal fun retire(resource: AsyncCloseable) { synchronized(lock) { children.removeAll { it === resource } } }
-    internal fun <T : AsyncCloseable> createPlayer(amount: Int, block: (MediaLease) -> T): T = synchronized(lock) {
+    internal fun <T : AsyncCloseable> createPlayer(amount: Int, countAsPlayer: Boolean = true, block: (MediaLease) -> T): T = synchronized(lock) {
         alive()
-        if (players >= options.maximumPlayers || amount > options.maximumBufferBytes - bytes)
+        if ((countAsPlayer && players >= options.maximumPlayers) || amount > options.maximumBufferBytes - bytes)
             throw MediaException(MediaFailure.Limit, "Media players exceed their count or storage budget")
-        players++; bytes += amount
-        val lease = MediaLease { synchronized(lock) { players--; bytes -= amount } }
+        if (countAsPlayer) players++; bytes += amount
+        val lease = MediaLease { synchronized(lock) { if (countAsPlayer) players--; bytes -= amount } }
         try { block(lease).also { children += it } } catch (error: Throwable) { lease.release(); throw error }
     }
     /** Owns the source, decoder, PCM queue and dedicated device output. A supplied AudioRuntime
@@ -103,6 +103,14 @@ public class MediaRuntime internal constructor(internal val factory: MediaFactor
         decode: MediaDecodeOptions = MediaDecodeOptions(), audio: AudioRuntime? = null, closeSource: Boolean = true): MediaAudioPlayer {
         val owner = currentCoroutineContext()[AudioOwner] ?: this.owner?.inheritedAudio()
         return openMediaAudioPlayer(this, source, options, decode, closeSource) { sdkPlayerAudio(audio, owner, options.audioRuntime) }
+    }
+    /** Opens the SDK A/V player. The stable input is shared internally by both tracks.
+     * Required audio failures are terminal; Disabled plays silent video with a monotonic clock.
+     */
+    public suspend fun openVideoPlayer(source: RandomAccessSource, options: MediaVideoPlayerOptions = MediaVideoPlayerOptions(),
+        audio: AudioRuntime? = null, closeSource: Boolean = true): MediaVideoPlayer {
+        val owner = currentCoroutineContext()[AudioOwner] ?: this.owner?.inheritedAudio()
+        return openMediaVideoPlayer(this, source, options, closeSource) { sdkPlayerAudio(audio, owner, options.audio.audioRuntime) }
     }
     /** Transfers source ownership, including on failure/cancellation, unless closeSource=false.
      * The source's size and contents must remain stable until its decoder closes.

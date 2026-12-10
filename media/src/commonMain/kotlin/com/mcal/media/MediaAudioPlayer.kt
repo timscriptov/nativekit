@@ -43,13 +43,13 @@ public data class MediaPlaybackPosition(
 )
 
 internal suspend fun openMediaAudioPlayer(runtime: MediaRuntime, source: RandomAccessSource, options: MediaAudioPlayerOptions,
-    decode: MediaDecodeOptions, closeSource: Boolean, audioFactory: suspend () -> MediaPlayerAudio): MediaAudioPlayer {
+    decode: MediaDecodeOptions, closeSource: Boolean, countAsPlayer: Boolean = true, audioFactory: suspend () -> MediaPlayerAudio): MediaAudioPlayer {
     rejectMediaReentry(runtime)
     val input = MediaSourceOwner(runtime, source, closeSource)
     var player: MediaAudioPlayer? = null
     try {
         val frozen = options.snapshot(); val parent = currentCoroutineContext()[MediaCall]
-        val created = runtime.createPlayer(frozen.bufferBytes(decode)) { lease -> MediaAudioPlayer(runtime, source, input, lease, frozen, decode, audioFactory, parent) }
+        val created = runtime.createPlayer(frozen.bufferBytes(decode), countAsPlayer) { lease -> MediaAudioPlayer(runtime, source, input, lease, frozen, decode, audioFactory, parent) }
         player = created; created.initialize(); currentCoroutineContext().ensureActive(); runtime.alive(); return created
     } catch (error: Throwable) {
         withContext(NonCancellable) {
@@ -117,8 +117,11 @@ public class MediaAudioPlayer internal constructor(
     }
     public suspend fun play() { activate(); setPaused(false) }
     public suspend fun pause() { setPaused(true) }
-    public suspend fun setPaused(value: Boolean) { command {
+    public suspend fun setPaused(value: Boolean) { setPaused(value, replayEnded = true) }
+    // A video's silent tail resumes its clock without replaying an already consumed track.
+    internal suspend fun setPaused(value: Boolean, replayEnded: Boolean) { command {
         if (!value && synchronized(runtime.lock) { mutableState.value == MediaPlayerState.Ended }) {
+            if (!replayEnded) return@command
             playing.value = true; replaceEpoch(info.firstFrame); return@command
         }
         val epoch = synchronized(runtime.lock) {

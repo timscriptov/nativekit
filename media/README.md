@@ -10,8 +10,8 @@ channel order. See [the engine contract](native/README.md) for codec, timestamp
 and seek limitations. The supplied video drivers use WebCodecs in Kotlin/Wasm,
 GStreamer 1.18+ on Linux, MediaCodec/ImageReader on Android, VideoToolbox on
 iOS/macOS, and Media Foundation/D3D11 on Windows. Codec availability depends on
-the OS; unavailable codecs report typed `Unsupported`. Video recording and the
-A/V player remain in progress.
+the OS; unavailable codecs report typed `Unsupported`. The common A/V player
+is supplied below. Recording adapters and target-device validation remain in progress.
 
 ## Video frames
 
@@ -292,3 +292,21 @@ Actual player conformance uses `-PmediaPlayerNativeTests=true` together with
 `NATIVEKIT_AUDIO_TEST_OUTPUT`/`NATIVEKIT_AUDIO_TEST_INPUT` loopback device IDs.
 The separate `mediaPlayerAutoplayTests` browser test needs a fresh Chrome instance
 requiring document user activation; run only `BrowserMediaPlayerAutoplayTest`.
+
+## A/V playback
+
+`openVideoPlayer(source)` owns the stable input, video decoder, audio player and
+playback epochs. Its common implementation uses the supplied native/browser
+backends. `MediaVideoAudio.Required` reports missing audio/output as an error;
+choose `Disabled` explicitly for silent video. Frames are immutable RGBA8 sRGB
+snapshots in `player.frame`; `copyTo`/`copyPixels` provide caller-owned storage.
+The flow retains the latest snapshot rather than accumulating a render queue.
+
+The player previews a frame while paused. `play`, `pause`, `seek(timestampNanos)`
+and replay preserve generation boundaries, so an old seek cannot publish over a
+new one. Audio's consumed source timeline drives video; an underflow or suspended
+audio output holds video. A monotonic pause-aware clock drives silent video and
+the remainder after a shorter audio track. Physical display/speaker latency is
+not compensated. Invoke `activate` directly from a browser user action when
+needed. Await `closeAndJoin`, or let the enclosing Media/window owner close it.
+Retaining old frame snapshots or making pixel copies uses the caller's budget.

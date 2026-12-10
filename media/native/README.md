@@ -4,7 +4,8 @@ This is the internal Rust decoding engine for the [common Media API](../README.m
 The common Kotlin bindings, owned player and browser resource build live in the
 parent module. The encoded-video source feeds the supplied WebCodecs, GStreamer,
 Android MediaCodec, Apple VideoToolbox and Windows Media Foundation drivers.
-The A/V player and additional recording work are still pending.
+The common Kotlin A/V player is supplied by the parent module; additional
+recording adapters and target-device validation remain pending.
 Applications should use the common API rather than implement adapters around this
 internal ABI.
 
