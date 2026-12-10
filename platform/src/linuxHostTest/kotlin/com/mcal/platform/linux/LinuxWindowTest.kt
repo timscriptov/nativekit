@@ -12,6 +12,7 @@ import com.mcal.ui.platform.testTag
 import com.mcal.ui.runtime.mutableStateOf
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import platform.posix.*
 import kotlin.test.*
 
@@ -114,5 +115,38 @@ class LinuxWindowTest {
         assertEquals(3, utf16Offset("A🦀Б", 2))
         assertEquals(4, utf16Offset("A🦀Б", 50))
         assertEquals(0, utf16Offset("A🦀Б", -1))
+    }
+
+    @Test fun droppedFileKeepsItsOpenSourceAfterPathIsRemoved() {
+        val path = memScoped {
+            val name = "/tmp/nativekit-drop-XXXXXX".cstr.getPointer(this)
+            val fd = mkstemp(name); check(fd >= 0)
+            try {
+                val data = "hello".encodeToByteArray()
+                data.usePinned { check(write(fd, it.addressOf(0), data.size.convert()).toInt() == data.size) }
+            } finally { close(fd) }
+            name.toKString()
+        }
+        lateinit var host: DesktopWindowHost
+        var checked = false
+        try {
+            val application = object : NativeKitApplication {
+                override fun create(window: ApplicationWindow) {
+                    val services = DesktopServices(host.sdl, window.scope)
+                    window.scope.launch {
+                        try {
+                            services.drop(path)
+                            val file = withTimeout(5000) { services.droppedFiles.first() }
+                            unlink(path)
+                            val bytes = ByteArray(5)
+                            assertEquals(5, file.readAt(0, bytes)); assertEquals("hello", bytes.decodeToString())
+                            file.closeAndJoin(); checked = true
+                        } finally { services.close(); window.close() }
+                    }
+                }
+            }
+            host = DesktopWindowHost(application, options().desktop()); host.run()
+            assertTrue(checked)
+        } finally { unlink(path) }
     }
 }
