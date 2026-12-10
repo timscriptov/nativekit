@@ -28,12 +28,27 @@ class NativeSurfaceOwnershipTest {
             this.callback = callback
             return AutoCloseable { detached = true }
         }
-        override fun close() { closed++ }
-        override suspend fun closeAndJoin() { finalizing = true; finished.await(); finalized = true }
+        override fun close() { if (closed == 0) closed++ }
+        override suspend fun closeAndJoin() { close(); finalizing = true; finished.await(); finalized = true }
     }
 
     private fun TestScope.scene() = UiScene(UiTextMeasurer { text, _ -> text.length * 8f }).apply {
         attachOwner(UiCompositionOwner(Lifecycle(LifecycleState.Started), StandardTestDispatcher(testScheduler)))
+    }
+
+    @Test fun runtimeResourceOwnerAcceptsAndJoinsUiSurfaces() = runTest {
+        val released = CompletableDeferred<Unit>()
+        val surface = Surface(released)
+        val owner = com.mcal.runtime.ResourceOwner()
+        owner.own(surface)
+        val closing = async { owner.closeAndJoin() }
+        runCurrent()
+        assertEquals(1, surface.closed)
+        assertFalse(closing.isCompleted)
+        released.complete(Unit); closing.await()
+        assertTrue(surface.finalized)
+        owner.closeAndJoin()
+        assertEquals(1, surface.closed)
     }
 
     @Test fun removingAViewStartsFinalizationImmediatelyAndCloseAwaitsItsCompletion() = runTest {
