@@ -262,11 +262,13 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
         release { input.close() }
         val fonts = text; text = null
         val closingScene = scene
+        val webOwner = window?.webViews
         val tasks = scope
         // The native surface must be released before onDestroy returns. App cancellation may
         // suspend, so retain the CPU/font owner until its children finish on the process looper.
         CoroutineScope(AndroidUiDispatcher.main()).launch {
             tasks?.coroutineContext?.get(Job)?.join()
+            try { webOwner?.closeAndJoin() } catch (error: Throwable) { androidLog(error.stackTraceToString()) }
             try { system?.awaitClosed() } catch (error: Throwable) { androidLog(error.stackTraceToString()) }
             release { closingScene?.close() }
             release { fonts?.close() }

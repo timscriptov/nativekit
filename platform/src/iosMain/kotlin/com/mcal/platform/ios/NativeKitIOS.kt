@@ -170,9 +170,11 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         val oldText = text; text = null
         val oldGraphics = graphics; graphics = null
         val oldGpu = gpu; gpu = null
+        val webOwner = window?.webViews
         window?.clearImageCache(); window = null
         CoroutineScope(Dispatchers.Main.immediate).launch {
             scope.coroutineContext[Job]?.join()
+            try { webOwner?.closeAndJoin() } catch (error: Throwable) { println(error.stackTraceToString()) }
             try { system?.awaitClosed() } catch (error: Throwable) { println(error.stackTraceToString()) }
             try { if (created) application.closed() } finally {
                 try { oldGraphics?.close() } finally {

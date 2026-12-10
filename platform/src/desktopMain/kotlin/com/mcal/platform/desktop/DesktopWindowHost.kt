@@ -264,6 +264,11 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         val job = scope?.coroutineContext?.get(Job)
         while (job != null && !job.isCompleted) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
         while (system?.hasPendingServices == true) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
+        val webOwner = window?.webViews
+        val webJoin = dispatcher?.let { queue -> webOwner?.let { owner ->
+            CoroutineScope(queue).launch { try { owner.closeAndJoin() } catch (error: Throwable) { fail(error) } }
+        } }
+        while (webJoin != null && !webJoin.isCompleted) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
         dispose { dispatcher?.drain() }
         dispose { window?.clearImageCache() }
         dispose { ui?.focus(null) }
