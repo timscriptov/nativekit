@@ -81,3 +81,25 @@ browser vault rejection. `storageRuntimeTests=true` adds real filesystem databas
 recovery, overlapping-owner, settings and cache tests. The Rust OS-vault round-trip
 is explicitly ignored until an operator requests it on an unlocked supported OS.
 No compilation or tests were run in this source-only lane.
+
+The separate Linux public API vault gate is opt-in and must run in a disposable,
+unlocked Secret Service and private D-Bus session. It checks the expected backend,
+the supplied runtime SHA-256, and the actual mapped library, then exercises binary
+and empty values, missing entries, reopening, deletion and owner shutdown. It uses
+a unique application ID and removes only its own fixture keys. It fails when the
+vault or runtime is unavailable; it never falls back to a file or mock. Run it with
+an absolute path to the freshly built runtime and its independently recorded hash:
+
+```sh
+./gradlew :storage:linuxX64Test \
+  -PstorageSecretRuntimeTests=true \
+  -PstorageSecretExpectedBackend=LinuxSecretService \
+  -PstorageSecretRuntimePath=/absolute/fresh/libnativekit_runtime.so \
+  -PstorageSecretRuntimeSha256=LOWERCASE_SHA256
+```
+
+The test overrides `LD_LIBRARY_PATH` for its process and rejects `LD_PRELOAD`.
+It requires Linux `/proc/self/maps`; other OS vaults require their own host gate
+and are not claimed as executed by this test. Shutdown waits for an active OS call,
+but this test cannot force a synchronous vault operation to block or prove that an
+OS dialog can be cancelled.
