@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     kotlin("jvm")
     `java-gradle-plugin`
@@ -55,10 +57,10 @@ tasks.processResources {
     from(rootProject.file("storage/src/androidHost/resources")) { into("nativekit/android-storage") }
     from(rootProject.file("webview/native/exports.txt")) { into("nativekit/webview") }
 }
-fun selectedAndroidHostTestJar(): java.io.File {
+fun selectedAndroidHostTestJar(): File {
     check(providers.gradleProperty("androidHostTests").orNull == "true") { "Enable -PandroidHostTests=true for the Android SDK host gate" }
     val supplied=providers.gradleProperty("androidHostTestJar").orNull ?: error("Set -PandroidHostTestJar=/absolute/path/to/platforms/android-35-or-newer/android.jar")
-    val jar=java.io.File(supplied)
+    val jar=File(supplied)
     check(jar.isAbsolute && jar.isFile && jar.name=="android.jar") { "androidHostTestJar must be an absolute path to an installed SDK android.jar" }
     return jar.canonicalFile
 }
