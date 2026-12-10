@@ -37,4 +37,20 @@ class AccessibilitySemanticsTest {
         assertFalse("value" in snapshot)
         scene.close()
     }
+    @Test fun geometrySnapshotKeepsSourceUtf16RectanglesAndNeverSerializesPasswordGeometry() {
+        val geometry=UiSemanticsTextGeometry(listOf(UiSemanticsGrapheme(1,12,com.mcal.ui.geometry.UiRect(10f,20f,22f,28f),true)),
+            caret=com.mcal.ui.geometry.UiRect(10f,20f,0f,28f),caretOffset=12,affinity=com.mcal.text.CaretAffinity.Before,
+            lines=listOf(TextRange(0,13)))
+        val node=UiSemantics("editor",UiSemantics.Role.TextField,"Editor",true,true,"a👨‍👩‍👧‍👦b",com.mcal.ui.geometry.UiRect(0f,0f,100f,48f),textGeometry=geometry)
+        val encoded=Json.parseToJsonElement(listOf(node).encodeAccessibilitySnapshot()).jsonArray.single().jsonObject
+        val data=encoded.getValue("textGeometry").jsonObject
+        assertEquals(12,data.getValue("caretOffset").jsonPrimitive.int)
+        assertEquals("Before",data.getValue("affinity").jsonPrimitive.content)
+        val character=data.getValue("graphemes").jsonArray.single().jsonArray
+        assertEquals(1,character[0].jsonPrimitive.int);assertEquals(12,character[1].jsonPrimitive.int)
+        assertTrue(character[6].jsonPrimitive.boolean)
+        val secret=Json.parseToJsonElement(listOf(node.copy(password=true)).encodeAccessibilitySnapshot()).jsonArray.single().jsonObject
+        assertFalse("textGeometry" in secret);assertFalse("value" in secret)
+    }
+
 }

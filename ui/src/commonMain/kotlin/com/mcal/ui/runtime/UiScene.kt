@@ -829,7 +829,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                 is UiNode.Button -> n.selected?.toString()
                 is UiNode.Toggle -> n.checked.toString()
                 is UiNode.Slider -> n.value.toString()
-                is UiNode.TextField -> if (n.visualTransformation.sensitive) null else n.value
+                is UiNode.TextField -> if (n.visualTransformation.sensitive) null else textFields.editingState(n.key)?.text ?: n.value
                 is UiNode.Choice -> n.checked.toString()
                 else -> null
             }
@@ -848,6 +848,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             selection = if (n is UiNode.TextField) textFields.editingState(n.key)?.selection else null,
             composition = if (n is UiNode.TextField) textFields.editingState(n.key)?.composition else null,
             range = (n as? UiNode.Slider)?.let { UiSemanticsRange(it.value, it.range.start, it.range.endInclusive) },
+            textGeometry = if (n is UiNode.TextField) textFields.accessibleGeometry(n.key) else null,
             actions = buildSet {
                 if (focusable(n)) add(UiAccessibilityAction.Focus)
                 if (interactive(n) && n !is UiNode.TextField && n !is UiNode.Slider) add(UiAccessibilityAction.Activate)
@@ -879,7 +880,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             UiAccessibilityAction.SetSelection -> {
                 if (node !is UiNode.TextField || request.selection == null) return false
                 setFocus(node.key)
-                return textFields.select(request.selection.start, request.selection.end)
+                return textFields.select(request.selection.start, request.selection.end, request.affinity)
             }
             UiAccessibilityAction.SetValue, UiAccessibilityAction.Increment, UiAccessibilityAction.Decrement -> {
                 if (node !is UiNode.Slider) return false

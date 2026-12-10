@@ -29,25 +29,25 @@ impl Platform {
         #[cfg(not(any(target_os="linux",target_os="windows",target_os="macos",target_os="ios")))]
         {let _=(view,handlers);Err((-7,"This host uses its browser or Android accessibility adapter".into()))}
     }
-    pub(crate) fn update(&mut self, update:TreeUpdate,x:f64,y:f64,width:f64,height:f64,focused:bool){
+    pub(crate) fn update(&mut self, update:TreeUpdate,x:f64,y:f64,width:f64,height:f64,focused:bool,screen_origin_known:bool){
         #[cfg(target_os="linux")]
         {
-            let bounds=Rect::new(x,y,x+width,y+height);
+            let bounds=if screen_origin_known{Rect::new(x,y,x+width,y+height)}else{Rect::default()};
             self.adapter.set_root_window_bounds(bounds,bounds);
             self.adapter.update_window_focus_state(focused);
             self.adapter.update_if_active(||update);
         }
         #[cfg(target_os="windows")]
-        {let _=(x,y,width,height,focused);if let Some(events)=self.adapter.update_if_active(||update){events.raise()}}
+        {let _=(x,y,width,height,focused,screen_origin_known);if let Some(events)=self.adapter.update_if_active(||update){events.raise()}}
         #[cfg(target_os="macos")]
         {
-            let _=(x,y,width,height);
+            let _=(x,y,width,height,screen_origin_known);
             if let Some(events)=self.adapter.update_if_active(||update){events.raise()}
             if let Some(events)=self.adapter.update_view_focus_state(focused){events.raise()}
         }
         #[cfg(target_os="ios")]
-        {let _=(x,y,width,height,focused);if let Some(events)=self.adapter.update_if_active(||update){events.raise()}}
+        {let _=(x,y,width,height,focused,screen_origin_known);if let Some(events)=self.adapter.update_if_active(||update){events.raise()}}
         #[cfg(not(any(target_os="linux",target_os="windows",target_os="macos",target_os="ios")))]
-        {let _=(update,x,y,width,height,focused);}
+        {let _=(update,x,y,width,height,focused,screen_origin_known);}
     }
 }

@@ -22,6 +22,7 @@ struct QueuedAction { window_id: u64, generation: u64, key: String, action: Stri
     #[serde(skip_serializing_if="Option::is_none")] anchor: Option<usize>,
     #[serde(skip_serializing_if="Option::is_none")] caret: Option<usize>,
     #[serde(skip_serializing_if="Option::is_none")] value: Option<f64>,
+    #[serde(skip_serializing_if="Option::is_none")] affinity: Option<String>,
 }
 struct Shared {
     closed: bool, window_id: u64, generation: u64,
@@ -43,7 +44,7 @@ impl ActionHandler for Handlers {
         if state.closed || state.actions.len() >= MAX_ACTIONS { return; }
         let Some(target)=state.targets.get(&request.target_node) else { return; };
         let mut next=QueuedAction {window_id:state.window_id,generation:state.generation,key:target.key.clone(),
-            action:String::new(),text:None,anchor:None,caret:None,value:None};
+            action:String::new(),text:None,anchor:None,caret:None,value:None,affinity:None};
         next.action=match request.action {
             Action::Focus=>"Focus",Action::Click=>"Activate",Action::Increment=>"Increment",Action::Decrement=>"Decrement",
             Action::ScrollDown=>"ScrollForward",Action::ScrollUp=>"ScrollBackward",
@@ -60,6 +61,7 @@ impl ActionHandler for Handlers {
                     next.anchor=anchor.utf16.get(selection.anchor.character_index).copied();
                     next.caret=focus.utf16.get(selection.focus.character_index).copied();
                     if next.anchor.is_none()||next.caret.is_none(){return}
+                    next.affinity=Some(if focus.utf16.len()>1&&selection.focus.character_index==focus.utf16.len()-1{"Before"}else{"After"}.into());
                     "SetSelection"
                 },_=>return,
             },_=>return,
@@ -113,14 +115,14 @@ pub unsafe extern "C" fn nk_ui_a11y_create(window_id:u64,generation:u64,native_v
 pub unsafe extern "C" fn nk_ui_a11y_update(handle:u64,snapshot:*const u8,length:usize,x:f32,y:f32,width:f32,height:f32,scale:f32,focused:u32)->i32{
     boundary(||{
         owner(handle)?;
-        if ![x,y,width,height,scale].iter().all(|n|n.is_finite())||width<0.||height<0.||!(0.25..=8.).contains(&scale)||focused>1{return Err(invalid("Invalid accessibility window metrics"))}
+        if ![x,y,width,height,scale].iter().all(|n|n.is_finite())||width<0.||height<0.||!(0.25..=8.).contains(&scale)||focused>3{return Err(invalid("Invalid accessibility window metrics"))}
         let snapshot=unsafe{text(snapshot,length,MAX_SNAPSHOT)}?;
         BRIDGES.with(|bridges|{
             let mut bridges=bridges.borrow_mut();let bridge=bridges.get_mut(&handle).ok_or((-2,"Accessibility handle is closed".into()))?;
-            let (update,targets)=bridge.tree.build(snapshot,width as f64,height as f64,scale as f64)?;
+            let (update,targets)=bridge.tree.build_for_coordinates(snapshot,width as f64,height as f64,scale as f64,focused&2==0)?;
             {let mut state=bridge.shared.0.lock().unwrap_or_else(|e|e.into_inner());state.latest=Some(update.clone());state.targets=targets;
                 let valid=state.targets.values().map(|target|target.key.clone()).collect::<std::collections::HashSet<_>>();state.actions.retain(|action|valid.contains(&action.key));state.queued_bytes=state.actions.iter().map(|action|serde_json::to_vec(action).map(|bytes|bytes.len()).unwrap_or(MAX_ACTION_BYTES)).sum();}
-            bridge.platform.update(update,x as f64,y as f64,width as f64*scale as f64,height as f64*scale as f64,focused==1);
+            bridge.platform.update(update,x as f64,y as f64,width as f64*scale as f64,height as f64*scale as f64,focused&1==1,focused&2==0);
             Ok(())
         })
     })

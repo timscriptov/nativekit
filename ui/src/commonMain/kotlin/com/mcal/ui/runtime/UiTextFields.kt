@@ -220,6 +220,47 @@ internal class UiTextFields(
         }
     }
 
+    fun accessibleGeometry(key: String): com.mcal.ui.semantics.UiSemanticsTextGeometry? {
+        val placement=placements[key] ?: return null
+        val node=placement.node as UiNode.TextField
+        if(node.visualTransformation.sensitive)return null
+        val editor=editors[key] ?: return null
+        val geometry=geometry(placement,editor)
+        val layout=geometry.layout ?: return null
+        val clip=geometry.area.intersect(placement.clip).intersect(viewport)
+        val visible=ArrayList<com.mcal.ui.semantics.UiSemanticsGrapheme>()
+        val lines=shaped[key]?.rows?.map { TextRange(it.start,it.end) }.orEmpty()
+        if(clip.width<=0f||clip.height<=0f)return com.mcal.ui.semantics.UiSemanticsTextGeometry(emptyList(),lines=lines)
+        val originX=geometry.area.x-geometry.scroll
+        val originY=geometry.area.y-geometry.firstY
+        for((start,end)in layout.graphemeBoundaries.zipWithNext()) {
+            val after=layout.caret(start,CaretAffinity.After)
+            val before=layout.caret(end,CaretAffinity.Before)
+            val rectangles=layout.selection(start,end).ifEmpty { listOf(TextRect(after.x,after.y,0f,after.height)) }
+            for(rect in rectangles) {
+                val source=UiRect(originX+rect.x,originY+rect.y,rect.width,rect.height)
+                if(source.bottom<=clip.y||source.y>=clip.bottom||source.right<clip.x||source.x>clip.right)continue
+                val clipped=source.intersect(clip)
+                if(clipped.height<=0f || clipped.width<=0f&&source.width>0f)continue
+                if(visible.size>=8192)return com.mcal.ui.semantics.UiSemanticsTextGeometry(emptyList(),available=false,lines=lines)
+                visible.add(com.mcal.ui.semantics.UiSemanticsGrapheme(start,end,clipped,
+                    kotlin.math.abs(after.y-before.y)<.01f&&after.x>before.x))
+            }
+        }
+        if(layout.text.isEmpty()||layout.text.endsWith('\n')||layout.text.endsWith('\r')) {
+            val end=layout.caret(layout.text.length,CaretAffinity.After)
+            val source=UiRect(originX+end.x,originY+end.y,0f,end.height)
+            if(source.x>=clip.x&&source.x<=clip.right&&source.bottom>clip.y&&source.y<clip.bottom) {
+                if(visible.size>=8192)return com.mcal.ui.semantics.UiSemanticsTextGeometry(emptyList(),available=false,lines=lines)
+                visible.add(com.mcal.ui.semantics.UiSemanticsGrapheme(layout.text.length,layout.text.length,source.intersect(clip),false))
+            }
+        }
+        val caret=layout.caret(editor.caret,editor.affinity)
+        val caretSource=UiRect(originX+caret.x,originY+caret.y,0f,caret.height)
+        val caretBounds=if(caretSource.x>=clip.x&&caretSource.x<=clip.right&&caretSource.bottom>clip.y&&caretSource.y<clip.bottom)caretSource.intersect(clip) else null
+        return com.mcal.ui.semantics.UiSemanticsTextGeometry(visible,caret=caretBounds,caretOffset=editor.caret,affinity=editor.affinity,lines=lines)
+    }
+
     fun editingState(key: String): UiTextEditingState? = editors[key]?.snapshot
     fun replaceAccessible(text: String, selection: TextRange?): Boolean {
         val (placement, editor) = active() ?: return false
@@ -255,9 +296,10 @@ internal class UiTextFields(
         )
     }
 
-    fun select(anchor: Int, caret: Int): Boolean {
+    fun select(anchor: Int, caret: Int, affinity: CaretAffinity? = null): Boolean {
         val (_, e) = active() ?: return false
         e.select(anchor, caret)
+        affinity?.let { e.affinity=it }
         e.handlesVisible = true
         sync()
         return true

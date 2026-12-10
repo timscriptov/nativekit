@@ -29,16 +29,17 @@ public class NativeUiAccessibilityBridge private constructor(
     private var bounds = UiRect(0f,0f,0f,0f)
     private var scale = 1f
     private var focused = true
+    private var screenOriginKnown = true
     private var lastSnapshot: String? = null
     private var metricsChanged = true
     private fun checkStatus(status: Int) { if(status!=0) throw IllegalStateException("Accessibility error $status: ${error()?.toKString() ?: "native failure"}") }
 
     /** Native screen client origin + logical client dimensions. Apple coordinate scale is 1. */
-    public fun setWindowMetrics(bounds: UiRect, coordinateScale: Float = 1f, focused: Boolean = true) {
+    public fun setWindowMetrics(bounds: UiRect, coordinateScale: Float = 1f, focused: Boolean = true, screenOriginKnown: Boolean = true) {
         check(!closed) { "Accessibility bridge is closed" }
         require(listOf(bounds.x,bounds.y,bounds.width,bounds.height,coordinateScale).all { it.isFinite() } && bounds.width>=0 && bounds.height>=0 && coordinateScale in .25f..8f)
-        if(this.bounds!=bounds || scale!=coordinateScale || this.focused!=focused) metricsChanged=true
-        this.bounds=bounds;scale=coordinateScale;this.focused=focused
+        if(this.bounds!=bounds || scale!=coordinateScale || this.focused!=focused || this.screenOriginKnown!=screenOriginKnown) metricsChanged=true
+        this.bounds=bounds;scale=coordinateScale;this.focused=focused;this.screenOriginKnown=screenOriginKnown
     }
 
     override fun update(nodes: List<UiSemantics>, onAction: (UiAccessibilityRequest) -> Boolean) {
@@ -46,7 +47,7 @@ public class NativeUiAccessibilityBridge private constructor(
         val snapshot=nodes.encodeAccessibilitySnapshot()
         if(snapshot!=lastSnapshot || metricsChanged) {
             val bytes=snapshot.encodeToByteArray()
-            bytes.usePinned { checkStatus(updateNative(handle,it.addressOf(0),bytes.size.toULong(),bounds.x,bounds.y,bounds.width,bounds.height,scale,if(focused)1u else 0u)) }
+            bytes.usePinned { checkStatus(updateNative(handle,it.addressOf(0),bytes.size.toULong(),bounds.x,bounds.y,bounds.width,bounds.height,scale,(if(focused)1u else 0u) or (if(screenOriginKnown)0u else 2u))) }
             lastSnapshot=snapshot;metricsChanged=false
         }
         action=onAction
@@ -76,7 +77,8 @@ public class NativeUiAccessibilityBridge private constructor(
             val caret=request["caret"]?.jsonPrimitive?.intOrNull
             val value=request["value"]?.jsonPrimitive?.floatOrNull
             if(action?.invoke(UiAccessibilityRequest(request.getValue("key").jsonPrimitive.content,kind,
-                request["text"]?.jsonPrimitive?.content,if(anchor!=null&&caret!=null)TextRange(anchor,caret)else null,value))==true)performed++
+                request["text"]?.jsonPrimitive?.content,if(anchor!=null&&caret!=null)TextRange(anchor,caret)else null,value,
+                request["affinity"]?.jsonPrimitive?.content?.let { name -> com.mcal.text.CaretAffinity.entries.firstOrNull { it.name==name } }))==true)performed++
         }
         performed
     }

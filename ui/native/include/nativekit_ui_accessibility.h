@@ -10,6 +10,8 @@ extern "C" {
  * Snapshots are the common UiSemantics JSON array, <=2 MiB /4096 nodes.
  * scale maps logical node coordinates to native accessibility coordinates (1 on Apple).
  * x/y are native screen coordinates of the client origin; width/height are logical.
+ * focused is a flag word: bit0 focused, bit1 screen origin unknown. Unknown-origin mode
+ * omits OS geometry queries rather than inventing screen coordinates (e.g. Wayland).
  * poll queries with null/zero without consuming, and consumes only on success.
  * Foreign OS threads only enqueue bounded requests; no Kotlin userdata callbacks.
  * dispose clears requests/activation state before removing native window hooks.

@@ -22,7 +22,14 @@ may still execute their Rust release methods after window teardown.
 Input snapshots are capped at 2 MiB /4096 declared nodes; generated text runs are capped at8192 nodes.
 Action queues are capped at256 requests /2 MiB serialized payload, and native text values at256 KiB.
 Text runs use the same pinned Unicode grapheme segmentation as the shaping engine and translate AccessKit
-character indices back to UTF-16. Per-character screen magnifier geometry is not yet included in snapshots.
+character indices back to UTF-16. Shaped editor snapshots include visible clipped grapheme boxes, direction,
+line membership and caret affinity. Runs split at visual line, bidi direction and visibility boundaries;
+AccessKit character positions/widths and bounds drive its actual UIA/AT-SPI/AX range and hit-test queries.
+Offscreen characters retain source text and offsets without invented rectangles. Global scale is applied
+once at the tree root; native adapters add the verified host screen origin. When the host cannot supply
+that origin (Wayland, or an unattached UIKit view), the native tree omits all coordinate geometry and the
+AT-SPI window-origin fallback is cleared. Text/actions remain available; screen-coordinate queries have
+no supplied rectangles rather than claiming that window coordinates are screen coordinates.
 
-Source tests cover stable IDs, UTF-16/grapheme selection, transactional rejection, bounded queues and late references.
+Source tests cover stable IDs, UTF-16/grapheme selection, transactional rejection, bounded queues, late references, actual AccessKit consumer range queries, bidi/scale/clipping, empty-line carets and unknown-origin suppression.
 No compiler, test runner, device or OS execution was performed by this worker; integration and host execution remain pending.

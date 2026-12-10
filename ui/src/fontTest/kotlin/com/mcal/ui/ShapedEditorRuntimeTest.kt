@@ -79,4 +79,37 @@ class ShapedEditorRuntimeTest {
         }
     }
 
+    @Test fun accessibilityRectanglesMatchTheRealBidiLayoutAfterFieldClippingAndScrolling() {
+        NativeTextEngine.open(testFonts()).use { engine ->
+            val source="abc سلام xyz"
+            val scene=UiScene(TextEngineUiTextMeasurer(engine))
+            scene.setContent { TextField(source,{},Modifier.width(90f).height(48f).testTag("editor")) }
+            scene.prepare(300f,100f);scene.focus("editor");scene.selectText(0)
+            val node=scene.semantics().single{it.key=="editor"}
+            val geometry=assertNotNull(node.textGeometry)
+            assertTrue(geometry.available);assertTrue(geometry.graphemes.isNotEmpty())
+            val style=scene.theme.typography.body
+            engine.layout(source,TextStyle(size=style.size,lineHeight=style.lineHeight)).use { layout ->
+                val originX=12f
+                val originY=(48f-layout.metrics.height)/2f
+                val clip=com.mcal.ui.geometry.UiRect(12f,originY,66f,layout.metrics.height)
+                val expected=layout.graphemeBoundaries.zipWithNext().flatMap { (start,end) ->
+                    layout.selection(start,end).mapNotNull { rect ->
+                        val window=com.mcal.ui.geometry.UiRect(originX+rect.x,originY+rect.y,rect.width,rect.height)
+                        val clipped=window.intersect(clip)
+                        if(clipped.width<=0f||clipped.height<=0f)null else Triple(start,end,clipped)
+                    }
+                }
+                assertEquals(expected.map{it.first to it.second},geometry.graphemes.map{it.start to it.end})
+                for((actual,reference)in geometry.graphemes.zip(expected))assertEquals(reference.third,actual.bounds)
+            }
+            scene.selectText(source.length)
+            val shifted=assertNotNull(scene.semantics().single{it.key=="editor"}.textGeometry)
+            assertNotEquals(geometry.graphemes.first().start,shifted.graphemes.first().start)
+            assertTrue(shifted.graphemes.all{it.bounds.x>=12f&&it.bounds.right<=78.001f})
+            assertTrue(shifted.graphemes.any{it.rightToLeft})
+            scene.close()
+        }
+    }
+
 }
