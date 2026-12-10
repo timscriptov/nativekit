@@ -96,17 +96,23 @@ internal class SdkAudioSession(
     private suspend fun activateLocked() {
         driver.configure(options, input); driver.activate(); mutableState.value = AudioSessionState.Active
     }
-    internal suspend fun <T> open(input: Boolean, block: suspend () -> T): T = gate.withLock {
+    internal suspend fun <T> open(input: Boolean, block: suspend () -> T): T {
         alive()
+        // Permission waits belong to the runtime's tracked pending-open job. They must
+        // not block unrelated playback or the browser's synchronous user activation.
         if (input && capabilities.microphonePermissionRequest && driver.requestMicrophonePermission() != AudioMicrophonePermission.Granted)
             throw AudioException(AudioFailure.PermissionDenied, "Microphone permission was denied")
-        this.input = this.input || input
-        if (activateBeforeOpen) activateLocked() else mutableState.value = AudioSessionState.Active
-        block()
+        gate.withLock {
+            alive()
+            this.input = this.input || input
+            if (activateBeforeOpen) activateLocked() else mutableState.value = AudioSessionState.Active
+        }
+        currentCoroutineContext().ensureActive()
+        return block()
     }
-    override suspend fun requestMicrophonePermission(): AudioMicrophonePermission = owned { gate.withLock {
+    override suspend fun requestMicrophonePermission(): AudioMicrophonePermission = owned {
         alive(); driver.requestMicrophonePermission()
-    } }
+    }
     override suspend fun deactivate() { owned { gate.withLock {
         alive(); stopStreams(); driver.deactivate(); input = false; mutableState.value = AudioSessionState.Inactive
     } } }

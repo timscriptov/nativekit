@@ -35,6 +35,17 @@ class AudioSessionTest {
         assertEquals(AudioSessionState.Closed, session.state.value); assertTrue(driver.closed)
         scope.cancel()
     }
+    @Test fun pendingMicrophonePermissionDoesNotBlockPlayback() = runTest {
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val driver = Driver().also { it.waiting = CompletableDeferred() }
+        val session = SdkAudioSession(scope, {}) { driver }
+        val input = scope.async { session.open(true) {} }
+        runCurrent(); assertFalse(input.isCompleted)
+        session.open(false) {}
+        assertEquals(AudioSessionState.Active, session.state.value)
+        assertFalse(input.isCompleted)
+        input.cancelAndJoin(); session.closeAndJoin(); scope.cancel()
+    }
     @Test fun runtimeCancellationReleasesPendingPermissionBeforeSessionClose() = runTest {
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         val driver = Driver().also { it.waiting = CompletableDeferred() }
