@@ -1,6 +1,7 @@
 package com.mcal.ui.runtime
 
 import com.mcal.lifecycle.Lifecycle
+import com.mcal.runtime.AsyncCloseable
 import com.mcal.lifecycle.LifecycleState
 import com.mcal.savedstate.SavedStateRegistry
 import kotlinx.coroutines.*
@@ -17,7 +18,7 @@ public class UiCompositionOwner(
     coroutineContext: CoroutineContext,
     public val savedStateRegistry: SavedStateRegistry? = null,
     public val savedStateKey: String = "ui",
-) : AutoCloseable {
+) : AutoCloseable, AsyncCloseable {
     init {
         require(coroutineContext[ContinuationInterceptor] != null) { "A host UI dispatcher is required" }
         require(savedStateKey.isNotBlank())
@@ -71,7 +72,7 @@ public class UiCompositionOwner(
         detach?.invoke()
     }
 
-    public suspend fun closeAndJoin() = withContext(NonCancellable) {
+    override suspend fun closeAndJoin() = withContext(NonCancellable) {
         try { close() } finally { job.join() }
     }
 }

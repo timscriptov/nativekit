@@ -1,6 +1,7 @@
 package com.mcal.ui.runtime
 
 import com.mcal.ui.UiScope
+import com.mcal.runtime.AsyncCloseable
 import com.mcal.ui.animation.UiSpring
 import com.mcal.ui.focus.FocusDirection
 import com.mcal.ui.geometry.UiInsets
@@ -39,7 +40,7 @@ import kotlin.math.sin
 /**
  * Single-owner retained runtime. No per-frame composition, layout, text measurement, or GPU calls.
  */
-public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInput? = null) : AutoCloseable {
+public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInput? = null) : AutoCloseable, AsyncCloseable {
     private class NativeEntry(val surface: com.mcal.ui.NativeSurface, var observation: AutoCloseable? = null)
     private val nativeSurfaces = LinkedHashMap<String, NativeEntry>()
     private val nativeFinalizers = LinkedHashSet<kotlinx.coroutines.Job>()
@@ -247,7 +248,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         failure?.let { throw it }
     }
 
-    public suspend fun closeAndJoin() {
+    override suspend fun closeAndJoin() {
         try { close() } finally {
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {

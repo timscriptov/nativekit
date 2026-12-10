@@ -6,7 +6,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Terminal, idempotent disposal. Returning means all owned operations/resources have stopped. */
+/** Terminal, idempotent disposal. Returning means all owned operations/resources have stopped.
+ * Resources that also need immediate synchronous detachment implement [kotlin.AutoCloseable]
+ * alongside this interface; their [closeAndJoin] still performs complete disposal on its own.
+ */
 public interface AsyncCloseable { public suspend fun closeAndJoin() }
 
 /** An explicit resource owner. Owned resources must form an acyclic graph. */
