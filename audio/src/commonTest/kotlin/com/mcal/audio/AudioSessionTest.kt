@@ -46,6 +46,22 @@ class AudioSessionTest {
         assertFalse(input.isCompleted)
         input.cancelAndJoin(); session.closeAndJoin(); scope.cancel()
     }
+    @Test fun explicitRecoveryWaitsForInterruptedStreamsToClose() = runTest {
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val stopped = CompletableDeferred<Unit>(); val permit = CompletableDeferred<Unit>()
+        lateinit var notify: (AudioSessionState) -> Unit
+        var firstStop = true
+        val session = SdkAudioSession(scope, {
+            if (firstStop) { firstStop = false; stopped.complete(Unit); permit.await() }
+        }) { changed -> notify = changed; Driver() }
+        session.open(false) {}
+        notify(AudioSessionState.Interrupted(false)); runCurrent(); stopped.await()
+        val recovery = async { session.activate() }
+        runCurrent(); assertFalse(recovery.isCompleted)
+        permit.complete(Unit); recovery.await()
+        assertEquals(AudioSessionState.Active, session.state.value)
+        session.closeAndJoin(); scope.cancel()
+    }
     @Test fun runtimeCancellationReleasesPendingPermissionBeforeSessionClose() = runTest {
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         val driver = Driver().also { it.waiting = CompletableDeferred() }

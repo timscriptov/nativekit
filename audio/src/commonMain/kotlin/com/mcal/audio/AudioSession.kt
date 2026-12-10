@@ -1,6 +1,9 @@
 package com.mcal.audio
 
 import com.mcal.runtime.AsyncCloseable
+import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -71,14 +74,23 @@ internal class SdkAudioSession(
     private val gate = Mutex()
     private var options = AudioSessionOptions()
     private var input = false
+    private val notificationEpoch = atomic(0L)
+    private val interruptionDrain = atomic<Job?>(null)
+    private val notificationLock = SynchronizedObject()
     private val driver = createDriver { value ->
+        notificationEpoch.incrementAndGet()
         mutableState.update { if (it == AudioSessionState.Closed) it else value }
-        if (mutableState.value != AudioSessionState.Closed && value is AudioSessionState.Interrupted && !value.resumeAllowed) scope.launch {
-            try { gate.withLock { stopStreams() } }
-            catch (error: CancellationException) { throw error }
-            catch (error: Throwable) {
-                val failure = error as? AudioException ?: AudioException(AudioFailure.Backend, "Interrupted audio teardown failed", error)
-                mutableState.update { if (it == AudioSessionState.Closed) it else AudioSessionState.Failed(failure) }
+        if (mutableState.value != AudioSessionState.Closed && value is AudioSessionState.Interrupted && !value.resumeAllowed) synchronized(notificationLock) {
+            if (interruptionDrain.value?.isCompleted != false) {
+                val drain = scope.launch(start = CoroutineStart.LAZY) {
+                    try { gate.withLock { stopStreams() } }
+                    catch (error: CancellationException) { throw error }
+                    catch (error: Throwable) {
+                        val failure = error as? AudioException ?: AudioException(AudioFailure.Backend, "Interrupted audio teardown failed", error)
+                        mutableState.update { if (it == AudioSessionState.Closed) it else AudioSessionState.Failed(failure) }
+                    }
+                }
+                interruptionDrain.value = drain; drain.start()
             }
         }
     }
@@ -92,9 +104,20 @@ internal class SdkAudioSession(
     override suspend fun configure(options: AudioSessionOptions) { owned { gate.withLock {
         alive(); driver.configure(options, input); this.options = options
     } } }
-    override suspend fun activate() { owned { gate.withLock { alive(); activateLocked() } } }
+    private suspend fun awaitInterruption() {
+        while (true) {
+            val drain = interruptionDrain.value ?: return
+            drain.join()
+            if (interruptionDrain.value === drain) return
+        }
+    }
+    override suspend fun activate() { owned { awaitInterruption(); gate.withLock { alive(); activateLocked() } } }
     private suspend fun activateLocked() {
-        driver.configure(options, input); driver.activate(); mutableState.value = AudioSessionState.Active
+        val epoch = notificationEpoch.value
+        driver.configure(options, input); driver.activate()
+        if (notificationEpoch.value != epoch && mutableState.value is AudioSessionState.Interrupted)
+            throw AudioException(AudioFailure.Interrupted, "Audio session was interrupted during activation")
+        mutableState.value = AudioSessionState.Active
     }
     internal suspend fun <T> open(input: Boolean, block: suspend () -> T): T {
         alive()
@@ -102,6 +125,7 @@ internal class SdkAudioSession(
         // not block unrelated playback or the browser's synchronous user activation.
         if (input && capabilities.microphonePermissionRequest && driver.requestMicrophonePermission() != AudioMicrophonePermission.Granted)
             throw AudioException(AudioFailure.PermissionDenied, "Microphone permission was denied")
+        awaitInterruption()
         gate.withLock {
             alive()
             this.input = this.input || input
