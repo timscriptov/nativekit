@@ -64,11 +64,13 @@ internal open class DefaultAudioSessionDriver : AudioSessionDriver {
     override suspend fun close() {}
 }
 internal class SdkAudioSession(
-    private val scope: CoroutineScope,
+    parent: CoroutineScope,
     private val stopStreams: suspend () -> Unit,
     private val activateBeforeOpen: Boolean = true,
     createDriver: ((AudioSessionState) -> Unit) -> AudioSessionDriver,
 ) : AudioSession {
+    private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
+    private val completion = atomic<CompletableDeferred<Unit>?>(null)
     private val mutableState = MutableStateFlow<AudioSessionState>(AudioSessionState.Inactive)
     override val state: StateFlow<AudioSessionState> = mutableState.asStateFlow()
     private val gate = Mutex()
@@ -140,11 +142,23 @@ internal class SdkAudioSession(
     override suspend fun deactivate() { owned { gate.withLock {
         alive(); stopStreams(); driver.deactivate(); input = false; mutableState.value = AudioSessionState.Inactive
     } } }
-    override suspend fun closeAndJoin() { withContext(NonCancellable) {
-        try { gate.withLock {
-            if (mutableState.value == AudioSessionState.Closed) return@withLock
-            mutableState.value = AudioSessionState.Closed
-            try { stopStreams() } finally { driver.close() }
-        } } finally { interruptionDrain.value?.join() }
-    } }
+    override suspend fun closeAndJoin(): Unit = withContext(NonCancellable) {
+        val fresh = CompletableDeferred<Unit>()
+        if (!completion.compareAndSet(null, fresh)) { checkNotNull(completion.value).await(); return@withContext }
+        mutableState.value = AudioSessionState.Closed
+        scope.cancel()
+        var failure: Throwable? = null
+        suspend fun dispose(block: suspend () -> Unit) {
+            try { block() } catch (error: Throwable) {
+                if (failure == null) failure = error else if (failure !== error) failure!!.addSuppressed(error)
+            }
+        }
+        // Cancel tracked opens before taking their preparation gate: a delayed focus
+        // grant or OS permission dialog must not prevent joined session teardown.
+        dispose { stopStreams() }
+        dispose { scope.coroutineContext[Job]?.join() }
+        dispose { gate.withLock { driver.close() } }
+        failure?.let { fresh.completeExceptionally(it) } ?: fresh.complete(Unit)
+        fresh.await()
+    }
 }
