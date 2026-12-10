@@ -1,6 +1,6 @@
 // Test-only counters: no SDP, ICE candidates, credentials, IDs or device data.
 (() => {
-  const counts = {tracksAudio:0,tracksVideo:0,polledAudio:0,polledVideo:0,unmutedAudio:0,unmutedVideo:0,audioCallbacks:0,audioNonSilent:0,videoFrames:0};
+  const counts = {tracksAudio:0,tracksVideo:0,polledAudio:0,polledVideo:0,unmutedAudio:0,unmutedVideo:0,audioCallbacks:0,audioNonSilent:0,videoFrames:0,phase0Frames:0,phase1Frames:0};
   const stringify=JSON.stringify;
   JSON.stringify=function(value,...args) {
     if(value?.type==='track' && value.local===false && (value.kind==='audio'||value.kind==='video'))
@@ -28,7 +28,8 @@
       node.addEventListener('audioprocess',event=>{
         counts.audioCallbacks++;
         const samples=event.inputBuffer.getChannelData(0);
-        if(samples.some(value=>Math.abs(value)>0.02))counts.audioNonSilent++;
+        let energy=0;for(const value of samples)energy+=value*value;
+        if(Math.sqrt(energy/samples.length)>0.02)counts.audioNonSilent++;
       });
       return node;
     };
@@ -37,6 +38,17 @@
   CanvasRenderingContext2D.prototype.drawImage=function(source,...args) {
     if(source instanceof HTMLVideoElement && source.readyState>=2)counts.videoFrames++;
     return draw.call(this,source,...args);
+  };
+  const pixels=CanvasRenderingContext2D.prototype.getImageData;
+  CanvasRenderingContext2D.prototype.getImageData=function(...args) {
+    const result=pixels.apply(this,args);
+    if(result.width===64 && result.height===48) {
+      const sample=x=>{const i=(24*64+x)*4;return [result.data[i],result.data[i+1],result.data[i+2]];};
+      const left=sample(16),right=sample(48),dominant=(values,c)=>values[c]>=values[(c+1)%3]+70 && values[c]>=values[(c+2)%3]+70;
+      if(dominant(left,0)&&dominant(right,2))counts.phase0Frames++;
+      if(dominant(left,1)&&dominant(right,0))counts.phase1Frames++;
+    }
+    return result;
   };
   setInterval(async()=>{
     const media={outAudio:0,outVideo:0,inAudio:0,inVideo:0,decodedVideo:0};
