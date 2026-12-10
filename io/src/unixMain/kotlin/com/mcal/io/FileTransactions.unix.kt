@@ -11,8 +11,12 @@ import kotlin.random.Random
 // Kotlin/Native's POSIX bindings expose struct flock, but omit the function on
 // some Unix targets. Resolve the system ABI without adding a consumer CInterop.
 private val unixFlock: CPointer<CFunction<(Int, Int) -> Int>> by lazy {
-    dlsym(RTLD_DEFAULT, "flock")?.reinterpret()
-        ?: throw IoException("System file locking is unavailable")
+    val process=dlopen(null, RTLD_NOW) ?: throw IoException("System file locking is unavailable")
+    try {
+        // libc remains a process dependency after this temporary lookup handle closes.
+        dlsym(process, "flock")?.reinterpret()
+            ?: throw IoException("System file locking is unavailable")
+    } finally { dlclose(process) }
 }
 
 internal actual suspend fun nativeExclusiveLease(path: String): IoResource {
