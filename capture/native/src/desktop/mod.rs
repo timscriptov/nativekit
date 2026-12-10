@@ -316,7 +316,7 @@ fn run_input(
             return Err("Capture encoder/container drain timed out".into());
         }
     }
-    encoder.validate_finished(&mut staging.file)?;
+    encoder.validate_finished(&mut staging.as_mut().unwrap().file)?;
     drop(encoder);
     if owner.cancelled() {
         return Ok(());
