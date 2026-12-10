@@ -112,7 +112,7 @@ abstract class BuildMediaBrowserResources : DefaultTask() {
                 }
             File(component,"licenses/dependencies.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(notices))+"\n")
             File(component,"SOURCE.txt").writeText("""
-                NativeKit Media: https://github.com/timscriptov/nativekit/tree/network-runtime/media/native
+                NativeKit Media: https://github.com/timscriptov/nativekit/tree/main/media/native
                 Cargo.lock identifies exact upstream crate versions and registry checksums.
                 licenses/dependencies.json lists build/runtime dependencies and source download locations.
                 Modified MPL-2.0 Symphonia crates, their source and licenses are included under source/.

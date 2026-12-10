@@ -22,13 +22,19 @@ private external interface MediaReply : JsAny {
     val nanos: String
     val end: Boolean
     val actual: String
+    val rgba: Uint8Array
+    val duration: String
 }
 private external interface MediaSourceProvider : JsAny { fun read(position: Double, length: Int): Promise<Int8Array> }
 private external interface MediaBridge : JsAny {
     fun openBlob(blob: Blob, options: String): Promise<MediaReply>
     fun openSource(size: Double, provider: MediaSourceProvider, options: String): Promise<MediaReply>
+    fun openVideoBlob(blob: Blob, options: String, preference: String, maximum: Int): Promise<MediaReply>
+    fun openVideoSource(size: Double, provider: MediaSourceProvider, options: String, preference: String, maximum: Int): Promise<MediaReply>
     fun read(handle: Int, frames: Int): Promise<MediaReply>
     fun seek(handle: Int, frame: String): Promise<MediaReply>
+    fun readVideo(handle: Int): Promise<MediaReply>
+    fun seekVideo(handle: Int, nanos: String): Promise<MediaReply>
     fun stop(handle: Int)
     fun closeDecoder(handle: Int): Promise<MediaReply>
     fun close(): Promise<MediaReply>
@@ -105,6 +111,43 @@ private class WasmMediaFactory(private val bridge: MediaBridge) : MediaFactory {
         }
     }
     override suspend fun closeAndJoin() { checkReply(reply(bridge.close())) }
+    override suspend fun openVideo(source: RandomAccessSource, options: MediaVideoDecodeOptions): MediaVideoDecoderDriver {
+        val size=mediaSourceSize(source)
+        if(size<0 || size>9007199254740991L || size>options.maximumSourceBytes)throw MediaException(MediaFailure.Limit,"Video source exceeds exact browser range")
+        val blob=BrowserFiles.snapshotBlob(source)
+        val input=if(blob==null)WasmMediaSource(source,size,currentCoroutineContext())else null
+        var handle=0
+        try {
+            val value=reply(if(blob!=null)bridge.openVideoBlob(blob,options.json(),options.hardwarePreference.name,options.maximumBufferedFrames)else bridge.openVideoSource(size.toDouble(),checkNotNull(input).provider,options.json(),options.hardwarePreference.name,options.maximumBufferedFrames))
+            if(value.kind.isEmpty())handle=value.handle
+            checkReply(value,input);check(handle>0){"Invalid video decoder handle"};currentCoroutineContext().ensureActive()
+            return WasmMediaVideoDecoder(bridge,handle,mediaVideoInfo(value.info,options,"WebCodecs"),input)
+        } catch(error:Throwable) {
+            withContext(NonCancellable){
+                try {if(handle>0)checkReply(reply(bridge.closeDecoder(handle)))}
+                catch(close:Throwable){if(close!==error)error.addSuppressed(close)}finally{input?.release()}
+            }
+            throw error
+        }
+    }
+}
+private class WasmMediaVideoDecoder(private val bridge:MediaBridge,private var handle:Int,override val info:MediaVideoInfo,private var source:WasmMediaSource?):MediaVideoDecoderDriver {
+    private val closeGate=Mutex()
+    private fun id():Int=handle.takeIf{it>0}?:throw mediaClosed()
+    private suspend fun prepare(){source?.let{it.context=currentCoroutineContext();it.failure=null}}
+    override fun stop(){if(handle>0)bridge.stop(handle)}
+    override suspend fun read(destination:ByteArray,offsetBytes:Int):MediaVideoRead {
+        prepare();val value=reply(bridge.readVideo(id()));checkReply(value,source)
+        check(value.rgba.length==0 && value.end || value.rgba.length==info.frameBytes){"Invalid RGBA frame response"}
+        repeat(value.rgba.length){destination[offsetBytes+it]=value.rgba[it].toByte()}
+        return MediaVideoRead(value.rgba.length,value.nanos.toLongOrNull()?:throw MediaException(MediaFailure.Limit,"Video timestamp exceeds signed time"),position(value.duration),value.end)
+    }
+    override suspend fun seek(timestampNanos:Long):Long {
+        prepare();val value=reply(bridge.seekVideo(id(),timestampNanos.toString()));checkReply(value,source);return position(value.actual)
+    }
+    override suspend fun closeAndJoin()=withContext(NonCancellable){closeGate.withLock{
+        if(handle>0){val value=reply(bridge.closeDecoder(handle));if(value.kind!="Closed")checkReply(value);handle=0;source?.release();source=null}
+    }}
 }
 private class WasmMediaDecoder(
     private val bridge: MediaBridge, private var handle: Int, override val info: MediaAudioInfo, private var source: WasmMediaSource?,

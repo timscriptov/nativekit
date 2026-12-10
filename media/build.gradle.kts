@@ -43,6 +43,13 @@ kotlin {
             useKarma { useChromeHeadless() }
         } } }
     }
+    if (providers.gradleProperty("mediaVideoTests").orNull == "true") {
+        check(providers.gradleProperty("mediaBrowserTests").orNull == "true") { "Video browser integration requires mediaBrowserTests" }
+        sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/videoBrowserTest/kotlin")
+        tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach {
+            providers.environmentVariable("NATIVEKIT_VIDEO_FIXTURES").orNull?.let { environment("NATIVEKIT_VIDEO_FIXTURES",it) }
+        }
+    }
     if (providers.gradleProperty("mediaPlayerNativeTests").orNull == "true") {
         check(providers.gradleProperty("mediaNativeTests").orNull == "true")
         sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/playerNativeConformanceTest/kotlin")

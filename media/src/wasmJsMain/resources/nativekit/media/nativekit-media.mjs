@@ -1,7 +1,7 @@
 const TIMEOUT=30000,MAX_MODULE_BYTES=8*1024*1024;
 function reply(kind='',message='',value={}){
     return {kind,message,handle:value.handle??0,info:value.info??'',pcm:value.pcm??new Float32Array(0),frames:value.frames??0,
-        firstFrame:value.firstFrame??'0',nanos:value.nanos??'0',end:value.end??false,actual:value.actual??'0'};
+        firstFrame:value.firstFrame??'0',nanos:value.nanos??'0',end:value.end??false,actual:value.actual??'0',rgba:value.rgba??new Uint8Array(0),duration:value.duration??'0'};
 }
 async function compile(url){
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),TIMEOUT);
@@ -44,11 +44,17 @@ export async function openMediaFactory(wasmUrl=null,workerUrl=null){
     worker.onerror=event=>terminate(String(event.message??'Media worker failed'));worker.onmessageerror=()=>terminate('Media worker message could not be decoded');
     const api=Object.freeze({
         openBlob(blob,options){return call('openBlob',{blob,options});},
+        openVideoBlob(blob,options,preference,maximum){return call('openBlob',{blob,options,video:true,preference,maximum});},
+        async openVideoSource(size,provider,options,preference,maximum){
+            if(nextSource>0x7fffffff)return reply('Limit','Media source identifier range exhausted');const sourceId=nextSource++;sources.set(sourceId,provider);
+            const result=await call('openSource',{size,sourceId,options,video:true,preference,maximum});if(!result.kind)owners.set(result.handle,sourceId);else sources.delete(sourceId);return result;
+        },
         async openSource(size,provider,options){
             if(nextSource>0x7fffffff)return reply('Limit','Media source identifier range exhausted');const sourceId=nextSource++;sources.set(sourceId,provider);
             const result=await call('openSource',{size,sourceId,options});if(!result.kind)owners.set(result.handle,sourceId);else sources.delete(sourceId);return result;
         },
         read(handle,frames){return call('read',{handle,frames});},seek(handle,frame){return call('seek',{handle,frame});},
+        readVideo(handle){return call('readVideo',{handle});},seekVideo(handle,nanos){return call('seekVideo',{handle,nanos});},
         stop(handle){const source=owners.get(handle);if(source)stopped.add(source);},
         async closeDecoder(handle){try{return await call('closeDecoder',{handle},true);}finally{const source=owners.get(handle);owners.delete(handle);if(source){sources.delete(source);stopped.delete(source);}}},
         close(){if(!closing)closing=(async()=>{if(terminated)return reply();try{return await call('dispose',{},true);}finally{terminate('Media worker is closed');}})();return closing;},

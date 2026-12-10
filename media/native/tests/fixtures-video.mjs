@@ -57,6 +57,7 @@ function mp4Timeline(data,trackId) {
 }
 const cases=[
     ['bframes.mp4','libx264',[]],
+    ['fractional.mp4','libx264',[]],
     ['signed-offsets.mp4','libx264',['-movflags','+negative_cts_offsets']],
     ['fragments.mp4','libx264',['-movflags','frag_keyframe+empty_moov+default_base_moof']],
     ['signed-fragments.mp4','libx264',['-movflags','frag_keyframe+empty_moov+default_base_moof+negative_cts_offsets']],
@@ -69,7 +70,7 @@ const cases=[
 for(const [name,codec,options] of cases) {
     const path=join(root,name),h264=codec==='libx264';
     const av=name.startsWith('av');
-    const args=['-y','-v','error','-filter_threads','1','-f','lavfi','-i','testsrc2=size=160x96:rate=25:duration=1.2'];
+    const args=['-y','-v','error','-filter_threads','1','-f','lavfi','-i',name==='fractional.mp4'?'testsrc2=size=160x96:rate=30000/1001:duration=1.001':'testsrc2=size=160x96:rate=25:duration=1.2'];
     if(av)args.push('-f','lavfi','-i','sine=frequency=997:sample_rate=48000:duration=1.2','-map','0:v:0','-map','1:a:0','-c:a','aac','-ac','1');
     else args.push('-an');
     args.push('-c:v',codec,'-threads','1','-g','12','-pix_fmt','yuv420p');

@@ -7,8 +7,47 @@ The current engine supports WAV, FLAC, MP3, AAC/ALAC in MP4, Vorbis in Ogg,
 AIFF, CAF, WebM audio and MPEG audio. Opus is decoded in Ogg, WebM/Matroska
 and MP4 with encoder delay, end padding, header gain and canonical surround
 channel order. See [the engine contract](native/README.md) for codec, timestamp
-and seek limitations. Video decoding, recording and hardware decoding are not
-implemented by this module yet.
+and seek limitations. Video decoding currently has a supplied WebCodecs backend
+for Kotlin/Wasm browsers. Native OS video backends, recording and the A/V player
+are still in progress; native `openVideo` currently reports typed `Unsupported`.
+
+## Video frames
+
+```kotlin
+val media = openMediaRuntime()
+try {
+    val video = media.openVideo(source)
+    try {
+        val rgba = ByteArray(video.info.frameBytes)
+        while (true) {
+            val frame = video.read(rgba)
+            if (frame.end) break
+            // Consume a complete RGBA8 sRGB frame at frame.timestampNanos.
+        }
+        video.seek(500_000_000L)
+    } finally { video.closeAndJoin() }
+} finally { media.closeAndJoin() }
+```
+
+Video uses the same source ownership, runtime/window lifetime, pending-open
+cancellation and resource leases as audio. Output is tightly packed RGBA8; caller
+arrays are never retained. Timestamps are meaningful when a read returns bytes.
+Seeking decodes preroll from a random-access frame and retains the first frame
+at/after the target within the advertised timestamp precision. A seek past the
+last frame returns the requested timestamp and the next read reports EOF.
+
+The browser driver supports H.264 with AVC configuration, VP8 and VP9 when
+WebCodecs accepts the configuration. Hardware preferences are hints, and
+`hardwareAccelerated` stays null when the browser does not reveal the result.
+Frame dimensions and queue lengths are bounded. The runtime defaults to a
+128 MiB SDK storage reservation budget (configurable up to 512 MiB); reservations
+do not eagerly allocate memory and exclude opaque codec internals. MP4 edit lists
+and HDR output are not supported yet. Matroska seeks currently replay from the
+start under the operation IO and packet limits.
+
+Generate the video fixtures using `native/tests/fixtures-video.mjs`, then set
+`NATIVEKIT_VIDEO_FIXTURES` and run `:media:wasmJsBrowserTest` with
+`-PmediaVideoTests=true -PmediaBrowserTests=true` and the source-build tools below.
 
 ```kotlin
 val media = openMediaRuntime()

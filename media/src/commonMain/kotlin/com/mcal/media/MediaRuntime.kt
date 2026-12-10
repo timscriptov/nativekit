@@ -47,7 +47,7 @@ internal class MediaSourceOwner(private val runtime: MediaRuntime, source: Rando
         }
     }
 }
-internal class PendingMediaOpen(val task: Deferred<MediaAudioDecoder>, val result: kotlinx.atomicfu.AtomicRef<MediaAudioDecoder?>,
+internal class PendingMediaOpen<T : AsyncCloseable>(val task: Deferred<T>, val result: kotlinx.atomicfu.AtomicRef<T?>,
     private val source: MediaSourceOwner, private val lease: MediaLease) : AsyncCloseable {
     override suspend fun closeAndJoin() = withContext(NonCancellable) {
         var failure: Throwable? = null
@@ -78,12 +78,14 @@ public class MediaRuntime internal constructor(internal val factory: MediaFactor
     public val bufferBytesReserved: Int get() = synchronized(lock) { bytes }
     internal val isClosing: Boolean get() = synchronized(lock) { completion != null || !scope.isActive }
     internal fun alive() { if (isClosing) throw mediaClosed() }
-    private fun reserve(request: MediaDecodeOptions): MediaLease = synchronized(lock) {
+    private fun reserve(request: MediaDecodeOptions): MediaLease = reserveBytes(request.reservedBytes.toLong())
+    private fun reserveBytes(amount: Long): MediaLease = synchronized(lock) {
         alive()
-        if (count >= options.maximumDecoders || request.reservedBytes > options.maximumBufferBytes - bytes)
+        if (count >= options.maximumDecoders || amount > options.maximumBufferBytes - bytes)
             throw MediaException(MediaFailure.Limit, "Media decoders exceed their count or storage budget")
-        count++; bytes += request.reservedBytes
-        MediaLease { synchronized(lock) { count--; bytes -= request.reservedBytes } }
+        val reserved = amount.toInt()
+        count++; bytes += reserved
+        MediaLease { synchronized(lock) { count--; bytes -= reserved } }
     }
     internal fun retire(resource: AsyncCloseable) { synchronized(lock) { children.removeAll { it === resource } } }
     internal fun <T : AsyncCloseable> createPlayer(amount: Int, block: (MediaLease) -> T): T = synchronized(lock) {
@@ -109,7 +111,7 @@ public class MediaRuntime internal constructor(internal val factory: MediaFactor
         rejectMediaReentry(this)
         val input = MediaSourceOwner(this, source, closeSource)
         var lease: MediaLease? = null
-        var pending: PendingMediaOpen? = null
+        var pending: PendingMediaOpen<MediaAudioDecoder>? = null
         val result = atomic<MediaAudioDecoder?>(null)
         try {
             val parent = currentCoroutineContext()[MediaCall]
@@ -121,6 +123,46 @@ public class MediaRuntime internal constructor(internal val factory: MediaFactor
                     try {
                         driver = factory.openAudio(source, options)
                         val decoder = MediaAudioDecoder(this@MediaRuntime, driver, input, allocated)
+                        result.value = decoder; driver = null
+                        synchronized(lock) { alive(); children += decoder }
+                        decoder
+                    } finally { if (driver != null) withContext(NonCancellable) { driver.closeAndJoin() } }
+                }
+              }
+              PendingMediaOpen(task, result, input, allocated).also { pending = it; children += it }
+            }
+            created.task.start(); val decoder = created.task.await()
+            currentCoroutineContext().ensureActive(); alive()
+            result.value = null
+            return decoder
+        } catch (error: Throwable) {
+            withContext(NonCancellable) {
+                try { pending?.closeAndJoin(); result.getAndSet(null)?.closeAndJoin() }
+                catch (close: Throwable) { if (close !== error) error.addSuppressed(close) }
+                try { input.close() } catch (close: Throwable) { if (close !== error) error.addSuppressed(close) }
+                lease?.release()
+            }
+            if (error is CancellationException) { currentCoroutineContext().ensureActive(); if (isClosing) throw mediaClosed() }
+            throw error
+        } finally { pending?.let(::retire) }
+    }
+    /** Opens the SDK video decoder, taking the same source ownership and cancellation rules as openAudio. */
+    public suspend fun openVideo(source: RandomAccessSource, options: MediaVideoDecodeOptions = MediaVideoDecodeOptions(), closeSource: Boolean = true): MediaVideoDecoder {
+        rejectMediaReentry(this)
+        val input = MediaSourceOwner(this, source, closeSource)
+        var lease: MediaLease? = null
+        var pending: PendingMediaOpen<MediaVideoDecoder>? = null
+        val result = atomic<MediaVideoDecoder?>(null)
+        try {
+            val parent = currentCoroutineContext()[MediaCall]
+            val created = synchronized(lock) {
+              val allocated = reserveBytes(options.reservedBytes); lease = allocated
+              val task = scope.async(start = CoroutineStart.LAZY) {
+                mediaCall(this@MediaRuntime, parent) {
+                    var driver: MediaVideoDecoderDriver? = null
+                    try {
+                        driver = factory.openVideo(source, options)
+                        val decoder = MediaVideoDecoder(this@MediaRuntime, driver, input, allocated)
                         result.value = decoder; driver = null
                         synchronized(lock) { alive(); children += decoder }
                         decoder

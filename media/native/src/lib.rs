@@ -2,12 +2,14 @@
 mod audio;
 pub mod ffi;
 mod source;
+mod video;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
 pub use audio::{AudioDecoder, AudioInfo, AudioRead};
 use serde::{Deserialize, Serialize};
 pub use source::{Cancellation, ReadAt};
+pub use video::{VideoDemuxer, VideoInfo, VideoOptions, VideoPacket};
 
 pub type Result<T> = std::result::Result<T, MediaError>;
 

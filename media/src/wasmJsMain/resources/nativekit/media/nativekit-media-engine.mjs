@@ -38,6 +38,37 @@ export function createMediaEngine(module, host) {
     function call(operation) { if(asynchronous.busy()) throw new MediaEngineError('Busy','Media engine is active'); hostFailure=null; return check(operation()); }
     async function readCall(operation) { hostFailure=null; return check(await asynchronous.run(operation)); }
     return Object.freeze({
+        async openVideo(id,size,options) {
+            safe(id,0x7fffffff);safe(size);const bytes=encoder.encode(options);
+            if(bytes.length>8000)throw new MediaEngineError('Limit','Video options exceed their byte limit');
+            new Uint8Array(memory(),jsonAt,bytes.length).set(bytes);
+            await readCall(()=>api.nk_media_wasm_video_open(id,BigInt(size),jsonAt,bytes.length,handleAt));
+            const handle=new DataView(memory()).getBigUint64(handleAt,true);
+            try {
+                const n=call(()=>api.nk_media_video_info_json(handle,jsonAt,8128n));
+                if(n<=0n||n>8128n)throw new MediaEngineError('Internal','Invalid video metadata length');
+                return {native:handle,info:decoder.decode(new Uint8Array(memory(),jsonAt,Number(n)))};
+            }catch(error){try{call(()=>api.nk_media_video_destroy(handle));}catch(_){}throw error;}
+        },
+        beginVideo(handle){call(()=>api.nk_media_video_begin(handle));},
+        async videoPacket(handle,maximum) {
+            safe(maximum,16*1024*1024);
+            if(asynchronous.busy())throw new MediaEngineError('Busy','Media engine is active');
+            const at=api.nk_media_wasm_video_buffer(maximum+8256)>>>0;
+            if(!at)throw new MediaEngineError('Limit','Cannot allocate encoded-video workspace');
+            await readCall(()=>api.nk_media_video_read(handle,at+8192,BigInt(maximum),at));
+            const view=new DataView(memory()),size=safe(Number(view.getBigUint64(at,true)),maximum);
+            const key=view.getBigUint64(at+32,true),end=view.getBigUint64(at+40,true);
+            if(key>1n||end>1n)throw new MediaEngineError('Internal','Invalid video packet flags');
+            return {data:new Uint8Array(memory(),at+8192,size).slice(),pts:view.getBigInt64(at+8,true),dts:view.getBigInt64(at+16,true),
+                duration:view.getBigUint64(at+24,true),key:key===1n,end:end===1n};
+        },
+        async seekVideo(handle,nanos) {
+            const value=BigInt(nanos);if(value<0n||value>0x7fffffffffffffffn)throw new MediaEngineError('InvalidInput','Invalid video seek');
+            await readCall(()=>api.nk_media_video_seek(handle,value,handleAt));
+            return new DataView(memory()).getBigInt64(handleAt,true).toString();
+        },
+        closeVideo(handle){call(()=>api.nk_media_video_stop(handle));call(()=>api.nk_media_video_destroy(handle));},
         async open(id,size,options) {
             safe(id,0x7fffffff);safe(size);const bytes=encoder.encode(options);
             if(bytes.length>8000) throw new MediaEngineError('Limit','Media options exceed their byte limit');

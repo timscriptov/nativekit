@@ -10,6 +10,26 @@ internal fun MediaDecodeOptions.json(): String = buildJsonObject {
     put("maximum_packets", maximumPacketsPerOperation); put("maximum_packet_bytes", maximumPacketBytes)
     put("maximum_packet_frames", maximumPacketFrames); put("maximum_channels", maximumChannels); put("maximum_sample_rate", maximumSampleRate)
 }.toString()
+internal fun MediaVideoDecodeOptions.json(): String = buildJsonObject {
+    put("track_id", trackId?.let { JsonPrimitive(it.toLong()) } ?: JsonNull)
+    put("maximum_source_bytes", maximumSourceBytes); put("maximum_io_bytes", maximumIoBytesPerOperation)
+    put("maximum_packets", maximumPacketsPerOperation); put("maximum_packet_bytes", maximumPacketBytes)
+    put("maximum_width", maximumWidth); put("maximum_height", maximumHeight)
+}.toString()
+internal fun mediaVideoInfo(value: String, options: MediaVideoDecodeOptions, backend: String): MediaVideoInfo {
+    try {
+        require(value.length <= 8192)
+        val json = Json.parseToJsonElement(value).jsonObject
+        fun number(key: String): Long = json[key]?.jsonPrimitive?.longOrNull ?: throw MediaException(MediaFailure.Limit, "Invalid video $key")
+        fun text(key: String): String = json[key]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it.length <= 256 }
+            ?: throw MediaException(MediaFailure.Internal, "Invalid video $key")
+        val width=number("width"); val height=number("height"); val track=number("track_id"); val accuracy=number("position_accuracy_nanos")
+        require(width in 1..options.maximumWidth.toLong() && height in 1..options.maximumHeight.toLong() && track in 0..UInt.MAX_VALUE.toLong() && accuracy>0)
+        val duration=if(json["duration_nanos"]==JsonNull)null else number("duration_nanos").also { require(it>=0) }
+        return MediaVideoInfo(track.toUInt(),width.toInt(),height.toInt(),text("container"),text("codec"),duration,number("first_timestamp_nanos"),accuracy,backend)
+    } catch (error: MediaException) { throw error }
+    catch (error: Throwable) { throw MediaException(MediaFailure.Internal, "Invalid video driver metadata", error) }
+}
 internal fun mediaInfo(value: String, options: MediaDecodeOptions): MediaAudioInfo {
     try {
         require(value.length <= 8192)

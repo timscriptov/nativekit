@@ -2,7 +2,8 @@
 
 This is the internal Rust decoding engine for the [common Media API](../README.md).
 The common Kotlin bindings, owned player and browser resource build live in the
-parent module. Video codecs and hardware decoding are not implemented yet.
+parent module. The encoded-video source below feeds the supplied browser
+WebCodecs backend. Native OS video decoders and an A/V player are still pending.
 Applications should use the common API rather than implement adapters around this
 internal ABI.
 
@@ -12,7 +13,11 @@ flags, Matroska SimpleBlock/BlockGroup flags). MP4 packets expose raw container
 DTS and PTS = DTS + composition offset, without a decoder-specific DTS shift.
 Video seeks select a sync sample by presentation time; fragmented sync scans
 have a one-million-sample operation limit. Edit lists are still unsupported.
-This foundation does not yet provide a video decoder or an A/V player.
+The owned VideoDemuxer/C ABI adds bounded short-read IO, codec configuration,
+timestamps in signed nanoseconds, packet/byte budgets shared across each frame
+read or seek, cooperative cancellation and latched failures. Audio and video
+share the global pending/open handle count. Browser decoding lives in the SDK
+worker; applications use the common Kotlin API.
 
 Generate the independent packet corpus with FFmpeg/FFprobe installed:
 

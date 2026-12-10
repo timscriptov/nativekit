@@ -640,6 +640,11 @@ impl<'s> IsoMp4Reader<'s> {
 
             // Otherwise, try to read more segments from the stream.
             if !self.advance_segments()? {
+                if is_video {
+                    if let Some((location, _)) = best_sync.take() {
+                        break 'locate location;
+                    }
+                }
                 return seek_error(SeekErrorKind::OutOfRange);
             }
         };
