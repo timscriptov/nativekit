@@ -12,6 +12,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.Properties
 import java.util.zip.ZipFile
+import groovy.json.JsonSlurper
 
 public abstract class NativeKitApplicationExtension {
     /** A public commonMain class with a no-argument constructor, implementing NativeKitApplication. */
@@ -198,9 +199,10 @@ public abstract class PrepareAndroidRuntime : DefaultTask() {
     @get:Input public abstract val sha256: Property<String>
     @get:Input public abstract val abi: Property<String>
     @get:Input public abstract val component: Property<String>
+    @get:Input public abstract val webViewRequested: Property<Boolean>
     @get:OutputDirectory public abstract val directory: DirectoryProperty
 
-    init { component.convention("runtime") }
+    init { component.convention("runtime"); webViewRequested.convention(false) }
 
     @TaskAction public fun unpack() {
         require(component.get() in setOf("runtime", "capture")) { "Invalid NativeKit runtime component" }
@@ -217,6 +219,8 @@ public abstract class PrepareAndroidRuntime : DefaultTask() {
         output.deleteRecursively(); output.mkdirs()
         var library = false
         ZipFile(archive.get().asFile).use { zip ->
+            val entries=zip.entries().asSequence().filterNot { it.isDirectory }.toList()
+            check(entries.map{it.name.lowercase()}.distinct().size==entries.size) { "Duplicate runtime archive entry" }
             zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
                 val destination = when {
                     entry.name == "lib/$libraryName" -> File(output, "jni/${abi.get()}/$libraryName").also { library = true }
@@ -227,6 +231,43 @@ public abstract class PrepareAndroidRuntime : DefaultTask() {
                 check(destination.toPath().normalize().startsWith(output.toPath())) { "Invalid runtime archive path" }
                 destination.parentFile.mkdirs()
                 zip.getInputStream(entry).use { input -> destination.outputStream().use { input.copyTo(it) } }
+            }
+            if(component.get()=="runtime" && library) {
+                val arch=if(abi.get()=="arm64-v8a")"aarch64" else "x86_64"
+                val runtime=File(output,"jni/${abi.get()}/$libraryName")
+                checkWebViewBinary(runtime,arch,false,true)
+                val needed=androidElfDependencies(runtime)
+                val cppEntry=entries.singleOrNull { it.name=="lib/libc++_shared.so" }
+                val cppRequired="libc++_shared.so" in needed
+                check(cppRequired==(cppEntry!=null)) { "Runtime C++ dependency and packaged library differ" }
+                if(cppRequired) {
+                    fun bytes(name:String,maximum:Int):ByteArray {
+                        val entry=entries.singleOrNull{it.name==name} ?: error("Runtime archive missing $name")
+                        return zip.getInputStream(entry).use{it.readNBytes(maximum+1)}.also{check(it.isNotEmpty() && it.size<=maximum){"Invalid runtime archive entry $name"}}
+                    }
+                    fun metadata(name:String):Map<*,*> = JsonSlurper().parseText(bytes(name,16*1024*1024).toString(Charsets.UTF_8)) as? Map<*,*> ?: error("Invalid runtime metadata $name")
+                    val build=metadata("licenses/build.json")
+                    val target=if(abi.get()=="arm64-v8a")"androidNativeArm64" else "androidNativeX64"
+                    check(build["target"]==target){"Runtime C++ ABI metadata mismatch"}
+                    val validation=metadata("licenses/validation.json")
+                    val dependencies=(validation["dependencies"] as? List<*>)?.map{it as? String ?: error("Invalid runtime dependency metadata")}?.toSet()
+                    check(dependencies==needed){"Runtime dependency metadata differs from ELF"}
+                    val version=Properties().apply{(build["ndkVersion"] as? String ?: error("Missing producer NDK version")).reader().use(::load)}.getProperty("Pkg.Revision")?.trim()
+                    check(!version.isNullOrBlank()){ "Missing producer NDK revision" }
+                    val records=metadata("licenses/package.json")["files"] as? Map<*,*> ?: error("Missing runtime package hashes")
+                    fun verify(name:String,data:ByteArray) {
+                        val expected=records[name] as? String ?: error("Missing runtime package hash: $name")
+                        val hash=MessageDigest.getInstance("SHA-256").digest(data).joinToString(""){"%02x".format(it)}
+                        check(expected==hash){"Runtime package entry checksum mismatch: $name"}
+                    }
+                    val cpp=bytes("lib/libc++_shared.so",128*1024*1024);val notice=bytes("licenses/NDK-NOTICE.txt",16*1024*1024)
+                    verify("lib/libc++_shared.so",cpp);verify("licenses/NDK-NOTICE.txt",notice)
+                    val candidate=File(output,"cpp/${abi.get()}").apply{mkdirs()}
+                    val cppFile=File(candidate,"libc++_shared.so").apply{writeBytes(cpp)}
+                    File(candidate,"NDK-NOTICE.txt").writeBytes(notice);File(candidate,"revision.txt").writeText(version)
+                    checkWebViewBinary(cppFile,arch,false,true)
+                    if(!webViewRequested.get())cppFile.copyTo(File(output,"jni/${abi.get()}/libc++_shared.so"))
+                }
             }
         }
         check(library) { "Android runtime archive contains no NativeKit shared library" }
@@ -306,6 +347,7 @@ public class NativeKitApplicationPlugin : Plugin<Project> {
                 it.sha256.set(manifest.getProperty("$key.sha256"))
                 it.abi.set(abi)
                 it.component.set(component)
+                it.webViewRequested.set(provider { component == "runtime" && extension.webView.get() && abi in extension.androidAbis.get() })
                 it.directory.set(layout.buildDirectory.dir("generated/nativekit/$component/${target.name}"))
             }.also { task ->
                 android.sourceSets.getByName("main").jniLibs.srcDir(task.flatMap { it.directory.dir("jni") })
@@ -315,9 +357,12 @@ public class NativeKitApplicationPlugin : Plugin<Project> {
         }
         val webViewTasks = targets.map { (abi, target) ->
             val capital = target.name.replaceFirstChar(Char::uppercaseChar)
+            val rootRuntime=tasks.named("prepareNativeKit${capital}Runtime",PrepareAndroidRuntime::class.java)
             val artifact = configurations.create("nativeKit${capital}WebView") { it.isCanBeConsumed = false; it.isTransitive = false }
             dependencies.add(artifact.name, "com.github.timscriptov.nativekit:runtime-webview-${target.name.lowercase()}:$version@zip")
             tasks.register("prepareNativeKit${capital}WebView", PrepareWebViewHelper::class.java) {
+                it.dependsOn(rootRuntime)
+                it.rootRuntime.set(rootRuntime.flatMap { task -> task.directory })
                 val selected = provider { extension.webView.get() && abi in extension.androidAbis.get() }
                 it.requested.set(selected)
                 it.archives.from(provider {

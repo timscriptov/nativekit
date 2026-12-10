@@ -25,6 +25,7 @@ public abstract class PrepareWebViewHelper : DefaultTask() {
     @get:Input public abstract val target: Property<String>
     @get:Input public abstract val sdkVersion: Property<String>
     @get:Input @get:Optional public abstract val androidAbi: Property<String>
+    @get:InputDirectory @get:Optional @get:PathSensitive(PathSensitivity.RELATIVE) public abstract val rootRuntime: DirectoryProperty
     @get:OutputDirectory public abstract val directory: DirectoryProperty
     init { requested.convention(true) }
     @TaskAction public fun unpack() {
@@ -140,6 +141,9 @@ public abstract class PrepareWebViewHelper : DefaultTask() {
                 check(installed == build["ndkRevision"]) { "WebView helper NDK revision does not match the Android C++ runtime" }
                 check(cpp.length() in 1..128L * 1024 * 1024) { "Invalid Android C++ runtime" }
                 checkWebViewBinary(cpp, expectedArch, false, true)
+                rootRuntime.orNull?.asFile?.resolve("cpp/${abi}")?.takeIf(File::isDirectory)?.let { root ->
+                    requireMatchingAndroidCpp(root.resolve("libc++_shared.so"),root.resolve("NDK-NOTICE.txt"),root.resolve("revision.txt").readText().trim(),cpp,notice,checkNotNull(installed))
+                }
                 cpp.copyTo(File(stage, "jni/$abi/libc++_shared.so"), overwrite = true)
                 check(notice.length() in 1..16L * 1024 * 1024) { "Invalid Android NDK license notice" }
                 notice.copyTo(File(stage, "assets/licenses/nativekit/$abi/webview/NDK-NOTICE.txt").apply { parentFile.mkdirs() }, overwrite = true)
@@ -161,7 +165,47 @@ internal fun androidWebViewNdkFiles(ndk: File, abi: String): List<File> {
     return files
 }
 
-private fun checkWebViewBinary(file: File, architecture: String, windows: Boolean, android: Boolean) {
+internal fun requireMatchingAndroidCpp(root: File, rootNotice: File, rootRevision: String, helper: File, helperNotice: File, helperRevision: String) {
+    check(rootRevision.isNotBlank() && rootRevision == helperRevision) { "Android C++ runtime NDK revisions conflict" }
+    fun hash(file:File):ByteArray { check(file.isFile && file.length() in 1..128L*1024*1024);val digest=MessageDigest.getInstance("SHA-256");file.inputStream().buffered().use { input -> val bytes=ByteArray(65536);while(true){val n=input.read(bytes);if(n<0)break;digest.update(bytes,0,n)} };return digest.digest() }
+    check(hash(root).contentEquals(hash(helper))) { "Android C++ runtime binaries conflict" }
+    check(hash(rootNotice).contentEquals(hash(helperNotice))) { "Android C++ runtime notices conflict" }
+}
+
+/** Read DT_NEEDED from bounded ELF64 program headers, without relying on host binutils. */
+internal fun androidElfDependencies(file: File): Set<String> = java.io.RandomAccessFile(file,"r").use { input ->
+    fun read(at:Long,size:Int):ByteBuffer {
+        check(at>=0 && size>=0 && at<=input.length()-size){"Truncated ELF data"}
+        return ByteBuffer.wrap(ByteArray(size).also{input.seek(at);input.readFully(it)}).order(ByteOrder.LITTLE_ENDIAN)
+    }
+    val header=read(0,64);val base=header.getLong(32);val stride=header.getShort(54).toInt() and 65535;val count=header.getShort(56).toInt() and 65535
+    check(base>=0 && stride>=56 && count in 1..1024){"Invalid ELF program table"}
+    data class Segment(val offset:Long,val address:Long,val size:Long)
+    val loads=mutableListOf<Segment>();var dynamic:Segment?=null
+    repeat(count) { i ->
+        val at=base+i.toLong()*stride;check(at>=base){"ELF program table overflow"};val p=read(at,56)
+        val kind=p.getInt(0);val segment=Segment(p.getLong(8),p.getLong(16),p.getLong(32))
+        check(segment.offset>=0 && segment.address>=0 && segment.size>=0 && segment.offset<=input.length()-segment.size){"Invalid ELF segment"}
+        if(kind==1)loads+=segment else if(kind==2){check(dynamic==null){"Duplicate ELF dynamic table"};dynamic=segment}
+    }
+    val table=dynamic ?: error("Missing ELF dynamic table");check(table.size in 16L..1048576L && table.size%16==0L)
+    var strings:Long?=null;var size:Long?=null;val indices=mutableListOf<Long>();var terminated=false
+    repeat((table.size/16).toInt()) { i -> if(!terminated) {
+        val entry=read(table.offset+i.toLong()*16,16);val tag=entry.getLong(0);val value=entry.getLong(8)
+        when(tag){0L->terminated=true;1L->indices+=value;5L->strings=value;10L->size=value}
+    } }
+    check(terminated && strings!=null && size!=null && size!! in 1L..1048576L){"Invalid ELF dynamic strings"}
+    val address=strings!!;val length=size!!
+    val load=loads.singleOrNull { address>=it.address && address-it.address<=it.size && length<=it.size-(address-it.address) } ?: error("ELF string table is not mapped")
+    val data=read(load.offset+(address-load.address),length.toInt()).array()
+    indices.map { index ->
+        check(index in 0L until length){"Invalid ELF dependency offset"};var end=index.toInt();while(end<data.size && data[end]!=0.toByte())end++
+        check(end<data.size && end-index.toInt() in 1..1024){"Invalid ELF dependency"}
+        data.copyOfRange(index.toInt(),end).toString(Charsets.US_ASCII)
+    }.toSet()
+}
+
+internal fun checkWebViewBinary(file: File, architecture: String, windows: Boolean, android: Boolean) {
     java.io.RandomAccessFile(file, "r").use { input ->
         fun read(offset: Long, size: Int): ByteBuffer {
             check(offset >= 0 && size >= 0 && offset <= input.length() - size) { "Truncated WebView native binary" }
