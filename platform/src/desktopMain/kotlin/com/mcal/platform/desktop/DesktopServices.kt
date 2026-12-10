@@ -45,9 +45,11 @@ internal class DesktopServices(private val sdl: Sdl, private val scope: Coroutin
         val parent = desktopPickerParent(sdl, nativeWindow)
         val job = Job(currentCoroutineContext()[Job]); pickers.add(job)
         val opened = mutableListOf<PickedFile>()
+        var paths = emptyList<String>()
         try {
             return withContext(job) {
-                for (path in desktopPickPaths(parent, options)) {
+                paths = desktopPickPaths(parent, options)
+                for (path in paths) {
                     val source = NativeFiles.openRead(path)
                     opened.add(DesktopPickedFile(path.replace('\\', '/').substringAfterLast('/'), source))
                 }
@@ -57,7 +59,10 @@ internal class DesktopServices(private val sdl: Sdl, private val scope: Coroutin
         } catch (error: Throwable) {
             withContext(NonCancellable) { opened.forEach { try { it.closeAndJoin() } catch (_: Throwable) { } } }
             throw error
-        } finally { pickers.remove(job); job.complete() }
+        } finally {
+            try { desktopReleasePickerPaths(paths) }
+            finally { pickers.remove(job); job.complete() }
+        }
     }
     fun drop(path: String) {
         if (closed || opening >= 32) return

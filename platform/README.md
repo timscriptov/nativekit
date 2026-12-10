@@ -1,8 +1,8 @@
 # Application host
 
-The SDK supplies Android, browser and Linux window hosts. A Windows SDL host
-exists in source; Windows launcher packaging and Apple hosts remain under
-development. Several system services are also incomplete.
+The SDK supplies Android, browser and Linux window hosts. Windows and macOS SDL
+hosts exist in source; their launcher packaging and iOS hosting remain under
+development. Apple host and service execution has not been validated.
 
 `ApplicationWindow.system` exposes a common service boundary. Browser hosts
 can request notification permission, show notifications, open links, select files
@@ -12,7 +12,8 @@ up to 16 files and 256 MiB in total into owned private cache files; Linux and
 Windows desktop hosts can open links and receive dropped files through SDL;
 Linux also sends notifications and selects files through desktop services over
 the session D-Bus. Windows selects files through a native dialog and displays
-tray notifications; MIME filters use registered file extensions. Wayland picker dialogs currently have no exported
+tray notifications; MIME filters use registered file extensions. The macOS
+source host uses AppKit file selection and notifications. Wayland picker dialogs currently have no exported
 parent window handle. Other host services are incomplete; unavailable operations report that
 condition instead of reporting success. Browser prompts and link opening are
 subject to browser permission and user-activation rules. Each selected or

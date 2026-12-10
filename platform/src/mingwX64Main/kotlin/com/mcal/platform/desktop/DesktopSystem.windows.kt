@@ -11,6 +11,7 @@ internal actual fun desktopThreadId(): ULong = GetCurrentThreadId().toULong()
 internal actual fun desktopSleep(milliseconds: UInt) { Sleep(milliseconds) }
 internal actual fun desktopMonotonicMillis(): Long = GetTickCount64().toLong()
 internal actual fun desktopNotificationPermission(): PermissionStatus = PermissionStatus.NotDetermined
+internal actual fun desktopReleasePickerPaths(paths: List<String>) {}
 internal actual fun desktopPickerParent(sdl: Sdl, window: COpaquePointer): String = memScoped {
     val info = alloc<nk_sdl_wm_windows>(); sdl.windowInfo(window, info.ptr, info.version.ptr)
     check(info.subsystem == 1) { "SDL2 did not provide a Win32 window" }
