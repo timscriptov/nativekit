@@ -50,6 +50,31 @@ internal class TextRuntimeContract(private val fonts:List<ByteArray>) {
             }
         } }
     }
+    suspend fun visualCaretMovementUsesGraphemesAndWrappedBidiGeometry() {
+        TextRuntime.open().use { runtime -> runtime.create(fonts).use { engine ->
+            engine.layout("a\u0301b\nسلام xyz", TextStyle(width=60f, wrap=TextWrap.WordOrGlyph)).use { layout ->
+                val graph = TextCaretGraph(layout)
+                val first = layout.caret(0)
+                val right = graph.move(first, TextCaretDirection.Right)
+                assertEquals(2, right.offset)
+                val below = graph.move(first, TextCaretDirection.Down)
+                assertTrue(below.y > first.y)
+                assertTrue(below.offset in layout.graphemeBoundaries)
+                val start = graph.move(below, TextCaretDirection.LineStart)
+                val end = graph.move(below, TextCaretDirection.LineEnd)
+                assertTrue(start.x <= below.x && below.x <= end.x)
+                assertEquals(start.y, end.y)
+                for (offset in layout.graphemeBoundaries) for (affinity in CaretAffinity.entries) {
+                    val caret = layout.caret(offset, affinity)
+                    for (direction in TextCaretDirection.entries) {
+                        val next = graph.move(caret, direction)
+                        assertTrue(next.offset in layout.graphemeBoundaries)
+                        assertTrue(next.x.isFinite() && next.y.isFinite())
+                    }
+                }
+            }
+        } }
+    }
     suspend fun failedCreationDoesNotDisposeTheFactoryOrAnotherEngine() {
         TextRuntime.open().use { runtime ->
             assertFailsWith<TextEngineException>{runtime.create(listOf(byteArrayOf(1,2,3)))}

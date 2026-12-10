@@ -10,6 +10,10 @@ internal class UiTextCache(private val delegate: UiTextMeasurer) : UiTextMeasure
     private val widths = LinkedHashMap<Key, Float>()
     private val ink = LinkedHashMap<Key, UiRect?>()
 
+    override val layoutVersion: Any? get() = delegate.layoutVersion
+    override fun editingLayout(text: String, style: UiTextStyle, width: Float?, singleLine: Boolean): UiTextLayout? =
+        delegate.editingLayout(text, style, width, singleLine)
+
     override fun inkBounds(text: String, style: UiTextStyle): UiRect? {
         val key = Key(text, style)
         if (ink.containsKey(key)) return ink[key]

@@ -1,6 +1,8 @@
 package com.mcal.ui.runtime
 
 import com.mcal.ui.geometry.UiRect
+import com.mcal.text.*
+import com.mcal.ui.render.UiTextLayout
 import com.mcal.ui.input.*
 import com.mcal.ui.layout.UiEditableLines
 import com.mcal.ui.layout.UiPlacement
@@ -42,6 +44,29 @@ internal class UiTextFields(
     )
 
     private val layouts = HashMap<String, Lines>()
+    private data class Shaped(val text: String, val width: Float?, val style: UiTextStyle, val singleLine: Boolean, val version: Any?, val layout: UiTextLayout, val rows: List<UiEditableLines.Line>)
+    private val shaped = LinkedHashMap<String, Shaped>()
+    private fun shaped(node: UiNode.TextField, text: String, width: Float): UiTextLayout? {
+        val style = theme.typography.body
+        val limit = if (node.singleLine) null else width.coerceAtLeast(1f)
+        shaped[node.key]?.let { old ->
+            if (old.text == text && old.width == limit && old.style == style && old.singleLine == node.singleLine && old.version == measure.layoutVersion) return old.layout
+            shaped.remove(node.key)?.layout?.close()
+        }
+        val layout = measure.editingLayout(text, style, limit, node.singleLine) ?: return null
+        if (shaped.size >= 64) shaped.remove(shaped.keys.first())?.layout?.close()
+        shaped[node.key] = Shaped(text, limit, style, node.singleLine, measure.layoutVersion, layout, shapedRows(layout))
+        return layout
+    }
+    private fun shapedRows(layout: UiTextLayout): List<UiEditableLines.Line> {
+        val rows = mutableMapOf<Float, Pair<Int, Int>>()
+        for (offset in layout.graphemeBoundaries) for (affinity in CaretAffinity.entries) {
+            val caret = layout.caret(offset, affinity)
+            val old = rows[caret.y]
+            rows[caret.y] = minOf(old?.first ?: offset, offset) to maxOf(old?.second ?: offset, offset)
+        }
+        return rows.entries.sortedBy { it.key }.map { UiEditableLines.Line(it.value.first, it.value.second) }.ifEmpty { listOf(UiEditableLines.Line(0, 0)) }
+    }
     private var focused: String? = null
     private var theme = UiTheme()
     private var rtl = false
@@ -80,6 +105,8 @@ internal class UiTextFields(
         val displayed: String,
         val first: Int,
         val scroll: Float,
+        val layout: UiTextLayout? = null,
+        val affinity: CaretAffinity = CaretAffinity.After,
     )
 
     private data class Handle(
@@ -127,6 +154,7 @@ internal class UiTextFields(
         }
         editors.keys.retainAll(placements.keys)
         layouts.keys.retainAll(placements.keys)
+        shaped.keys.filter { it !in placements }.forEach { shaped.remove(it)?.layout?.close() }
         declaredValues.keys.retainAll(placements.keys)
         emittedValues.keys.retainAll(placements.keys)
         if (focused != selected) focus(selected)
@@ -135,10 +163,16 @@ internal class UiTextFields(
 
     fun invalidateMetrics() {
         layouts.clear()
+        shaped.values.toList().forEach { it.layout.close() }
+        shaped.clear()
     }
 
     private fun editor(node: UiNode.TextField) =
-        editors.getOrPut(node.key) { UiTextEditor(node.value) }
+        editors.getOrPut(node.key) {
+            UiTextEditor(node.value) { text ->
+                measure.editingLayout(text, theme.typography.body, null, true)?.use { it.graphemeBoundaries.toList() }
+            }
+        }
 
     private fun active(): Pair<UiPlacement, UiTextEditor>? {
         val p = focused?.let(placements::get) ?: return null
@@ -164,6 +198,18 @@ internal class UiTextFields(
             pair.second.newSession()
             sync()
         }
+    }
+
+    fun editingState(key: String): UiTextEditingState? = editors[key]?.snapshot
+    fun replaceAccessible(text: String, selection: TextRange?): Boolean {
+        val (placement, editor) = active() ?: return false
+        val node = placement.node as UiNode.TextField
+        if (!node.enabled || node.readOnly) return false
+        editor.select(0, editor.text.length)
+        editor.replace(if (node.singleLine) text.replace("\r", "").replace("\n", "") else text)
+        selection?.let { editor.select(it.start, it.end) }
+        commit(node, editor)
+        return true
     }
 
     fun selection(): TextRange? = active()?.second?.selection
@@ -340,18 +386,44 @@ internal class UiTextFields(
         val node = p.node as UiNode.TextField
         if (!node.enabled) return false
         val range = e.selection
+        val geometry = if (!control && key in setOf(UiKey.Left, UiKey.Right, UiKey.Up, UiKey.Down, UiKey.Home, UiKey.End)) geometry(p, e) else null
+        geometry?.layout?.let { layout ->
+            val direction = when (key) {
+                UiKey.Left -> TextCaretDirection.Left
+                UiKey.Right -> TextCaretDirection.Right
+                UiKey.Up -> TextCaretDirection.Up
+                UiKey.Down -> TextCaretDirection.Down
+                UiKey.Home -> TextCaretDirection.LineStart
+                else -> TextCaretDirection.LineEnd
+            }
+            val current = layout.caret(e.caret, e.affinity)
+            val preferredX = e.preferredX ?: current.x
+            val endpoints = if (!extend && !range.collapsed && key in setOf(UiKey.Left, UiKey.Right))
+                listOf(layout.caret(range.start, e.affinity), layout.caret(range.end, e.affinity)) else emptyList()
+            val target = if (endpoints.isEmpty()) layout.caretGraph.move(current, direction, preferredX)
+                else if (key == UiKey.Left) endpoints.minWith(compareBy<TextCaret> { it.y }.thenBy { it.x })
+                else endpoints.maxWith(compareBy<TextCaret> { it.y }.thenBy { it.x })
+            e.move(target.offset, extend)
+            e.affinity = target.affinity
+            if (key == UiKey.Up || key == UiKey.Down) e.preferredX = preferredX
+            e.handlesVisible = false
+            closeMenu()
+            notifyEditing(node, e)
+            sync()
+            return true
+        }
         when (key) {
             UiKey.Left ->
                 e.move(
                     if (!extend && !range.collapsed) range.min
                     else if (control) e.wordOffset(true)
-                    else UiTextEditor.previous(e.text, e.caret),
+                    else e.previous(e.caret),
                     extend,
                 )
             UiKey.Right ->
                 e.move(
                     if (!extend && !range.collapsed) range.max
-                    else if (control) e.wordOffset(false) else UiTextEditor.next(e.text, e.caret),
+                    else if (control) e.wordOffset(false) else e.next(e.caret),
                     extend,
                 )
             UiKey.Home ->
@@ -675,17 +747,18 @@ internal class UiTextFields(
                 if (node.singleLine) style.lineHeight else (b.bottom - y - 8f).coerceAtLeast(0f),
             )
         val displayed = node.visualTransformation.filter(e.text)
-        val lines = rows(node, displayed, area.width)
+        val shaped = shaped(node, displayed, area.width)
+        val lines = if (shaped != null) this.shaped.getValue(node.key).rows else rows(node, displayed, area.width)
         if (node.singleLine) {
-            val cursor = prefixWidth(displayed, 0, e.caret)
+            val cursor = shaped?.caret(e.caret, e.affinity)?.x ?: prefixWidth(displayed, 0, e.caret)
             if (focused) {
                 if (cursor < e.scrollX) e.scrollX = cursor
                 else if (cursor > e.scrollX + area.width - 2f) e.scrollX = cursor - area.width + 2f
             }
             e.scrollX =
-                e.scrollX.coerceIn(0f, maxOf(0f, measure.width(displayed, style) - area.width + 2f))
+                e.scrollX.coerceIn(0f, maxOf(0f, (shaped?.metrics?.width ?: measure.width(displayed, style)) - area.width + 2f))
         } else {
-            val current = lineAt(lines, e.caret)
+            val current = shaped?.caret(e.caret, e.affinity)?.let { (it.y / style.lineHeight).toInt().coerceIn(0, lines.lastIndex) } ?: lineAt(lines, e.caret)
             val visible = (area.height / style.lineHeight).toInt().coerceAtLeast(1)
             if (focused) {
                 if (current < e.firstLine) e.firstLine = current
@@ -699,6 +772,8 @@ internal class UiTextFields(
             displayed,
             if (node.singleLine) 0 else e.firstLine,
             if (node.singleLine) e.scrollX else 0f,
+            shaped,
+            e.affinity,
         )
     }
 
@@ -732,6 +807,11 @@ internal class UiTextFields(
 
     private fun offsetAt(p: UiPlacement, e: UiTextEditor, x: Float, y: Float): Int {
         val g = geometry(p, e)
+        g.layout?.let { layout ->
+            val hit = layout.hit(x - g.area.x + g.scroll, y - g.area.y + g.first * theme.typography.body.lineHeight)
+            e.affinity = hit.affinity
+            return e.snap(e.text, hit.offset)
+        }
         val index =
             (g.first + floor((y - g.area.y) / theme.typography.body.lineHeight).toInt()).coerceIn(
                 0,
@@ -742,6 +822,10 @@ internal class UiTextFields(
     }
 
     private fun position(g: Geometry, index: Int): Pair<Float, Float> {
+        g.layout?.let { layout ->
+            val caret = layout.caret(index, g.affinity)
+            return (g.area.x + caret.x - g.scroll) to (g.area.y + caret.y - g.first * theme.typography.body.lineHeight)
+        }
         val line = lineAt(g.rows, index)
         val width =
             prefixWidth(g.displayed, g.rows[line].start, index.coerceAtMost(g.rows[line].end))
@@ -786,6 +870,13 @@ internal class UiTextFields(
 
     private fun selectionBounds(p: UiPlacement, e: UiTextEditor): UiRect {
         val g = geometry(p, e)
+        g.layout?.selection(e.selection.start, e.selection.end)?.takeIf { it.isNotEmpty() }?.let { rectangles ->
+            val left = rectangles.minOf { it.x }
+            val top = rectangles.minOf { it.y }
+            val right = rectangles.maxOf { it.x + it.width }
+            val bottom = rectangles.maxOf { it.y + it.height }
+            return UiRect(g.area.x + left - g.scroll, g.area.y + top - g.first * theme.typography.body.lineHeight, right - left, bottom - top)
+        }
         val (x0, y0) = position(g, e.selection.min)
         val (x1, y1) = position(g, e.selection.max)
         return UiRect(
@@ -840,7 +931,33 @@ internal class UiTextFields(
                     colors.onSurfaceVariant,
                 )
             val visible = (g.area.height / style.lineHeight).toInt().coerceAtLeast(1)
-            for (index in g.first..minOf(g.rows.lastIndex, g.first + visible - 1)) {
+            if (g.layout != null) {
+                val originX = g.area.x - g.scroll
+                val originY = g.area.y - g.first * style.lineHeight
+                if (focused && !e.selection.collapsed) for (rect in g.layout.selection(e.selection.start, e.selection.end)) {
+                    canvas.roundRect(UiRect(originX + rect.x, originY + rect.y, rect.width, rect.height), 2f,
+                        (colors.primary and 0xffffff) or 0x44000000)
+                }
+                if (e.text.isNotEmpty()) canvas.textLayout(g.layout, originX, originY,
+                    if (node.isError) colors.error else if (node.enabled) colors.onSurface else colors.onSurfaceVariant)
+                val annotated = node.editingValue?.annotatedString
+                if (!node.isError && !node.visualTransformation.sensitive && annotated?.text == e.text) {
+                    for (span in annotated.spanStyles) span.item.color?.let { color ->
+                        for (rect in g.layout.selection(span.start, span.end)) {
+                            val clip = UiRect(originX + rect.x, originY + rect.y, rect.width, rect.height).intersect(g.area)
+                            if (clip.width > 0 && clip.height > 0) {
+                                canvas.pushClip(clip)
+                                try { canvas.textLayout(g.layout, originX, originY, color) } finally { canvas.popClip() }
+                            }
+                        }
+                    }
+                }
+                if (focused) e.composition?.let { range ->
+                    for (rect in g.layout.selection(range.start, range.end)) canvas.line(
+                        originX + rect.x, originY + rect.y + rect.height - 1f,
+                        originX + rect.x + rect.width, originY + rect.y + rect.height - 1f, 1f, colors.primary)
+                }
+            } else for (index in g.first..minOf(g.rows.lastIndex, g.first + visible - 1)) {
                 val line = g.rows[index]
                 val y = g.area.y + (index - g.first) * style.lineHeight
                 if (focused && !e.selection.collapsed) {

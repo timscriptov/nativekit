@@ -15,6 +15,7 @@ private fun font(name:String):Promise<Int8Array> = js("""(async()=>{
 private suspend fun contract():TextRuntimeContract = TextRuntimeContract(listOf(font("Inter.ttf").await().toByteArray(),font("NotoSansArabic.ttf").await().toByteArray()))
 class WasmTextRuntimeTest {
     @Test fun ownership()=runTest{contract().enginesSurviveFactoryCloseAndDisposeTheirLayouts()}
+    @Test fun visualMovement()=runTest{contract().visualCaretMovementUsesGraphemesAndWrappedBidiGeometry()}
     @Test fun shaping()=runTest{contract().unicodeShapingCaretsRtlAndOwnedPixelsUseOneApi()}
     @Test fun creationFailure()=runTest{contract().failedCreationDoesNotDisposeTheFactoryOrAnotherEngine()}
     @Test fun siblingEngines()=runTest{contract().convenienceFactoriesAndSiblingEnginesHaveIndependentLifetimes()}

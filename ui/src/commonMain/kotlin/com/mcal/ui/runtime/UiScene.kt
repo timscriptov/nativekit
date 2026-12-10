@@ -20,6 +20,9 @@ import com.mcal.ui.render.UiCanvas
 import com.mcal.ui.render.UiTextCache
 import com.mcal.ui.render.UiTextMeasurer
 import com.mcal.ui.semantics.UiSemantics
+import com.mcal.ui.semantics.UiSemanticsRange
+import com.mcal.ui.semantics.UiAccessibilityAction
+import com.mcal.ui.semantics.UiAccessibilityRequest
 import com.mcal.ui.text.TextRange
 import com.mcal.ui.theme.UiColors
 import com.mcal.ui.theme.UiTextStyle
@@ -813,6 +816,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                     if (n.description != null) UiSemantics.Role.Image else return@mapNotNull null
                 is UiNode.Image ->
                     if (n.description != null) UiSemantics.Role.Image else return@mapNotNull null
+                is UiNode.Group -> if (n.scrollable) UiSemantics.Role.ScrollView else return@mapNotNull null
                 else -> return@mapNotNull null
             }
         val value =
@@ -820,7 +824,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                 is UiNode.Button -> n.selected?.toString()
                 is UiNode.Toggle -> n.checked.toString()
                 is UiNode.Slider -> n.value.toString()
-                is UiNode.TextField -> n.visualTransformation.filter(n.value)
+                is UiNode.TextField -> if (n.visualTransformation.sensitive) null else n.value
                 is UiNode.Choice -> n.checked.toString()
                 else -> null
             }
@@ -833,7 +837,63 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             value,
             p.bounds.intersect(p.clip),
             (n as? UiNode.TextField)?.readOnly == true,
+            selected = (n as? UiNode.Button)?.selected,
+            checked = when (n) { is UiNode.Toggle -> n.checked; is UiNode.Choice -> n.checked; else -> null },
+            password = (n as? UiNode.TextField)?.visualTransformation?.sensitive == true,
+            selection = if (n is UiNode.TextField) textFields.editingState(n.key)?.selection else null,
+            composition = if (n is UiNode.TextField) textFields.editingState(n.key)?.composition else null,
+            range = (n as? UiNode.Slider)?.let { UiSemanticsRange(it.value, it.range.start, it.range.endInclusive) },
+            actions = buildSet {
+                if (focusable(n)) add(UiAccessibilityAction.Focus)
+                if (interactive(n) && n !is UiNode.TextField && n !is UiNode.Slider) add(UiAccessibilityAction.Activate)
+                if (n is UiNode.TextField) {
+                    add(UiAccessibilityAction.SetSelection)
+                    if (!n.readOnly) add(UiAccessibilityAction.SetText)
+                }
+                if (n is UiNode.Group && n.scrollable) addAll(listOf(UiAccessibilityAction.ScrollForward, UiAccessibilityAction.ScrollBackward))
+                if (n is UiNode.Slider) addAll(listOf(UiAccessibilityAction.SetValue, UiAccessibilityAction.Increment, UiAccessibilityAction.Decrement))
+            },
         )
+    }
+
+    /** Requests are revalidated against current declarations; removed, disabled and modal-hidden nodes reject them. */
+    public fun performAccessibilityAction(request: UiAccessibilityRequest): Boolean {
+        if (closed) return false
+        prepareInput()
+        val placement = inputFlat.firstOrNull { it.node.key == request.key } ?: return false
+        val node = placement.node
+        if (!enabled(node)) return false
+        when (request.action) {
+            UiAccessibilityAction.Focus -> { if (!focusable(node)) return false; setFocus(node.key) }
+            UiAccessibilityAction.Activate -> { if (!interactive(node) || node is UiNode.TextField || node is UiNode.Slider) return false; activate(node) }
+            UiAccessibilityAction.SetText -> {
+                if (node !is UiNode.TextField || node.readOnly || request.text == null) return false
+                setFocus(node.key)
+                return textFields.replaceAccessible(request.text, request.selection)
+            }
+            UiAccessibilityAction.SetSelection -> {
+                if (node !is UiNode.TextField || request.selection == null) return false
+                setFocus(node.key)
+                return textFields.select(request.selection.start, request.selection.end)
+            }
+            UiAccessibilityAction.SetValue, UiAccessibilityAction.Increment, UiAccessibilityAction.Decrement -> {
+                if (node !is UiNode.Slider) return false
+                val step = (node.range.endInclusive - node.range.start) / 20f
+                val value = when (request.action) {
+                    UiAccessibilityAction.Increment -> node.value + step
+                    UiAccessibilityAction.Decrement -> node.value - step
+                    else -> request.value ?: return false
+                }
+                if (!value.isFinite()) return false
+                node.onChange(value.coerceIn(node.range.start, node.range.endInclusive))
+                invalidate()
+            }
+            UiAccessibilityAction.ScrollForward, UiAccessibilityAction.ScrollBackward -> {
+                val amount = placement.bounds.height * if (request.action == UiAccessibilityAction.ScrollForward) .8f else -.8f
+                return scrollBy(node.key, amount)
+            }
+        }
+        return true
     }
 
     public fun pointerDown(id: Int, x: Float, y: Float, source: UiInputMode = UiInputMode.Touch): Boolean {

@@ -123,6 +123,7 @@ pub struct TextLayout {
     pub scale: f32,
     clusters: Vec<Cluster>,
     lines: Vec<Line>,
+    carets: Vec<[TextCaret; 2]>,
 }
 struct CachedGlyph {
     bitmap: Arc<GlyphBitmap>,
@@ -351,6 +352,7 @@ impl TextEngine {
             utf16_len: count,
             boundaries: utf16.len() as u32,
         };
+        let carets = caret_graph(&clusters, &lines, &utf16);
         Ok(TextLayout {
             text: text.to_owned(),
             metrics,
@@ -359,6 +361,7 @@ impl TextEngine {
             scale: style.scale,
             clusters,
             lines,
+            carets,
         })
     }
     pub fn glyph(&mut self, id: u64) -> Result<Arc<GlyphBitmap>, String> {
@@ -515,69 +518,8 @@ impl TextLayout {
     }
     pub fn caret(&self, offset: u32, affinity: u32) -> TextCaret {
         let offset = self.normalize(offset, affinity);
-        let candidates: Vec<_> = self
-            .clusters
-            .iter()
-            .filter(|c| {
-                if affinity == 1 {
-                    c.start == offset
-                } else {
-                    c.end == offset
-                }
-            })
-            .collect();
-        if let Some(cluster) = if affinity == 1 {
-            candidates.last()
-        } else {
-            candidates.first()
-        } {
-            let start = affinity == 1;
-            let x = cluster.rect.x
-                + if start == cluster.rtl {
-                    cluster.rect.width
-                } else {
-                    0.
-                };
-            return TextCaret {
-                offset,
-                affinity,
-                x,
-                y: cluster.rect.y,
-                height: cluster.rect.height,
-            };
-        }
-        if let Some(cluster) = self
-            .clusters
-            .iter()
-            .find(|c| c.start == offset || c.end == offset)
-        {
-            let start = cluster.start == offset;
-            let x = cluster.rect.x
-                + if start == cluster.rtl {
-                    cluster.rect.width
-                } else {
-                    0.
-                };
-            return TextCaret {
-                offset,
-                affinity,
-                x,
-                y: cluster.rect.y,
-                height: cluster.rect.height,
-            };
-        }
-        let line = self
-            .lines
-            .iter()
-            .find(|l| l.start <= offset && l.end >= offset)
-            .or_else(|| self.lines.last());
-        TextCaret {
-            offset,
-            affinity,
-            x: line.map_or(0., |l| if l.rtl { l.width } else { 0. }),
-            y: line.map_or(0., |l| l.top),
-            height: line.map_or(0., |l| l.height),
-        }
+        let index = self.boundaries.binary_search(&offset).unwrap();
+        self.carets[index][usize::from(affinity == 1)]
     }
     pub fn hit(&self, x: f32, y: f32) -> TextCaret {
         let Some(line) = self
@@ -668,6 +610,40 @@ impl TextLayout {
         out
     }
 }
+// Build both affinities once. Visual navigation must not rescan all clusters for every
+// grapheme in a document (quadratic for a long editor), and soft-wrap/BiDi twins survive.
+fn caret_graph(clusters: &[Cluster], lines: &[Line], boundaries: &[u32]) -> Vec<[TextCaret; 2]> {
+    let mut preferred: HashMap<u32, [Option<TextCaret>; 2]> = HashMap::new();
+    let mut fallback = HashMap::new();
+    for cluster in clusters {
+        let before = TextCaret {
+            offset: cluster.end, affinity: 0,
+            x: cluster.rect.x + if cluster.rtl { 0. } else { cluster.rect.width },
+            y: cluster.rect.y, height: cluster.rect.height,
+        };
+        let after = TextCaret {
+            offset: cluster.start, affinity: 1,
+            x: cluster.rect.x + if cluster.rtl { cluster.rect.width } else { 0. },
+            y: cluster.rect.y, height: cluster.rect.height,
+        };
+        preferred.entry(cluster.end).or_default()[0].get_or_insert(before);
+        preferred.entry(cluster.start).or_default()[1] = Some(after);
+        fallback.entry(cluster.start).or_insert(after);
+        fallback.entry(cluster.end).or_insert(before);
+    }
+    boundaries.iter().map(|&offset| {
+        let fallback = fallback.get(&offset).copied().unwrap_or_else(|| {
+            let line = lines.iter().find(|line| line.start <= offset && line.end >= offset).or_else(|| lines.last());
+            TextCaret { offset, affinity: 1,
+                x: line.map_or(0., |line| if line.rtl { line.width } else { 0. }),
+                y: line.map_or(0., |line| line.top), height: line.map_or(0., |line| line.height),
+            }
+        });
+        let edges = preferred.get(&offset).copied().unwrap_or_default();
+        [0, 1].map(|affinity| TextCaret { affinity: affinity as u32, ..edges[affinity].unwrap_or(fallback) })
+    }).collect()
+}
+
 fn distance_y(line: &Line, y: f32) -> f32 {
     if y < line.top {
         line.top - y

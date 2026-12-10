@@ -19,8 +19,11 @@ internal class UiEmojiText(private val base: UiTextMeasurer):UiTextMeasurer {
         val parts=runs(text);if(parts.none{it is EmojiRun.Glyph})return base.width(text,style)
         return parts.sumOf{when(it){is EmojiRun.Text->base.width(it.value,style).toDouble();is EmojiRun.Glyph->size(style).toDouble()}}.toFloat()
     }
+    override val layoutVersion: Any? get() = base.layoutVersion
+    override fun editingLayout(text:String,style:UiTextStyle,width:Float?,singleLine:Boolean):UiTextLayout? = base.editingLayout(text,style,width,singleLine)
     override fun inkBounds(text:String,style:UiTextStyle):UiRect?=if(runs(text).any{it is EmojiRun.Glyph})null else base.inkBounds(text,style)
     fun canvas(delegate:UiCanvas,images:(Emoji)->UiImage?):UiCanvas=object:UiCanvas by delegate {
+        override fun textLayout(layout:UiTextLayout,x:Float,y:Float,color:Int) = delegate.textLayout(layout,x,y,color)
         override fun text(text:String,x:Float,y:Float,style:UiTextStyle,color:Int){
             val parts=runs(text);if(parts.none{it is EmojiRun.Glyph}){delegate.text(text,x,y,style,color);return}
             var at=x
