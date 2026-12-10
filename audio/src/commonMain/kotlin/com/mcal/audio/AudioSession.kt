@@ -140,9 +140,11 @@ internal class SdkAudioSession(
     override suspend fun deactivate() { owned { gate.withLock {
         alive(); stopStreams(); driver.deactivate(); input = false; mutableState.value = AudioSessionState.Inactive
     } } }
-    override suspend fun closeAndJoin() { withContext(NonCancellable) { gate.withLock {
-        if (mutableState.value == AudioSessionState.Closed) return@withLock
-        mutableState.value = AudioSessionState.Closed
-        try { stopStreams() } finally { driver.close() }
-    } } }
+    override suspend fun closeAndJoin() { withContext(NonCancellable) {
+        try { gate.withLock {
+            if (mutableState.value == AudioSessionState.Closed) return@withLock
+            mutableState.value = AudioSessionState.Closed
+            try { stopStreams() } finally { driver.close() }
+        } } finally { interruptionDrain.value?.join() }
+    } }
 }
