@@ -104,9 +104,9 @@ public class Pager<K : Any, V : Any>(
             require(page.previous != key && page.next != key) { "Page source returned its own key as a neighbour" }
             lock.withLock {
                 if (closed || current != generation || pending[direction]?.id != id) return@withLock
-                val known = pages.asSequence().flatMap { it.page.items.asSequence() }.map(itemKey).toMutableSet()
-                val distinct = page.items.filter { known.add(itemKey(it)) }
-                val stored = Stored(key, page.copy(items = distinct))
+                // Keep each page's complete snapshot so duplicate items remain available when
+                // the page that first exposed them is evicted.
+                val stored = Stored(key, page.copy(items = page.items.toList()))
                 if (direction == PageDirection.Prepend) pages.add(0, stored) else pages.add(stored)
                 while (pages.size > maximumPages || pages.sumOf { it.page.items.size.toLong() } > maximumItems) {
                     if (direction == PageDirection.Prepend) pages.removeAt(pages.lastIndex) else pages.removeAt(0)
@@ -130,9 +130,10 @@ public class Pager<K : Any, V : Any>(
     }
     private fun publish(direction: PageDirection, load: PageLoadState) {
         val old = mutable.value
+        val known = mutableSetOf<Any>()
         mutable.value = old.copy(
             generation = generation,
-            items = pages.flatMap { it.page.items },
+            items = pages.flatMap { it.page.items }.filter { known.add(itemKey(it)) },
             refresh = if (direction == PageDirection.Refresh) load else old.refresh,
             prepend = if (direction == PageDirection.Prepend) load else old.prepend,
             append = if (direction == PageDirection.Append) load else old.append,

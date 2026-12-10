@@ -23,7 +23,7 @@ class PagerTest {
         gate.complete(Unit); first.await(); second.await()
         assertEquals(listOf(1, 2, 3), pager.state.value.items)
         pager.append()
-        assertEquals(listOf(3, 4), pager.state.value.items)
+        assertEquals(listOf(2, 3, 4), pager.state.value.items)
         assertTrue(pager.state.value.canPrepend)
         pager.closeAndJoin(); assertTrue(pager.state.value.closed)
     }
