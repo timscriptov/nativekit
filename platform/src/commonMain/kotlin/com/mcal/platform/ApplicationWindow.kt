@@ -38,9 +38,10 @@ public class ApplicationWindow internal constructor(
     /** Shared PCM API with window-owned permissions, microphone visibility and teardown. */
     public val audio: AudioOwner = AudioOwner(scope, lifecycle, prepareAudio, requestAudioInput,
         beforeClose=media::closeAndJoin,checkCanClose=media::checkCloseAllowed)
-    public val scope: CoroutineScope = CoroutineScope(scope.coroutineContext + audio + media)
     /** Window-owned system camera/microphone provider. No application platform adapter is needed. */
     public val capture: CaptureProvider = CaptureProvider(captureFactory)
+    public val captureOwner: CaptureOwner = CaptureOwner(CoroutineScope(scope.coroutineContext + audio + media), lifecycle, capture)
+    public val scope: CoroutineScope = CoroutineScope(scope.coroutineContext + audio + media + captureOwner)
     /** Optional dynamic RGBA sources, e.g. a decoded image or camera frame. */
     public var images: (String) -> UiPixels? = { null }
     public var onBack: () -> Boolean = { false }
