@@ -46,6 +46,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
     private var inputController: UiInputController? = null
     private var webViewHost: PlatformWebViewHost? = null
     private var accessibility: NativeUiAccessibilityBridge? = null
+    private var services: IOSSystemServices? = null
     private var gpu: NativeWgpuContext? = null
     private var graphics: WgpuGraphicsDevice? = null
     private var width = 0
@@ -74,7 +75,8 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         val webHost = PlatformWebViewHost(WebViewHostKind.IOSView, content.objcPtr().toLong(),
             dispatcher = Dispatchers.Main.immediate, checkThread = { check(NSThread.isMainThread) { "Web views belong to the UIKit main thread" } })
         webViewHost = webHost
-        val owner = ApplicationWindow(ui, input, scope, lifecycleOwner, webViewHost = webHost,
+        val system = IOSSystemServices(); services = system
+        val owner = ApplicationWindow(ui, input, scope, lifecycleOwner, system = system, webViewHost = webHost,
             requestClose = { dispatch_async(dispatch_get_main_queue()) { close() } })
         window = owner
         inputController = UiInputController(ui, input, onBack = {
@@ -160,6 +162,7 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         release { lifecycleOwner.moveTo(LifecycleState.Destroyed) }
         release { accessibility?.close() }; accessibility = null
         release { webViewHost?.dispose() }; webViewHost = null
+        release { services?.close() }; services = null
         release { scope.cancel() }; release { inputController?.close() }; inputController = null; release { input.close() }
         release { textInput?.dispose() }; textInput = null
         val oldScene = scene; scene = null
