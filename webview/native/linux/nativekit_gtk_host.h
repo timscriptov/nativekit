@@ -2,6 +2,17 @@
 #define NATIVEKIT_GTK_HOST_H
 #include <stdint.h>
 #include <stddef.h>
+#ifndef NATIVEKIT_WEBVIEW_EXPORT
+# if defined(_WIN32)
+#  if defined(NATIVEKIT_WEBVIEW_BUILD)
+#   define NATIVEKIT_WEBVIEW_EXPORT __declspec(dllexport)
+#  else
+#   define NATIVEKIT_WEBVIEW_EXPORT __declspec(dllimport)
+#  endif
+# else
+#  define NATIVEKIT_WEBVIEW_EXPORT __attribute__((visibility("default")))
+# endif
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -54,47 +65,47 @@ typedef struct nk_gtk_event {
     uint32_t text_length;
 } nk_gtk_event;
 
-uint32_t nk_gtk_host_abi_version(void);
-const char *nk_gtk_host_last_error(void);
+NATIVEKIT_WEBVIEW_EXPORT uint32_t nk_gtk_host_abi_version(void);
+NATIVEKIT_WEBVIEW_EXPORT const char *nk_gtk_host_last_error(void);
 /* Probe creates no application/scene/renderer resources. It verifies a private hidden native window. */
-int nk_gtk_host_probe(nk_gtk_probe *result);
-nk_gtk_host *nk_gtk_host_create(const char *title,int width,int height,int initially_visible);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_probe(nk_gtk_probe *result);
+NATIVEKIT_WEBVIEW_EXPORT nk_gtk_host *nk_gtk_host_create(const char *title,int width,int height,int initially_visible);
 /* Realization is explicit. Invisible realized windows are iconified, preserving native child handles. */
-int nk_gtk_host_realize(nk_gtk_host *host);
-uintptr_t nk_gtk_host_webview_container(nk_gtk_host *host); /* GtkFixed* */
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_realize(nk_gtk_host *host);
+NATIVEKIT_WEBVIEW_EXPORT uintptr_t nk_gtk_host_webview_container(nk_gtk_host *host); /* GtkFixed* */
 /* Engine-internal: immediately refresh overlay input clipping after WebKit layout/visibility. */
-void nk_gtk_host_overlay_changed(uintptr_t fixed);
-int nk_gtk_host_renderer_acquire(nk_gtk_host *host,nk_gtk_surface *result);
-int nk_gtk_host_renderer_release(nk_gtk_host *host,uint64_t generation);
-int nk_gtk_host_size(nk_gtk_host *host,nk_gtk_size *result);
-int nk_gtk_host_poll(nk_gtk_host *host,nk_gtk_event *result);
-void nk_gtk_event_clear(nk_gtk_event *event);
+NATIVEKIT_WEBVIEW_EXPORT void nk_gtk_host_overlay_changed(uintptr_t fixed);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_renderer_acquire(nk_gtk_host *host,nk_gtk_surface *result);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_renderer_release(nk_gtk_host *host,uint64_t generation);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_size(nk_gtk_host *host,nk_gtk_size *result);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_poll(nk_gtk_host *host,nk_gtk_event *result);
+NATIVEKIT_WEBVIEW_EXPORT void nk_gtk_event_clear(nk_gtk_event *event);
 /* pump is nonblocking and capped at 64 main-context iterations. */
-int nk_gtk_host_pump(nk_gtk_host *host);
-int nk_gtk_host_set_title(nk_gtk_host *host,const char *title);
-int nk_gtk_host_set_visible(nk_gtk_host *host,int visible);
-int nk_gtk_host_set_fullscreen(nk_gtk_host *host,int fullscreen);
-int nk_gtk_host_set_cursor(nk_gtk_host *host,const char *gdk_name); /* NULL restores default */
-int nk_gtk_host_focus_renderer(nk_gtk_host *host);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_pump(nk_gtk_host *host);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_set_title(nk_gtk_host *host,const char *title);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_set_visible(nk_gtk_host *host,int visible);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_set_fullscreen(nk_gtk_host *host,int fullscreen);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_set_cursor(nk_gtk_host *host,const char *gdk_name); /* NULL restores default */
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_focus_renderer(nk_gtk_host *host);
 
-uint64_t nk_gtk_host_ime_start(nk_gtk_host *host,int purpose,uint32_t hints);
-int nk_gtk_host_ime_stop(nk_gtk_host *host,uint64_t session);
-int nk_gtk_host_ime_reset(nk_gtk_host *host,uint64_t session);
-int nk_gtk_host_ime_caret(nk_gtk_host *host,uint64_t session,double x,double y,double width,double height);
-int nk_gtk_host_ime_surrounding(nk_gtk_host *host,uint64_t session,const char *text,uint32_t length,uint32_t selection_start,uint32_t selection_end);
-int nk_gtk_host_clipboard_set(nk_gtk_host *host,const char *text,uint32_t length,int primary);
+NATIVEKIT_WEBVIEW_EXPORT uint64_t nk_gtk_host_ime_start(nk_gtk_host *host,int purpose,uint32_t hints);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_ime_stop(nk_gtk_host *host,uint64_t session);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_ime_reset(nk_gtk_host *host,uint64_t session);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_ime_caret(nk_gtk_host *host,uint64_t session,double x,double y,double width,double height);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_ime_surrounding(nk_gtk_host *host,uint64_t session,const char *text,uint32_t length,uint32_t selection_start,uint32_t selection_end);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_clipboard_set(nk_gtk_host *host,const char *text,uint32_t length,int primary);
 /* Asynchronous; CLIPBOARD event uses caller token, owned payload, error=0 on success. */
-int nk_gtk_host_clipboard_request(nk_gtk_host *host,uint64_t token,int primary);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_clipboard_request(nk_gtk_host *host,uint64_t token,int primary);
 /* PARENT_HANDLE event: real top-level portal parent; Wayland export remains valid until close. */
-int nk_gtk_host_parent_request(nk_gtk_host *host,uint64_t token);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_parent_request(nk_gtk_host *host,uint64_t token);
 
 /* wake/ref/unref are the only cross-thread calls. Hold a ref until a concurrent wake has returned. */
-void nk_gtk_host_ref(nk_gtk_host *host);
-void nk_gtk_host_unref(nk_gtk_host *host); /* Last ref requires successful close + finished. */
-void nk_gtk_host_wake(nk_gtk_host *host);
+NATIVEKIT_WEBVIEW_EXPORT void nk_gtk_host_ref(nk_gtk_host *host);
+NATIVEKIT_WEBVIEW_EXPORT void nk_gtk_host_unref(nk_gtk_host *host); /* Last ref requires successful close + finished. */
+NATIVEKIT_WEBVIEW_EXPORT void nk_gtk_host_wake(nk_gtk_host *host);
 /* Close fails BUSY while renderer leases or WebKit children remain. Releases callbacks before GTK teardown. */
-int nk_gtk_host_close(nk_gtk_host *host);
-int nk_gtk_host_finished(nk_gtk_host *host); /* Closed + all pending clipboard callbacks drained. */
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_close(nk_gtk_host *host);
+NATIVEKIT_WEBVIEW_EXPORT int nk_gtk_host_finished(nk_gtk_host *host); /* Closed + all pending clipboard callbacks drained. */
 #ifdef __cplusplus
 }
 #endif

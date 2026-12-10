@@ -18,6 +18,7 @@ template<class Predicate> void until(nk_webview *view,Predicate ready){
     assert(ready());
 }
 int main(int argc,char **argv){
+    assert(nk_webview_abi_version()==1);
     if(!gtk_init_check(&argc,&argv))return 77;
     auto window=gtk_window_new(GTK_WINDOW_TOPLEVEL);auto fixed=gtk_fixed_new();gtk_container_add(GTK_CONTAINER(window),fixed);
     gtk_window_set_default_size(GTK_WINDOW(window),640,480);gtk_widget_show_all(window);

@@ -20,6 +20,8 @@ public interface WebViewHost : CoroutineContext.Element {
     public val handle: Long
     public val displayHandle: Long get() = 0L
     public val elementId: String? get() = null
+    /** Optional SDK helper file or directory; otherwise the OS native-library search path is used. */
+    public val helperLibraryPath: String? get() = null
     /** Physical pixels per UI logical pixel. Apple and browser views already use logical units. */
     public val density: Float get() = 1f
     public val dispatcher: CoroutineDispatcher

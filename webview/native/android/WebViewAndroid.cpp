@@ -53,6 +53,7 @@ void call(Shared s,const char *name,jvalue *args=nullptr) { s->env->CallVoidMeth
 }
 struct nk_webview { Shared state; };
 extern "C" {
+uint32_t nk_webview_abi_version(){return 1;}
 const char *nk_webview_last_error(){return lastError.c_str();}
 nk_webview *nk_webview_create(int kind,uintptr_t parent,uintptr_t,int javascript,int privateBrowsing,const char *agent,
     nk_webview_navigation nav,nk_webview_event events,void *userdata) {

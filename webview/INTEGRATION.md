@@ -21,16 +21,19 @@ completion draining; engine libraries must remain loaded until all handles are d
 
 ## Build/packaging handoff
 
-- Root Gradle must add `api(project(":ui"))` and coroutine test support to webview. The generic UI
-  hook draft is `/tmp/nativekit-webview-ui.patch` for root review/integration.
-- `native/CMakeLists.txt` builds one real static backend and its engine dependencies. Root packaging
-  owns the toolchain invocation and final application/runtime link.
+- The generic UI native-surface hook and window-owned lifecycle are integrated independently.
+- `native/CMakeLists.txt` builds the optional **shared** `nativekit_webview` helper. Its engine
+  dependencies stay in that helper; do not link its archive, import library, GTK, WebKit or C++
+  dependencies into generated Native applications. Root packaging owns the toolchain/build/resource gates.
 - Create `nativeEmbeddedMain` depending on commonMain, consumed only by AndroidNative, Linux and
   mingwX64. Do not include it in Apple targets (appleMain already supplies the factory).
-- Add `webview` cinterop from `src/nativeInterop/cinterop/webview.def`, include directory
-  `src/nativeInterop/include`, and link exactly one backend into the SDK/application.
+- Add `posixEmbeddedMain` depending on `nativeEmbeddedMain`, consumed by AndroidNative and Linux only.
+  mingwX64 uses its own loader actual. Apple continues to use WKWebView without this helper.
+- Keep `webview` cinterop from `src/nativeInterop/cinterop/webview.def`, include directory
+  `src/nativeInterop/include`, for **types/constants only**. Platform GTK interop likewise supplies
+  types/constants only. Neither cinterop nor the application may carry helper/dependency linker flags.
 - Linux x64/arm64: compile C++17 `native/linux/WebViewGtk.cpp` against `gtk+-3.0` and
-  `webkit2gtk-4.1`; link their pkg-config libraries. The SDK must supply a live `GtkFixed*` parent
+  `webkit2gtk-4.1`; link their pkg-config libraries privately into the shared helper. The SDK must supply a live `GtkFixed*` parent
   under its GTK window/overlay and a distinct renderer child native surface. This supports GTK's
   X11 and Wayland backends. Raw SDL X11/Wayland handles intentionally fail: they are not GTK
   containers. The native GTK host helper now supplies this window/container/renderer boundary. Kotlin host integration and real rendering/input gates remain pending.
@@ -40,7 +43,8 @@ completion draining; engine libraries must remain loaded until all handles are d
   callbacks use a main-looper numeric registry; removing an owner makes late calls inert.
 - Windows x64: compile C++17 `native/windows/WebViewWindows.cpp` with Microsoft WebView2 SDK
   headers, link the WebView2 loader and Windows COM/User32 libraries, and initialize COM STA on the
-  host UI thread. The host handle is `HWND`. A dedicated clipped child window embeds the controller.
+  host UI thread. Portable COM wrappers avoid WRL/ATL; use official headers and a loader built for
+  the chosen MinGW toolchain (a Microsoft-only static `.lib` is not a portable SDK input). The host handle is `HWND`. A dedicated clipped child window embeds the controller.
   The installed Microsoft Edge WebView2 runtime is required; the SDK loader and headers/libraries
   must be supplied by packaging. Kotlin/Native MinGW/header/toolchain compatibility is unverified.
 - iOS/simulator and macOS arm64/x64: host is parent UIView/NSView pointer. The factory owns a clipped
@@ -136,7 +140,7 @@ caller's token; late event payloads are freed normally. System requests have no 
 userdata. Close revokes the host gate first; outstanding GTK clipboard callbacks retain only a small
 gate/counter. After closing all WebViews and joining them, destroy the GPU surface and release its
 lease, then close the GTK host. BUSY leaves the host alive if a lease or WebKit child remains. Pump
-closed hosts until `finished` before the last unref/library unload. Ref/unref/wake are thread-safe;
+closed hosts until `finished` before the last host unref. The SDK helper remains process-pinned. Ref/unref/wake are thread-safe;
 a worker must hold a ref across wake. All GTK calls and polling stay on the creating UI thread.
 
 `native/tests/GtkHostIntegration.cpp` contains real native-window/WebKit tests for leases, clipping,
@@ -151,3 +155,53 @@ GTK API references used for the source contract:
 [GDK invalidation handler](https://docs.gtk.org/gdk3/method.Window.set_invalidate_handler.html),
 [GtkIMContext](https://docs.gtk.org/gtk3/class.IMContext.html),
 [GTK3 input hints](https://docs.gtk.org/gtk3/flags.InputHints.html).
+
+## Lazy helper ABI and packaging
+
+The only new C ABI export in this loading change is `uint32_t nk_webview_abi_version(void)`, which
+returns 1 on Android/Linux/Windows. Existing `nk_gtk_host_abi_version()` remains 1. No existing
+function signature, callback, status, or struct layout changes. The exact export manifest is
+`native/exports.txt`: all `nk_webview_*` entries are mandatory on each embedded target; the GTK
+entries are mandatory only for Linux GTK host selection. Headers mark exports explicitly, including
+Windows DLL exports. The helper uses ordinary C calling convention and 64-bit uintptr_t on the
+supported Android arm64/x64, Linux arm64/x64, and Windows x64 targets.
+
+`WebViewNativeHelper.open(path, requireGtk)` first checks version exports, then a fixed complete
+symbol table before using any native opaque/struct pointers. Missing library, transitive dependency,
+version or export throws `WebViewUnsupportedException`. A partial candidate with no created resources
+is unloaded; a successfully validated candidate is process-pinned. There are at most eight successful
+candidate paths per process; repeated opens reuse their handles. No public finalizer unloads helper
+code, so late native engine jobs cannot execute into an unloaded library. Native views still revoke
+callbacks immediately and join `finished` before destroy; pinning does not replace device teardown.
+
+`WebViewHost.helperLibraryPath: String?` is an optional SDK host hint naming a helper file or directory.
+The candidate list is bounded to that file/directory and then the OS basename. Desktop hosts pass the
+parent of their resolved `DesktopWindowOptions.runtimePath`, including custom SDK runtime locations.
+Linux basename is `libnativekit_webview.so`; Windows is `nativekit_webview.dll`. Package it beside the
+SDK runtime. Android uses `libnativekit_webview.so` in the OS application native-library namespace
+(nativeLibDir/APK native libraries); a supplied host hint precedes that name. Package NDK dependencies
+including the matching C++ runtime as required by the selected toolchain. Java host packaging and JNI
+numeric callback gates remain mandatory. No application `System.loadLibrary` or native adapter is needed.
+
+Default SDL creates no helper handle and has no strong GTK/WebKit symbols. Selecting GTK lazily opens
+this same helper and validates the GTK table before probing. `Auto` can return to SDL if helper/WebKit
+prerequisites are absent before scene/device resources exist. Actual create/realize errors remain
+separate probe/creation failures. GTK forwarding calls are bound to each native host pointer with a
+64-host registry and removed at host unref; a later load cannot redirect an existing host to another
+library. A present helper is not proof of installed WebView2 Runtime or successful WebKit subprocess
+startup; failures remain explicit and actual host gates remain required.
+
+CMake install places Unix shared libraries in `lib/`, Windows DLLs in `bin/`, and headers in `include/`.
+Import/archive files are build-side inputs only. Root must remove old strong application links and
+package the optional helper per target. Windows uses official WebView2 headers, compatible loader,
+`ole32`, `user32`, and `uuid`. MinGW builds require Clang with MS extensions for the official
+header COM UUID attributes; they do not depend on WRL or ATL. Linux helper uses GTK >=3.24.25, WebKitGTK >=2.40 (4.1 API), and
+wayland-client. A MinGW cross-link and a real Windows STA/WebView2 run are still pending.
+
+Source gates are `WebViewHelperPathsTest`, `nativeEmbeddedTest/WebViewHelperLoadingTest`, and
+`native/tests/check_dynamic_loading_source.py`. Wire the new nativeEmbeddedTest set to embedded native
+tests. Tests cover missing/partial/wrong-version libraries, pre-opaque GTK validation, process-pinned
+ownership, fixed exports, bounded paths/handles and absence of direct calls. None were run in this
+source lane. Fresh integration must additionally launch default SDL with the helper and all GTK/WebKit
+libraries absent; select GTK Auto with missing WebKit and verify pre-resource fallback; then run the
+real helper with views/callbacks/JS cancellation and joined host teardown on all supported targets.

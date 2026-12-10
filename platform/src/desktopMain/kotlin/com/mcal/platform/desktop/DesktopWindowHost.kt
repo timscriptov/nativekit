@@ -119,6 +119,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         }
         val ownerThread = desktopThreadId()
         val webHost = PlatformWebViewHost(kind, surface.window.toLong(), surface.display.toLong(), dispatcher = queue,
+            helperLibraryPath = runtime.replace('\\', '/').substringBeforeLast('/', "."),
             scale = { if (kind == WebViewHostKind.MacOSView) 1f else size.third },
             checkThread = { check(desktopThreadId() == ownerThread) { "Web views belong to the window thread" } })
         webViewHost = webHost

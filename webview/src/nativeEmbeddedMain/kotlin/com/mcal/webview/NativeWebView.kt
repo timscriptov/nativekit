@@ -19,6 +19,7 @@ private class NativeWebView(
     private val navigation: (NavigationRequest) -> NavigationDecision,
     private val openExternal: (String) -> Unit,
 ) : WebView {
+    private val api = NativeWebViewAbi(WebViewNativeHelper.open(host.helperLibraryPath))
     private val mutable = MutableStateFlow(WebViewState())
     override val state: StateFlow<WebViewState> get() = mutable
     private var closed = false
@@ -43,53 +44,53 @@ private class NativeWebView(
         }
         reference = StableRef.create(this)
         val created = memScoped {
-            nk_webview_create(kind, host.handle.toULong(), host.displayHandle.toULong(),
+            api.create(kind, host.handle.toULong(), host.displayHandle.toULong(),
                 if (options.javaScriptEnabled) 1 else 0, if (options.privateBrowsing) 1 else 0,
                 options.userAgent?.cstr?.ptr, staticCFunction(::nativeNavigation), staticCFunction(::nativeEvent), reference.asCPointer())
         }
         if (created == null) {
             reference.dispose()
-            throw WebViewException(-1, nk_webview_last_error()?.toKString() ?: "Cannot create system WebView")
+            throw WebViewException(-1, api.last_error()?.toKString() ?: "Cannot create system WebView")
         }
         native = created
-        val flags = nk_webview_capabilities(native)
+        val flags = api.capabilities(native)
         capabilities = WebViewCapabilities(flags and NK_WEBVIEW_EVALUATE != 0, flags and NK_WEBVIEW_HISTORY != 0,
             flags and NK_WEBVIEW_PRIVATE != 0, flags and NK_WEBVIEW_INTERCEPT != 0, flags and NK_WEBVIEW_MAIN_FRAME != 0)
-        try { pump = host.onPump { if (!closed) nk_webview_pump(native) } }
+        try { pump = host.onPump { if (!closed) api.pump(native) } }
         catch (failure: Throwable) {
-            nk_webview_close(native); reference.dispose()
+            api.close(native); reference.dispose()
             CoroutineScope(host.dispatcher).launch(start = CoroutineStart.UNDISPATCHED) {
                 withContext(NonCancellable) {
-                    while (nk_webview_finished(native) == 0) { nk_webview_pump(native); delay(1) }
-                    nk_webview_destroy(native)
+                    while (api.finished(native) == 0) { api.pump(native); delay(1) }
+                    api.destroy(native)
                 }
             }
             throw failure
         }
     }
     private fun alive() { host.checkUiThread(); check(!closed) { "WebView is closed" } }
-    override fun loadUrl(url: String) { alive(); checkUrl(url); cancelScripts(); memScoped { nk_webview_load_url(native, url.cstr.ptr) } }
-    override fun loadHtml(html: String, baseUrl: String?) { alive(); checkWebText(html); baseUrl?.let(::checkUrl); cancelScripts(); memScoped { nk_webview_load_html(native, html.cstr.ptr, baseUrl?.cstr?.ptr) } }
-    override fun stop() { alive(); cancelScripts(); nk_webview_stop(native) }
-    override fun reload() { alive(); cancelScripts(); nk_webview_reload(native) }
-    override fun goBack(): Boolean { alive(); cancelScripts(); return nk_webview_back(native) != 0 }
-    override fun goForward(): Boolean { alive(); cancelScripts(); return nk_webview_forward(native) != 0 }
+    override fun loadUrl(url: String) { alive(); checkUrl(url); cancelScripts(); memScoped { api.load_url(native, url.cstr.ptr) } }
+    override fun loadHtml(html: String, baseUrl: String?) { alive(); checkWebText(html); baseUrl?.let(::checkUrl); cancelScripts(); memScoped { api.load_html(native, html.cstr.ptr, baseUrl?.cstr?.ptr) } }
+    override fun stop() { alive(); cancelScripts(); api.stop(native) }
+    override fun reload() { alive(); cancelScripts(); api.reload(native) }
+    override fun goBack(): Boolean { alive(); cancelScripts(); return api.back(native) != 0 }
+    override fun goForward(): Boolean { alive(); cancelScripts(); return api.forward(native) != 0 }
     override fun setBounds(bounds: WebViewBounds) {
         alive(); val scale = host.density.toDouble()
-        nk_webview_bounds(native, bounds.x * scale, bounds.y * scale, bounds.width * scale, bounds.height * scale)
+        api.bounds(native, bounds.x * scale, bounds.y * scale, bounds.width * scale, bounds.height * scale)
     }
     override fun setClip(bounds: WebViewBounds?) {
         alive(); val scale = host.density.toDouble()
-        nk_webview_clip(native, (bounds?.x ?: 0f) * scale, (bounds?.y ?: 0f) * scale,
+        api.clip(native, (bounds?.x ?: 0f) * scale, (bounds?.y ?: 0f) * scale,
             (bounds?.width ?: 0f) * scale, (bounds?.height ?: 0f) * scale, if (bounds == null) 0 else 1)
     }
-    override fun clearFocus() { alive(); nk_webview_clear_focus(native) }
+    override fun clearFocus() { alive(); api.clear_focus(native) }
     override fun observeFocus(callback: (Boolean) -> Unit): AutoCloseable {
         alive(); focusObservers.add(callback)
         return AutoCloseable { if (!closed) host.checkUiThread(); focusObservers.remove(callback); Unit }
     }
-    override fun setVisible(visible: Boolean) { alive(); nk_webview_visible(native, if (visible) 1 else 0) }
-    override fun requestFocus() { alive(); nk_webview_focus(native) }
+    override fun setVisible(visible: Boolean) { alive(); api.visible(native, if (visible) 1 else 0) }
+    override fun requestFocus() { alive(); api.focus(native) }
     override suspend fun evaluateJavaScript(script: String): String? {
         alive(); checkWebText(script)
         check(capabilities.evaluateScripts) { "JavaScript is disabled" }
@@ -98,11 +99,11 @@ private class NativeWebView(
             val token = ++nextScript
             pending[token] = continuation
             continuation.invokeOnCancellation {
-                val remove = Runnable { if (!closed && pending.remove(token) != null) nk_webview_cancel_script(native, token) }
+                val remove = Runnable { if (!closed && pending.remove(token) != null) api.cancel_script(native, token) }
                 if (host.dispatcher.isDispatchNeeded(EmptyCoroutineContext)) host.dispatcher.dispatch(EmptyCoroutineContext, remove)
                 else remove.run()
             }
-            if (continuation.isActive) memScoped { nk_webview_evaluate(native, token, script.cstr.ptr) }
+            if (continuation.isActive) memScoped { api.evaluate(native, token, script.cstr.ptr) }
         }
     }
     fun navigation(url: String, main: Boolean, gesture: Boolean): Int {
@@ -133,7 +134,7 @@ private class NativeWebView(
     }
     private fun cancelScripts() {
         val waiting = pending.toMap(); pending.clear()
-        waiting.forEach { (token, continuation) -> nk_webview_cancel_script(native, token); continuation.cancel() }
+        waiting.forEach { (token, continuation) -> api.cancel_script(native, token); continuation.cancel() }
     }
     override fun close() {
         if (closed) return
@@ -143,18 +144,18 @@ private class NativeWebView(
         focusObservers.clear()
         cancelScripts()
         /* close revokes callbacks on retained OS completion blocks before StableRef disposal. */
-        nk_webview_close(native)
+        api.close(native)
         reference.dispose()
         mutable.value = mutable.value.copy(loading = false, closed = true)
     }
     override suspend fun closeAndJoin() {
         close()
         withContext(NonCancellable) {
-            while (!released && nk_webview_finished(native) == 0) {
-                nk_webview_pump(native)
+            while (!released && api.finished(native) == 0) {
+                api.pump(native)
                 delay(1)
             }
-            if (!released) { released = true; nk_webview_destroy(native) }
+            if (!released) { released = true; api.destroy(native) }
         }
     }
 }

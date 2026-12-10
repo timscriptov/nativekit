@@ -93,6 +93,7 @@ private class GtkWindowHost(private val application: NativeKitApplication, priva
         val system = GtkServices(ownerScope, ::portalParent); services = system
         val thread = desktopThreadId()
         val web = PlatformWebViewHost(WebViewHostKind.LinuxGtkContainer, native.overlay.toLong(), dispatcher = queue,
+            helperLibraryPath = runtime.replace('\\', '/').substringBeforeLast('/', "."),
             scale = { nativeSize.scale }, checkThread = { check(desktopThreadId() == thread) { "Web views belong to the GTK thread" } })
         webHost = web
         lateinit var owner: ApplicationWindow

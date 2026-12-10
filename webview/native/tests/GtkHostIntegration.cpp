@@ -32,6 +32,7 @@ void key(GtkWidget *widget,guint value,guint16 hardware){
 }
 }
 int main(){
+    assert(nk_webview_abi_version()==1);
     nk_gtk_probe probe{};if(nk_gtk_host_probe(&probe)!=0){std::fprintf(stderr,"GTK prerequisites: %s\n",nk_gtk_host_last_error());return 77;}
     assert(probe.abi_version==1&&probe.gtk_ready&&probe.webkit_ready&&probe.renderer_native&&probe.overlay_native);
     auto host=nk_gtk_host_create("NativeKit GTK system surface integration",640,480,1);assert(host);assert(nk_gtk_host_realize(host)==0);

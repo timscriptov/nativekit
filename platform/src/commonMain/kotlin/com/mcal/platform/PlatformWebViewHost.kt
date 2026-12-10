@@ -10,6 +10,7 @@ internal class PlatformWebViewHost(
     override val handle: Long,
     override val displayHandle: Long = 0,
     override val elementId: String? = null,
+    override val helperLibraryPath: String? = null,
     override val dispatcher: CoroutineDispatcher,
     private val scale: () -> Float = { 1f },
     private val checkThread: () -> Unit,
