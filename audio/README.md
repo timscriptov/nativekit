@@ -365,3 +365,13 @@ requests; old callback tokens cannot activate a new session. Route options are
 reported unsupported. Runtime microphone permission continues through the existing
 SDK window permission host. Android focus host wiring and all target OS execution
 remain separate integration requirements.
+
+Device loss remains terminal for the affected native/browser stream. The SDK does
+not silently rebind a selected/default device, replay accepted PCM, or transfer
+its timestamps to a replacement. Recovery closes the old stream/mixer, explicitly
+reactivates an interrupted session when needed, refreshes the catalog, and opens a
+fresh stream/mixer using the desired device policy. Reopening negotiates a fresh
+format and starts a fresh device/source playback-clock epoch. Callers must inspect
+that format and establish a new synchronization origin; old consumed positions
+and queued-frame accounting do not carry across devices. A default-device catalog
+change by itself does not move an existing stream.
