@@ -8,15 +8,50 @@ import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlin.coroutines.ContinuationInterceptor
 
-internal class DesktopServices(private val sdl: Sdl, private val scope: CoroutineScope) : SystemServices by UnavailableSystemServices {
+internal class DesktopServices(private val sdl: Sdl, private val scope: CoroutineScope,
+    private val nativeWindow: COpaquePointer) : SystemServices by UnavailableSystemServices {
     private var closed = false
     private var opening = 0
+    private val pickers = mutableSetOf<Job>()
+    val hasPendingPickers: Boolean get() = pickers.isNotEmpty()
     private val drops = Channel<PickedFile>(32, onUndeliveredElement = { file ->
         scope.launch(start = CoroutineStart.UNDISPATCHED) { withContext(NonCancellable) { file.closeAndJoin() } }
     })
     override val droppedFiles = drops.receiveAsFlow()
-    fun close() { if (!closed) { closed = true; drops.cancel() } }
+    fun close() { if (!closed) { closed = true; pickers.toList().forEach { it.cancel() }; drops.cancel() } }
+    override suspend fun pickFiles(options: FilePickerOptions): List<PickedFile> {
+        var result: List<PickedFile>? = null
+        try {
+            return withContext(checkNotNull(scope.coroutineContext[ContinuationInterceptor])) {
+                pickOnOwner(options).also { result = it }
+            }
+        } catch (error: Throwable) {
+            withContext(NonCancellable) { result?.forEach { try { it.closeAndJoin() } catch (_: Throwable) { } } }
+            throw error
+        }
+    }
+    private suspend fun pickOnOwner(options: FilePickerOptions): List<PickedFile> {
+        check(!closed) { "Window is closed" }
+        check(pickers.isEmpty()) { "A file picker is already open" }
+        val parent = desktopPickerParent(sdl, nativeWindow)
+        val job = Job(currentCoroutineContext()[Job]); pickers.add(job)
+        val opened = mutableListOf<PickedFile>()
+        try {
+            return withContext(job) {
+                for (path in desktopPickPaths(parent, options)) {
+                    val source = NativeFiles.openRead(path)
+                    opened.add(DesktopPickedFile(path.replace('\\', '/').substringAfterLast('/'), source))
+                }
+                currentCoroutineContext().ensureActive()
+                opened.toList()
+            }
+        } catch (error: Throwable) {
+            withContext(NonCancellable) { opened.forEach { try { it.closeAndJoin() } catch (_: Throwable) { } } }
+            throw error
+        } finally { pickers.remove(job); job.complete() }
+    }
     fun drop(path: String) {
         if (closed || opening >= 32) return
         opening++

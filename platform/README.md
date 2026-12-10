@@ -10,7 +10,9 @@ and receive dropped files. Android hosts open links, request notification
 permission, show notifications, select documents and receive dropped files, copying
 up to 16 files and 256 MiB in total into owned private cache files; Linux and
 Windows desktop hosts can open links and receive dropped files through SDL;
-Linux also sends notifications over the session D-Bus. Other host services are incomplete; unavailable operations report that
+Linux also sends notifications and selects files through desktop services over
+the session D-Bus. Wayland picker dialogs currently have no exported parent
+window handle. Other host services are incomplete; unavailable operations report that
 condition instead of reporting success. Browser prompts and link opening are
 subject to browser permission and user-activation rules. Each selected or
 delivered file is an owned random-access source and must be closed. Dropped

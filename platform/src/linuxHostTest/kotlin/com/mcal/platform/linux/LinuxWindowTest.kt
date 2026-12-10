@@ -141,7 +141,7 @@ class LinuxWindowTest {
         try {
             val application = object : NativeKitApplication {
                 override fun create(window: ApplicationWindow) {
-                    val services = DesktopServices(host.sdl, window.scope)
+                    val services = DesktopServices(host.sdl, window.scope, checkNotNull(host.nativeWindow))
                     window.scope.launch {
                         try {
                             services.drop(path)

@@ -94,7 +94,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
                 weight = if (style.emphasized) 700 else 400, italic = style.italic)).use { it.metrics.width }
         }, ime)
         ui = scene
-        val system = DesktopServices(api, ownerScope); services = system
+        val system = DesktopServices(api, ownerScope, native); services = system
         val appWindow = ApplicationWindow(scene, input, ownerScope, lifecycle, system = system, requestClose = {
             // Avoid reentrant destruction from a pointer/composition callback.
             if (closeRequested.compareAndSet(0, 1))
@@ -212,12 +212,14 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         closing = true
         fun dispose(action: () -> Unit) { try { action() } catch (error: Throwable) { fail(error) } }
         dispose { lifecycle.moveTo(LifecycleState.Destroyed) }
-        dispose { services?.close() }; services = null
+        val system = services; services = null
+        dispose { system?.close() }
         dispose { bindings?.focus(false); editing?.active(false) }
         dispose { scope?.cancel() }
         // Keep the owner queue and system libraries alive while finalizers suspend/resume.
         val job = scope?.coroutineContext?.get(Job)
         while (job != null && !job.isCompleted) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
+        while (system?.hasPendingPickers == true) { dispose { dispatcher?.drain() }; desktopSleep(1u) }
         dispose { dispatcher?.drain() }
         dispose { window?.clearImageCache() }
         dispose { ui?.focus(null) }

@@ -12,6 +12,10 @@ internal actual fun desktopRuntimePath(directory: String): String = "$directory/
 internal actual fun desktopRecoveryBackend(current: WgpuBackend): WgpuBackend =
     if (current == WgpuBackend.Vulkan) WgpuBackend.OpenGL else current
 internal actual fun desktopPrepareSdl(sdl: Sdl) {}
+internal actual fun desktopPickerParent(sdl: Sdl, window: COpaquePointer): String = memScoped {
+    val info = alloc<nk_sdl_wm>(); sdl.windowInfo(window, info.ptr, info.version.ptr)
+    if (info.subsystem == 2) "x11:${info.info.x11.window.toULong().toString(16)}" else ""
+}
 internal actual fun desktopSdlLibrary(): DesktopLibrary {
     val handle = checkNotNull(dlopen("libSDL2-2.0.so.0", RTLD_NOW or RTLD_LOCAL)) {
         "NativeKit requires the SDL2 runtime (2.26 or newer): ${dlerror()?.toKString()}"
