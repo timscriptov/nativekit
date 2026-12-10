@@ -205,3 +205,14 @@ ownership, fixed exports, bounded paths/handles and absence of direct calls. Non
 source lane. Fresh integration must additionally launch default SDL with the helper and all GTK/WebKit
 libraries absent; select GTK Auto with missing WebKit and verify pre-resource fallback; then run the
 real helper with views/callbacks/JS cancellation and joined host teardown on all supported targets.
+
+
+## Opt-in artifact task handoff
+
+The module now wires nativeEmbeddedMain, Android/Linux posixEmbeddedMain, and nativeEmbeddedTest.
+`native/PACKAGING.md` defines explicit source build/package/validate tasks for Android arm64/x64,
+Linux x64/arm64 and Windows x64, their installed prerequisites, deterministic archive contract,
+local validation override and runtime-webview-<targetlowercase> Maven coordinates. The artifact
+pipeline uses module-owned Gradle/Kotlin and installed CMake, with no Python generator. These tasks have
+no dependency from ordinary KLIB compilation or common tests. No build, test, download or publication
+was performed for this source task; root owns all actual artifact and host/device gates.

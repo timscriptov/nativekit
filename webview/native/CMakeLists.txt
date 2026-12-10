@@ -10,6 +10,8 @@ target_include_directories(nativekit_webview PUBLIC ../src/nativeInterop/include
 
 if(ANDROID)
     target_sources(nativekit_webview PRIVATE android/WebViewAndroid.cpp)
+    # The helper is independently loaded from APK native libraries on 4 KiB and 16 KiB devices.
+    target_link_options(nativekit_webview PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
 elseif(WIN32)
     # Match the SDK loader basename on MinGW as well as MSVC.
     set_target_properties(nativekit_webview PROPERTIES PREFIX "")
