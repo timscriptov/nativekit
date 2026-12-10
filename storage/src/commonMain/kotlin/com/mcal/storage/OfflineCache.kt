@@ -56,9 +56,11 @@ public class OfflineCache private constructor(private val files: FileSystem,priv
             val entries=keys("item/").associateWith { CacheRecord.decode(checkNotNull(get(it))) }.toMutableMap()
             entries.remove("item/$key")
             var total=entries.values.sumOf{it.size}
-            val order=entries.entries.sortedWith(compareBy({it.value.access},{it.key})).iterator()
+            // Map.Entry views are invalidated by removal on Wasm; snapshot values
+            // before evicting so every victim remains independent of the live map.
+            val order=entries.map { it.key to it.value }.sortedWith(compareBy({it.second.access},{it.first})).iterator()
             while(entries.size>=limits.entries || total>limits.totalBytes-owned.size){
-                val victim=order.next();entries.remove(victim.key);total-=victim.value.size;remove(victim.key)
+                val (victim,record)=order.next();entries.remove(victim);total-=record.size;remove(victim)
             }
             var name=""
             repeat(32){ if(name.isEmpty()) { val candidate="blob-${Random.nextLong().toULong().toString(16)}-${Random.nextLong().toULong().toString(16)}"; if(files.info("$directory/$candidate")==null)name=candidate } }

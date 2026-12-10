@@ -56,6 +56,23 @@ class StorageRuntimeTest {
             assertFailsWith<IoLimitException>{reopened.put("large",ByteArray(5))}
         }finally{reopened.close()}
     }
+    @Test fun evictionRemovesSeveralOldEntriesAndKeepsTheMostRecentlyReadBlob()=runTest {
+        val application=app();val limits=CacheLimits(entries=4,blobBytes=6,totalBytes=8)
+        val cache=OfflineCache.open(application,limits=limits)
+        try {
+            cache.put("a",byteArrayOf(1,2),nowMillis=1)
+            cache.put("b",byteArrayOf(3,4),nowMillis=2)
+            cache.put("c",byteArrayOf(5,6),nowMillis=3)
+            assertContentEquals(byteArrayOf(1,2),cache.get("a",nowMillis=4)?.bytes)
+            cache.put("large",ByteArray(6){7},nowMillis=5)
+            assertNull(cache.get("b",nowMillis=6));assertNull(cache.get("c",nowMillis=6))
+            assertContentEquals(byteArrayOf(1,2),cache.get("a",nowMillis=6)?.bytes)
+            assertContentEquals(ByteArray(6){7},cache.get("large",nowMillis=6)?.bytes)
+        } finally { cache.close() }
+        val reopened=OfflineCache.open(application,limits=limits)
+        try { assertContentEquals(ByteArray(6){7},reopened.get("large",nowMillis=7)?.bytes);assertNull(reopened.get("b",nowMillis=7)) }
+        finally { reopened.close() }
+    }
     @Test fun closeCancelsAndJoinsTransactionAndBorrowedCacheInput()=runTest {
         val database=KeyValueDatabase.open(app());val entered=CompletableDeferred<Unit>();val stopped=CompletableDeferred<Unit>()
         val writing=launch{database.transaction{put("uncommitted",byteArrayOf(1));entered.complete(Unit);try{awaitCancellation()}finally{stopped.complete(Unit)}}}
