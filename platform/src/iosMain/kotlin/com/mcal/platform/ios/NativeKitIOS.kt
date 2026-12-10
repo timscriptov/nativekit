@@ -1,0 +1,172 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.experimental.ExperimentalNativeApi::class)
+package com.mcal.platform.ios
+
+import com.mcal.input.*
+import com.mcal.lifecycle.*
+import com.mcal.platform.*
+import com.mcal.rhi.*
+import com.mcal.text.*
+import com.mcal.ui.geometry.UiInsets
+import com.mcal.ui.input.UiInputController
+import com.mcal.ui.render.TextEngineUiTextMeasurer
+import com.mcal.ui.renderer.GraphicsCanvas
+import com.mcal.ui.runtime.UiScene
+import kotlinx.cinterop.*
+import kotlinx.coroutines.*
+import platform.CoreGraphics.CGRectMake
+import platform.Foundation.*
+import platform.QuartzCore.CADisplayLink
+import platform.UIKit.*
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
+import platform.posix.*
+
+/** SDK entrypoint for its generated UIApplication launcher. All methods belong to UIKit's main thread. */
+public object NativeKitIOS {
+    public fun createController(application: NativeKitApplication): IOSWindowController = IOSWindowController(application)
+}
+
+/** The generated UIApplication delegate forwards foreground/background and termination here. */
+@ExportObjCClass
+public class IOSWindowController(private val application: NativeKitApplication) : UIViewController(nibName = null, bundle = null) {
+    private val lifecycleOwner = Lifecycle()
+    private val input = InputDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val touchDevice = DeviceId(1)
+    private val content = IOSContentView(this)
+    private var frameLink: CADisplayLink? = null
+    private var text: TextEngine? = null
+    private var scene: UiScene? = null
+    private var window: ApplicationWindow? = null
+    private var inputController: UiInputController? = null
+    private var gpu: NativeWgpuContext? = null
+    private var graphics: WgpuGraphicsDevice? = null
+    private var width = 0
+    private var height = 0
+    private var scale = 1f
+    private var created = false
+    private var closed = false
+    private var active = false
+    private var visible = false
+    private var lastTime = 0.0
+
+    override fun loadView() { view = content }
+    override fun viewDidLoad() {
+        super.viewDidLoad()
+        check(NSThread.isMainThread) { "UIKit host must start on the main thread" }
+        try { initialize() } catch (error: Throwable) { close(); throw error }
+    }
+    private fun initialize() {
+        val fonts = listOf("Inter.ttf", "JetBrainsMono-Regular.ttf", "NotoSerif.ttf", "NotoSansArabic.ttf", "NotoSansHebrew.ttf")
+            .map(::readFont)
+        val engine = NativeTextEngine.open(fonts); text = engine
+        val ui = UiScene(TextEngineUiTextMeasurer(engine) { scale }); scene = ui
+        val owner = ApplicationWindow(ui, input, scope, lifecycleOwner,
+            requestClose = { dispatch_async(dispatch_get_main_queue()) { close() } })
+        window = owner
+        inputController = UiInputController(ui, input, onBack = {
+            if (!ui.dismissModal() && !owner.onBack()) owner.close()
+        })
+        input.dispatch(InputEvent.Connected(InputDevice(touchDevice, "Touch", DeviceKind.Touch)))
+        lifecycleOwner.moveTo(LifecycleState.Created)
+        created = true; application.create(owner)
+    }
+    override fun viewDidAppear(animated: Boolean) {
+        super.viewDidAppear(animated); visible = true; syncLifecycle(); startFrames()
+    }
+    override fun viewWillDisappear(animated: Boolean) {
+        super.viewWillDisappear(animated); visible = false; stopFrames(); syncLifecycle()
+    }
+    public fun setApplicationActive(value: Boolean) {
+        check(NSThread.isMainThread); if (closed) return
+        active = value; syncLifecycle()
+        if (value && visible) startFrames() else stopFrames()
+    }
+    private fun syncLifecycle() {
+        if (!closed) lifecycleOwner.moveTo(if (!visible) LifecycleState.Created else if (active) LifecycleState.Resumed else LifecycleState.Started)
+    }
+    private fun startFrames() {
+        if (closed || !active || !visible || frameLink != null) return
+        frameLink = CADisplayLink.displayLinkWithTarget(this, NSSelectorFromString("nativeKitFrame:"))
+            .also { it.addToRunLoop(NSRunLoop.mainRunLoop, NSRunLoopCommonModes) }
+    }
+    private fun stopFrames() { frameLink?.invalidate(); frameLink = null; lastTime = 0.0 }
+    @ObjCAction public fun nativeKitFrame(link: CADisplayLink) {
+        try { drawFrame(link) } catch (error: Throwable) { println(error.stackTraceToString()); close() }
+    }
+    private fun drawFrame(link: CADisplayLink) {
+        if (closed || !active || !visible) return
+        val ui = scene ?: return
+        val dimensions = content.bounds.useContents { size.width to size.height }
+        val density = (content.window?.screen?.scale ?: UIScreen.mainScreen.scale).toFloat().coerceAtLeast(1f)
+        val w = (dimensions.first * density).toInt(); val h = (dimensions.second * density).toInt()
+        if (w <= 0 || h <= 0) return
+        if (gpu == null) {
+            val surface = WgpuSurface(WgpuSurface.Kind.UIKit, window = content.objcPtr().toLong().toULong())
+            val context = NativeWgpuContext.open(w, h, density, surface, WgpuBackend.Metal)
+            gpu = context
+            try { graphics = WgpuGraphicsDevice(context, checkNotNull(text)) }
+            catch (error: Throwable) { gpu = null; context.close(); throw error }
+        }
+        val device = checkNotNull(graphics)
+        if (width != w || height != h || scale != density) {
+            device.resize(w, h, density); width = w; height = h; scale = density
+        }
+        val seconds = if (lastTime == 0.0) 1f / 60 else (link.timestamp - lastTime).toFloat().coerceIn(0f, .05f)
+        lastTime = link.timestamp
+        inputController?.update(seconds)
+        val insets = content.safeAreaInsets.useContents {
+            UiInsets(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
+        }
+        ui.prepare(w / density, h / density, insets)
+        ui.draw(GraphicsCanvas(device.beginFrame(ui.theme.colors.surface), { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), seconds)
+        device.present()
+    }
+    internal fun touch(touch: UITouch, action: PointerAction) {
+        if (closed) return
+        val point = touch.locationInView(content)
+        point.useContents {
+            input.dispatch(InputEvent.Pointer(touchDevice, touch.objcPtr().toLong(), PointerKind.Touch, action,
+                x.toFloat(), y.toFloat(), pressure = touch.force.toFloat()))
+        }
+    }
+    public fun close() {
+        check(NSThread.isMainThread); if (closed) return
+        closed = true; stopFrames(); lifecycleOwner.moveTo(LifecycleState.Destroyed)
+        scope.cancel(); inputController?.close(); inputController = null; input.close()
+        val oldScene = scene; scene = null
+        val oldText = text; text = null
+        val oldGraphics = graphics; graphics = null
+        val oldGpu = gpu; gpu = null
+        window?.clearImageCache(); window = null
+        CoroutineScope(Dispatchers.Main.immediate).launch {
+            scope.coroutineContext[Job]?.join()
+            try { if (created) application.closed() } finally {
+                try { oldGraphics?.close() } finally {
+                    try { oldGpu?.close() } finally { try { oldScene?.close() } finally { oldText?.close() } }
+                }
+            }
+        }
+    }
+}
+
+private class IOSContentView(private val owner: IOSWindowController) : UIView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0)) {
+    init { multipleTouchEnabled = true }
+    override fun touchesBegan(touches: Set<*>, withEvent: UIEvent?) { touches.filterIsInstance<UITouch>().forEach { owner.touch(it, PointerAction.Down) } }
+    override fun touchesMoved(touches: Set<*>, withEvent: UIEvent?) { touches.filterIsInstance<UITouch>().forEach { owner.touch(it, PointerAction.Move) } }
+    override fun touchesEnded(touches: Set<*>, withEvent: UIEvent?) { touches.filterIsInstance<UITouch>().forEach { owner.touch(it, PointerAction.Up) } }
+    override fun touchesCancelled(touches: Set<*>, withEvent: UIEvent?) { touches.filterIsInstance<UITouch>().forEach { owner.touch(it, PointerAction.Cancel) } }
+}
+
+private fun readFont(name: String): ByteArray {
+    val bundle = checkNotNull(NSBundle.mainBundle.resourcePath)
+    val path = "$bundle/fonts/$name"
+    val file = checkNotNull(fopen(path, "rb")) { "NativeKit font is missing: $path" }
+    try {
+        check(fseek(file, 0, SEEK_END) == 0); val length = ftell(file)
+        require(length in 1..32L * 1024 * 1024); check(fseek(file, 0, SEEK_SET) == 0)
+        return ByteArray(length.toInt()).also { bytes -> bytes.usePinned {
+            check(fread(it.addressOf(0), 1u, bytes.size.toULong(), file) == bytes.size.toULong())
+        } }
+    } finally { fclose(file) }
+}

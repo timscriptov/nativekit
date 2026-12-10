@@ -1,8 +1,10 @@
 # Application host
 
 The SDK supplies Android, browser and Linux window hosts. Windows and macOS SDL
-hosts exist in source; their launcher packaging and iOS hosting remain under
-development. Apple host and service execution has not been validated.
+hosts exist in source; their launcher packaging remains under development.
+An initial UIKit rendering and touch host is also present in source. iOS text,
+system services, capture and accessibility are not yet wired. Apple host and
+service execution has not been validated.
 
 `ApplicationWindow.system` exposes a common service boundary. Browser hosts
 can request notification permission, show notifications, open links, select files
