@@ -36,6 +36,7 @@ final class NativeKitDocumentPicker {
     // Provider close may block. It must not block either the UI or the copy worker it unblocks.
     private final ExecutorService canceller = Executors.newSingleThreadExecutor();
     private Request current;
+    private int cancellationCloses;
     private boolean closed;
     private static final class Request {
         final long token;
@@ -44,11 +45,16 @@ final class NativeKitDocumentPicker {
         volatile InputStream stream;
         DragAndDropPermissions dragPermissions;
         Request(long token) { this.token = token; }
-        void cancel(ExecutorService canceller) {
-            if (cancelled) return;
+        boolean cancel(ExecutorService canceller, Handler main, Runnable finished) {
+            if (cancelled) return false;
             cancelled = true;
             InputStream value = stream;
-            if (value != null) canceller.execute(() -> { try { value.close(); } catch (Exception ignored) { } });
+            if (value == null) return false;
+            canceller.execute(() -> {
+                try { value.close(); } catch (Exception ignored) { }
+                finally { main.post(finished); }
+            });
+            return true;
         }
     }
     private static final class Item {
@@ -65,7 +71,7 @@ final class NativeKitDocumentPicker {
             case DragEvent.ACTION_DRAG_STARTED:
                 return event.getClipDescription() != null;
             case DragEvent.ACTION_DROP:
-                if (closed || current != null || event.getClipData() == null) return false;
+                if (closed || current != null || cancellationCloses != 0 || event.getClipData() == null) return false;
                 List<Uri> uris = new ArrayList<>();
                 ClipData clip = event.getClipData();
                 if (clip.getItemCount() > MAX_FILES) return false;
@@ -83,7 +89,7 @@ final class NativeKitDocumentPicker {
         }
     }
     void request(long token, boolean multiple, String[] types) {
-        if (closed || current != null || token <= 0) throw new IllegalStateException("Picker is unavailable or busy");
+        if (closed || current != null || cancellationCloses != 0 || token <= 0) throw new IllegalStateException("Picker is unavailable or busy");
         Request request = new Request(token); current = request;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType(types.length == 1 ? types[0] : "*/*")
@@ -156,14 +162,17 @@ final class NativeKitDocumentPicker {
     }
     void cancel(long token) {
         if (current != null && current.token == token) {
-            current.cancel(canceller);
+            cancelRequest(current);
         }
+    }
+    private void cancelRequest(Request request) {
+        if (request.cancel(canceller, main, () -> cancellationCloses--)) cancellationCloses++;
     }
     void close() {
         if (closed) return;
         closed = true;
         activity.getWindow().getDecorView().setOnDragListener(null);
-        if (current != null) current.cancel(canceller);
+        if (current != null) cancelRequest(current);
         current = null;
         // The copy sentinel runs after copy/cleanup was posted. The cancellation sentinel
         // runs after every potentially blocking provider close before reporting joined.
