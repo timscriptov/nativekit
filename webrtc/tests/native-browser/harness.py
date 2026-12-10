@@ -12,6 +12,8 @@ import pathlib
 import platform
 import re
 import secrets
+import selectors
+import signal
 import statistics
 import struct
 import subprocess
@@ -555,18 +557,97 @@ def make_handler(coordinator, module, token, module_sha):
     return Handler
 
 
+class ChromeStderr:
+    # Drain continuously so Chrome cannot block on its stderr pipe. Inspect at most
+    # 256KiB, retaining only fixed category names/counters, never raw output or lines.
+    LIMIT = 256 * 1024
+    MARKERS = {
+        "DiskQuota": (b"disk quota exceeded", b"edquot"),
+        "StorageSpace": (b"no space left on device", b"enospc"),
+        "SharedMemory": (b"shared_memory_posix", b"shared memory file", b"/dev/shm"),
+        "Allocation": (b"out of memory", b"cannot allocate memory", b"allocation failed", b"bad_alloc"),
+        "ProfileLock": (b"processsingleton", b"singletonlock", b"profile appears to be in use"),
+        "Sandbox": (b"no usable sandbox", b"running as root without --no-sandbox", b"sandbox_linux"),
+        "Display": (b"missing x server", b"missing $display", b"ozone_platform_x11"),
+        "GpuProcess": (b"gpu process exited", b"gpu_process_host", b"viz_main_impl"),
+        "GraphicsBackend": (b"vulkan", b"swiftshader", b"egl initialization", b"angle display"),
+        "Loader": (b"error while loading shared libraries", b"symbol lookup error"),
+        "LaunchConfiguration": (b"unrecognized command line", b"unknown option", b"file descriptors are not open"),
+        "FatalCheck": (b"check failed", b"fatal:", b"received signal", b"segmentation fault", b"trace/breakpoint trap"),
+        "Permission": (b"permission denied", b"operation not permitted"),
+        "Dbus": (b"dbus", b"d-bus"),
+        "WebRtc": (b"webrtc", b"peerconnection"),
+    }
+    def __init__(self, stream):
+        self.stream, self.lock, self.stop = stream,threading.Lock(),threading.Event()
+        self.hints = set()
+        self.bytes_read = self.bytes_scanned = 0
+        self.read_failed = False
+        self.thread = threading.Thread(target=self.read,name="interop-chrome-stderr",daemon=True)
+        self.thread.start()
+    def read(self):
+        carry = b""
+        try:
+            os.set_blocking(self.stream.fileno(),False)
+            with selectors.DefaultSelector() as selector:
+                selector.register(self.stream,selectors.EVENT_READ)
+                while not self.stop.is_set():
+                    if not selector.select(.1): continue
+                    try: chunk = os.read(self.stream.fileno(),4096)
+                    except BlockingIOError: continue
+                    if not chunk: break
+                    with self.lock:
+                        self.bytes_read = min(self.bytes_read+len(chunk),2**31-1)
+                        remaining = self.LIMIT-self.bytes_scanned
+                        if remaining > 0:
+                            inspected = chunk[:remaining].lower()
+                            scan = carry+inspected
+                            for label,markers in self.MARKERS.items():
+                                if any(marker in scan for marker in markers): self.hints.add(label)
+                            self.bytes_scanned += len(inspected)
+                            carry = scan[-256:] if self.bytes_scanned < self.LIMIT else b""
+        except BaseException:
+            with self.lock: self.read_failed = True
+        finally:
+            carry = b""
+            self.stream.close()
+    def finish(self):
+        self.thread.join(1) # A closed Chrome normally supplies EOF immediately.
+        if self.thread.is_alive():
+            self.stop.set() # Do not wait on a descendant retaining the pipe forever.
+            self.thread.join(2)
+        return not self.thread.is_alive()
+    def snapshot(self):
+        with self.lock:
+            return dict(stderrCategoryHints=sorted(self.hints),stderrBytesDrained=self.bytes_read,
+                        stderrBytesScanned=self.bytes_scanned,stderrScanLimitBytes=self.LIMIT,
+                        stderrScanTruncated=self.bytes_read>self.bytes_scanned,stderrReadFailed=self.read_failed)
+
+
+def chrome_exit(code):
+    # Exit observed before cleanup is kept separate from our expected SIGTERM/SIGKILL.
+    value = dict(exitCode=code,kind="running" if code is None else "normal-exit" if code == 0 else "signal" if code < 0 else "nonzero-exit")
+    if code is not None and code < 0:
+        try: value["signal"] = signal.Signals(-code).name
+        except ValueError: value["signal"] = "OtherSignal"
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description="Root-owned local-only native/Chrome interoperability gate")
     for key in ("native-runtime","native-sha256","resources-jar","resources-sha256","stage-directory","source-module","module-sha256","report"):
         parser.add_argument("--"+key,required=True)
     parser.add_argument("--chrome",help="Optional installed Chrome executable; root invokes this explicit owned launch")
     args = parser.parse_args()
-    # Discard arbitrary native/browser backend diagnostics at OS-fd level. Only our sanitized
+    # Discard arbitrary native backend diagnostics at OS-fd level. Chrome stderr is
+    # privately reduced to fixed bounded category hints, never echoed. Only sanitized
     # JSON status uses this saved stream, so SDP/ICE/credentials cannot enter console logs.
     output = os.fdopen(os.dup(1),"w",buffering=1)
     null = os.open(os.devnull,os.O_WRONLY)
     os.dup2(null,1); os.dup2(null,2); os.close(null)
     report, server, thread, coordinator, browser, profile = dict(status="failed"),None,None,None,None,None
+    chrome_stderr = None
+    observed_chrome_exit = None
     start = time.monotonic()
     try:
         require(pathlib.Path(args.report).is_absolute(),"ReportPathMustBeAbsolute")
@@ -590,11 +671,16 @@ def main():
             browser = subprocess.Popen([str(chrome),"--headless=new","--no-sandbox","--autoplay-policy=no-user-gesture-required","--mute-audio",
                 "--disable-background-networking","--disable-sync","--disable-component-update","--no-first-run","--no-default-browser-check",
                 "--disable-background-timer-throttling","--disable-renderer-backgrounding","--disable-features=WebRtcHideLocalIpsWithMdns",
-                "--user-data-dir="+profile.name,url],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                "--user-data-dir="+profile.name,url],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,bufsize=0)
+            chrome_stderr = ChromeStderr(browser.stderr)
         deadline = time.monotonic()+180
         while not coordinator.done.wait(.1):
             require(time.monotonic()<deadline,"OverallDeadline")
-            require(browser is None or browser.poll() is None,"ChromeExited")
+            if browser is not None:
+                code = browser.poll()
+                if code is not None:
+                    observed_chrome_exit = code
+                    raise GateError("ChromeExited")
             session = coordinator.session
             require(session is None or not session.failure,session.failure if session else "NativeWorkerFailed")
         require(coordinator.failure is None,coordinator.failure or "BrowserFailure")
@@ -619,6 +705,10 @@ def main():
             try: coordinator.close()
             except BaseException as error: cleanup.append(safe_error(error))
         if browser:
+            before_cleanup = observed_chrome_exit if observed_chrome_exit is not None else browser.poll()
+            report["chromeDiagnostic"] = dict(beforeCleanup=chrome_exit(before_cleanup),
+                observedExitBeforeHarnessCleanup=before_cleanup is not None,
+                inheritedLoaderOverrides={name:bool(os.environ.get(name)) for name in ("LD_PRELOAD","LD_LIBRARY_PATH")})
             try:
                 if browser.poll() is None: browser.terminate()
                 try: browser.wait(5)
@@ -627,6 +717,12 @@ def main():
                     try: browser.wait(5)
                     except subprocess.TimeoutExpired: cleanup.append("ChromeJoinDeadline")
             except BaseException as error: cleanup.append(safe_error(error))
+            report["chromeDiagnostic"]["afterCleanup"] = chrome_exit(browser.poll())
+            if chrome_stderr:
+                if not chrome_stderr.finish(): cleanup.append("ChromeStderrJoinDeadline")
+                report["chromeDiagnostic"].update(chrome_stderr.snapshot())
+            elif browser.stderr:
+                browser.stderr.close()
         if profile:
             try: profile.cleanup()
             except BaseException: cleanup.append("ChromeProfileCleanup")
