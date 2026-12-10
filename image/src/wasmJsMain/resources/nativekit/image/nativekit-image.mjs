@@ -1,5 +1,10 @@
 // Each sequence has one bounded worker and one Rust decoder handle. Calls are serialized by Kotlin.
 export function beginImage(bytes, limits) {
+  if (!(bytes instanceof Int8Array) || !Array.isArray(limits) || limits.length !== 5 ||
+      !limits.every(Number.isSafeInteger) || limits[0] < 1 || limits[0] > 268435456 ||
+      limits[1] < 1 || limits[1] > 2147483648 || limits[2] < 1 || limits[2] > 32768 ||
+      limits[3] < 1 || limits[3] > 100000 || limits[4] < 1 || limits[4] > 2147483647 ||
+      bytes.byteLength < 1 || bytes.byteLength > limits[0]) throw new RangeError('Invalid image limits');
   const worker = new Worker(new URL('./nativekit-image-worker.mjs', import.meta.url), {type: 'module'});
   let serial = 0, closed = false;
   const pending = new Map();
