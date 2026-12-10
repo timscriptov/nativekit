@@ -45,7 +45,7 @@ internal class GtkTextInput(private val host: GtkNative) : UiTextInput {
     }
     private fun start() {
         if (session != 0uL || !active || key == null || readOnly) return
-        val purpose = if (sensitive) NK_GTK_IME_PASSWORD else NK_GTK_IME_TEXT
+        val purpose = (if (sensitive) NK_GTK_IME_PASSWORD else NK_GTK_IME_TEXT).toInt()
         val hints = if (sensitive) NK_GTK_IME_NO_PREDICTION.toUInt() else 0u
         session = nk_gtk_host_ime_start(host.pointer, purpose, hints)
         check(session != 0uL) { "Cannot start GTK input method" }
