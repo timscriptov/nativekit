@@ -19,6 +19,7 @@ private fun fonts():List<ByteArray> {
 class TextRuntimeTest {
     @Test fun ownership()=runBlocking{TextRuntimeContract(fonts()).enginesSurviveFactoryCloseAndDisposeTheirLayouts()}
     @Test fun visualMovement()=runBlocking{TextRuntimeContract(fonts()).visualCaretMovementUsesGraphemesAndWrappedBidiGeometry()}
+    @Test fun attributedAttachments()=runBlocking{TextRuntimeContract(fonts()).attributedFontsAndInlineAttachmentsShareNativeAndWasmGeometry()}
     @Test fun shaping()=runBlocking{TextRuntimeContract(fonts()).unicodeShapingCaretsRtlAndOwnedPixelsUseOneApi()}
     @Test fun creationFailure()=runBlocking{TextRuntimeContract(fonts()).failedCreationDoesNotDisposeTheFactoryOrAnotherEngine()}
     @Test fun siblingEngines()=runBlocking{TextRuntimeContract(fonts()).convenienceFactoriesAndSiblingEnginesHaveIndependentLifetimes()}

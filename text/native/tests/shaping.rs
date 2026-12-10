@@ -152,3 +152,33 @@ fn wrapped_lines_and_crlf_keep_utf16_offsets_and_empty_last_line() {
     assert_eq!(empty.metrics.lines, 1);
     assert_eq!(empty.caret(99, 1).offset, 0);
 }
+
+#[test]
+fn attributed_fonts_match_whole_run_shaping_and_attachments_wrap_before_placement() {
+    let mut engine=fonts();let style=TextStyle::default();
+    let options=TextLayoutOptions{font_runs:vec![TextFontRun{start:0,end:6,family:Some("serif".into()),weight:Some(700),italic:Some(true)}],attachments:vec![]};
+    let attributed=engine.layout_with_options("office","sans",style,&options).unwrap();
+    let standalone=engine.layout("office","serif",TextStyle{weight:700,italic:1,..style}).unwrap();
+    assert!((attributed.metrics.width-standalone.metrics.width).abs()<0.01);
+    assert_eq!(attributed.glyphs.iter().map(|g|g.id).collect::<Vec<_>>(),standalone.glyphs.iter().map(|g|g.id).collect::<Vec<_>>());
+    let a=engine.layout("a","sans",style).unwrap().metrics.width;
+    let emoji=TextLayoutOptions{font_runs:vec![],attachments:vec![TextInlineAttachment{start:1,end:12,width:34.,height:27.,baseline:None}]};
+    let wrapped=engine.layout_with_options("a👨‍👩‍👧‍👦b","sans",TextStyle{width:a+33.,wrap:1,..style},&emoji).unwrap();
+    assert_eq!(wrapped.text,"a👨‍👩‍👧‍👦b");assert_eq!(wrapped.boundaries,[0,1,12,13]);assert_eq!(wrapped.attachments.len(),1);
+    let image=wrapped.attachments[0];assert!((image.width-34.).abs()<0.01);assert_eq!((image.start,image.end),(1,12));
+    assert!(image.y>wrapped.caret(0,1).y);assert!(wrapped.caret(1,1).height>=27.);
+    assert!(wrapped.glyphs.iter().all(|glyph|glyph.end<=1||glyph.start>=12));
+    assert!(wrapped.selection(1,12).iter().any(|rect|(rect.width-34.).abs()<0.01));
+    let rtl=engine.layout_with_options("אב😀ג","sans",style,&TextLayoutOptions{font_runs:vec![],attachments:vec![TextInlineAttachment{start:2,end:4,width:23.,height:18.,baseline:Some(15.)}]}).unwrap();
+    assert!(rtl.caret(2,1).x>rtl.caret(4,0).x);assert!((rtl.attachments[0].width-23.).abs()<0.01);
+}
+#[test]
+fn options_reject_split_overlapping_and_nonfinite_ranges_before_shaping() {
+    let mut engine=fonts();let style=TextStyle::default();
+    for options in [
+        TextLayoutOptions{font_runs:vec![TextFontRun{start:1,end:2,family:None,weight:None,italic:Some(true)}],attachments:vec![]},
+        TextLayoutOptions{font_runs:vec![],attachments:vec![TextInlineAttachment{start:0,end:2,width:f32::NAN,height:20.,baseline:None}]},
+        TextLayoutOptions{font_runs:vec![],attachments:vec![TextInlineAttachment{start:0,end:1,width:20.,height:20.,baseline:None}]},
+    ]{assert!(engine.layout_with_options("a\u{301}","sans",style,&options).is_err())}
+    assert!(engine.layout_with_options("ok","sans",style,&TextLayoutOptions::default()).is_ok());
+}

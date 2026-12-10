@@ -3,7 +3,7 @@
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 plugins { alias(libs.plugins.kotlin.multiplatform) }
 kotlin {
-    sourceSets.commonMain.dependencies { implementation(libs.coroutines) }
+    sourceSets.commonMain.dependencies { implementation(libs.coroutines); implementation(libs.serialization.json) }
     sourceSets.commonTest.dependencies { implementation(libs.coroutines.test) }
     sourceSets.matching{it.name=="wasmJsMain"}.configureEach{dependencies{implementation(libs.kotlinx.browser)}}
     if (targets.withType<KotlinNativeTarget>().isNotEmpty()) {

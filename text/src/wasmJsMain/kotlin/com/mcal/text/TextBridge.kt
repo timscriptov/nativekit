@@ -17,6 +17,8 @@ internal external interface TextBitmapValue:JsAny { val width:Int;val height:Int
 internal external interface TextBridge:JsAny {
     fun addFont(bytes:Int8Array):TextReply
     fun layout(text:Int8Array,family:Int8Array,style:JsArray<JsNumber>):TextReply
+    fun layoutOptions(text:Int8Array,family:Int8Array,style:JsArray<JsNumber>,options:Int8Array):TextReply
+    fun attachments(low:Int,high:Int):TextReply
     fun glyphs(low:Int,high:Int):TextReply
     fun boundaries(low:Int,high:Int):TextReply
     fun caret(low:Int,high:Int,offset:Int,affinity:Int):TextReply
@@ -44,3 +46,5 @@ internal fun closeLateRuntime(pending:Promise<TextRuntimeBridge>):Unit=js("{pend
 internal fun checkText(reply:TextReply):TextReply {if(reply.status!=0)throw TextEngineException(reply.status,reply.message);return reply}
 internal fun textStyle(size:Float,lineHeight:Float,scale:Float,width:Float,weight:Int,italic:Int,wrap:Int):JsArray<JsNumber> =
     js("[size,lineHeight,scale,width,weight,italic,wrap]")
+
+internal fun supportsTextOptions(bridge:TextBridge):Boolean=js("typeof bridge.layoutOptions === 'function' && typeof bridge.attachments === 'function'")

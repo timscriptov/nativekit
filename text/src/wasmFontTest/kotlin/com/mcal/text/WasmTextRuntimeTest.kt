@@ -16,6 +16,7 @@ private suspend fun contract():TextRuntimeContract = TextRuntimeContract(listOf(
 class WasmTextRuntimeTest {
     @Test fun ownership()=runTest{contract().enginesSurviveFactoryCloseAndDisposeTheirLayouts()}
     @Test fun visualMovement()=runTest{contract().visualCaretMovementUsesGraphemesAndWrappedBidiGeometry()}
+    @Test fun attributedAttachments()=runTest{contract().attributedFontsAndInlineAttachmentsShareNativeAndWasmGeometry()}
     @Test fun shaping()=runTest{contract().unicodeShapingCaretsRtlAndOwnedPixelsUseOneApi()}
     @Test fun creationFailure()=runTest{contract().failedCreationDoesNotDisposeTheFactoryOrAnotherEngine()}
     @Test fun siblingEngines()=runTest{contract().convenienceFactoriesAndSiblingEnginesHaveIndependentLifetimes()}

@@ -26,15 +26,18 @@ internal class WasmTextEngine(private var bridge:TextBridge?):TextEngine {
     private val layouts=mutableSetOf<WasmLayout>()
     private fun alive():TextBridge=checkNotNull(bridge){"Text engine is closed"}
     override fun addFont(bytes:ByteArray){val calls=alive();require(bytes.isNotEmpty());checkText(calls.addFont(bytes.toInt8Array()))}
-    override fun layout(text:String,style:TextStyle):TextLayout {
+    override fun layout(text:String,style:TextStyle):TextLayout=layout(text,style,TextLayoutOptions())
+    override fun layout(text:String,style:TextStyle,options:TextLayoutOptions):TextLayout {
         val calls=alive()
-        val reply=checkText(calls.layout(text.encodeToByteArray(throwOnInvalidSequence=true).toInt8Array(),
-            style.family.encodeToByteArray(throwOnInvalidSequence=true).toInt8Array(),
-            textStyle(style.size,style.lineHeight,style.scale,style.width ?: 0f,style.weight,if(style.italic)1 else 0,style.wrap.ordinal)))
+        val input=text.encodeToByteArray(throwOnInvalidSequence=true).toInt8Array()
+        val family=style.family.encodeToByteArray(throwOnInvalidSequence=true).toInt8Array()
+        val format=textStyle(style.size,style.lineHeight,style.scale,style.width ?: 0f,style.weight,if(style.italic)1 else 0,style.wrap.ordinal)
+        if(!options.isEmpty&&!supportsTextOptions(calls))throw TextEngineException(-7,"Wasm text runtime has no attributed/attachment layout capability")
+        val reply=checkText(if(options.isEmpty)calls.layout(input,family,format)else calls.layoutOptions(input,family,format,options.encode().toInt8Array()))
         try {
             val info=checkNotNull(reply.metrics)
             val metrics=TextMetrics(info.width,info.height,info.lineCount,info.glyphCount,info.utf16Length)
-            return WasmLayout(text,style,metrics,info.boundaryCount,reply.low,reply.high).also{layouts+=it}
+            return WasmLayout(text,style,metrics,info.boundaryCount,reply.low,reply.high,options.attachments.isNotEmpty()).also{layouts+=it}
         }catch(error:Throwable){
             try{checkText(calls.release(reply.low,reply.high))}catch(cleanup:Throwable){if(cleanup!==error)error.addSuppressed(cleanup)}
             throw error
@@ -57,13 +60,19 @@ internal class WasmTextEngine(private var bridge:TextBridge?):TextEngine {
         try{checkText(calls.close())}finally{bridge=null;layouts.forEach{it.discard()};layouts.clear()}
     }
     private inner class WasmLayout(override val text:String,override val style:TextStyle,override val metrics:TextMetrics,
-        private val boundaryCount:Int,val low:Int,val high:Int):TextLayout {
+        private val boundaryCount:Int,val low:Int,val high:Int,private val hasAttachments:Boolean):TextLayout {
         val owner:WasmTextEngine get()=this@WasmTextEngine
         private var disposed=false
         private var glyphCache:List<TextGlyph>?=null
         private var boundaryCache:List<Int>?=null
         fun live(){alive();check(!disposed){"Text layout is closed"}}
         fun discard(){disposed=true;glyphCache=null;boundaryCache=null}
+        override val attachments:List<TextPlacedAttachment> get(){
+            live();if(!hasAttachments)return emptyList()
+            val reply=checkText(alive().attachments(low,high));val ints=reply.integers.toIntArray();val positions=reply.positions.toFloatArray()
+            check(ints.size%3==0&&ints.size/3<=2048&&positions.size==ints.size/3*4)
+            return List(ints.size/3){i->TextPlacedAttachment(ints[i*3],ints[i*3+1],ints[i*3+2],TextRect(positions[i*4],positions[i*4+1],positions[i*4+2],positions[i*4+3]))}
+        }
         override val glyphs:List<TextGlyph> get(){
             live();return glyphCache ?: run{
                 val reply=checkText(alive().glyphs(low,high));check(reply.integers.length==metrics.glyphCount*4 && reply.positions.length==metrics.glyphCount*2)

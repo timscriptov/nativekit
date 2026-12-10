@@ -1,0 +1,17 @@
+nk_text_abi_version
+nk_text_last_error
+nk_text_create
+nk_text_destroy
+nk_text_add_font
+nk_text_layout
+nk_text_layout_options
+nk_text_layout_destroy
+nk_text_metrics
+nk_text_glyphs
+nk_text_boundaries
+nk_text_caret
+nk_text_hit
+nk_text_selection
+nk_text_attachments
+nk_text_glyph
+nk_text_raster

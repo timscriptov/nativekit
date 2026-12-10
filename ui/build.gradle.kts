@@ -7,6 +7,7 @@ kotlin.sourceSets.getByName("commonMain").dependencies {
     api(project(":lifecycle"))
     api(project(":savedstate"))
     implementation(project(":localization"))
+    implementation(libs.atomicfu)
     api(project(":emoji"))
 }
 

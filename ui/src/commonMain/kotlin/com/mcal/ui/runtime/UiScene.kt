@@ -264,6 +264,11 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     private val emojiText=com.mcal.ui.render.UiEmojiText(measurer)
     private val measurer = UiTextCache(emojiText)
     public var emojiImages:(com.mcal.emoji.Emoji)->com.mcal.ui.widget.UiImage?={null}
+        set(value) {
+            field=value
+            emojiText.images=value
+            if(!composing)invalidateFontMetrics() else layoutDirty=true
+        }
     public var onTextFieldFocus:(String?)->Unit={}
 
     private val tooltipPresenter = UiTooltipPresenter(this.measurer)

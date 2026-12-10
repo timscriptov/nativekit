@@ -295,6 +295,65 @@ pub unsafe extern "C" fn nk_text_layout(
     })
 }
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_text_layout_options(
+    ctx: u64,
+    text: *const u8,
+    length: usize,
+    family: *const u8,
+    family_length: usize,
+    style: *const TextStyle,
+    options: *const u8,
+    options_length: usize,
+    out: *mut u64,
+) -> i32 {
+    context(ctx, false, |state| {
+        output(out)?;
+        unsafe { out.write(0) };
+        if state.layouts.values().filter(|l| l.owner == ctx).count() >= 4096
+            || state
+                .layouts
+                .values()
+                .filter(|l| l.owner == ctx)
+                .map(|l| l.value.text.len())
+                .sum::<usize>()
+                + length
+                > 8 * 1024 * 1024
+        {
+            return Err(arg("Layout capacity exceeded"));
+        }
+        let text = unsafe { string(text, length, 262144)? };
+        let family = unsafe { string(family, family_length, 256)? };
+        let style = if style.is_null() {
+            TextStyle::default()
+        } else {
+            (unsafe { input(style, 1)? })[0]
+        };
+        let options=unsafe{string(options,options_length,262144)}?;
+        let options:TextLayoutOptions=serde_json::from_str(options).map_err(|error|arg(error.to_string()))?;
+        let layout = state
+            .contexts
+            .get_mut(&ctx)
+            .unwrap()
+            .engine
+            .layout_with_options(text, family, style, &options)
+            .map_err(arg)?;
+        let id = state.id()?;
+        state.layouts.insert(
+            id,
+            Layout {
+                owner: ctx,
+                value: layout,
+            },
+        );
+        unsafe { out.write(id) };
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_text_attachments(ctx:u64,layout:u64,out:*mut TextPlacedAttachment,capacity:usize,written:*mut usize)->i32{
+    context(ctx,false,|state|{let layout=state.layout(ctx,layout)?;unsafe{copy(&layout.value.attachments,out,capacity,written)}})
+}
+#[unsafe(no_mangle)]
 pub extern "C" fn nk_text_layout_destroy(ctx: u64, layout: u64) -> i32 {
     context(ctx, true, |state| {
         state.layout(ctx, layout)?;

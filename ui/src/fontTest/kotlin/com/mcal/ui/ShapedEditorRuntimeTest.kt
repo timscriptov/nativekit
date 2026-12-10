@@ -5,6 +5,8 @@ import com.mcal.text.*
 import com.mcal.ui.input.UiKey
 import com.mcal.ui.platform.testTag
 import com.mcal.ui.render.TextEngineUiTextMeasurer
+import com.mcal.ui.render.UiEmojiText
+import com.mcal.ui.widget.UiImage
 import com.mcal.ui.runtime.*
 import com.mcal.ui.theme.UiTextStyle
 import kotlinx.cinterop.*
@@ -59,4 +61,22 @@ class ShapedEditorRuntimeTest {
             } finally { ui.close() }
         }
     }
+    @Test fun sdkEmojiImagesUseTheEngineAttachmentAdvanceAndOriginalSourceOffsets() {
+        NativeTextEngine.open(testFonts()).use { engine ->
+            val emoji=UiEmojiText(TextEngineUiTextMeasurer(engine))
+            emoji.images={UiImage("emoji/${it.id}",it.asset.width,it.asset.height)}
+            val style=UiTextStyle(20f,28f)
+            val source="a👨‍👩‍👧‍👦b"
+            val layout=assertNotNull(emoji.editingLayout(source,style,50f,false,TextLayoutOptions(fontRuns=listOf(TextFontRun(0,1,italic=true)))))
+            try {
+                assertEquals(source,layout.text)
+                assertEquals(listOf(0,1,12,13),layout.graphemeBoundaries)
+                val image=layout.inlineImages.single()
+                assertEquals(22.4f,image.placement.bounds.width,.01f)
+                assertEquals(1,image.placement.start);assertEquals(12,image.placement.end)
+                assertTrue(layout.glyphs.none{it.start<12&&it.end>1})
+            } finally {layout.close()}
+        }
+    }
+
 }

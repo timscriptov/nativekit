@@ -83,19 +83,37 @@ export function createTextEngine(module, locale = "en") {
             new Uint8Array(api.memory.buffer, pointer, bytes.length).set(bytes);
             call(() => api.nk_text_add_font(context, pointer, bytes.length, out));
         },
-        layout(text, family, style) {
+        layout(text, family, style, options = null) {
             text = input(text, 262144); family = input(family, 256);
-            const offset = align8(text.length + family.length), pointer = workspace(offset + 40), format = pointer + offset, out = format + 32;
+            if (options !== null) {
+                options = input(options, 262144);
+                if (typeof api.nk_text_layout_options !== 'function' || typeof api.nk_text_attachments !== 'function') throw new TextKernelError(-7, 'Attributed/attachment text layout is unavailable');
+            }
+            const optionBytes = options?.length ?? 0;
+            const offset = align8(text.length + family.length + optionBytes), pointer = workspace(offset + 40), format = pointer + offset, out = format + 32;
             let data = view();
+            if (options !== null) new Uint8Array(api.memory.buffer, pointer + text.length + family.length, optionBytes).set(options);
             new Uint8Array(api.memory.buffer, pointer, text.length).set(text);
             new Uint8Array(api.memory.buffer, pointer + text.length, family.length).set(family);
             for (let i = 0; i < 4; i++) data.setFloat32(format + i * 4, style[i], true);
             for (let i = 4; i < 7; i++) data.setUint32(format + i * 4, style[i], true);
             data.setUint32(format + 28, 0, true);
-            call(() => api.nk_text_layout(context, pointer, text.length, pointer + text.length, family.length, format, out));
+            if (options === null) call(() => api.nk_text_layout(context, pointer, text.length, pointer + text.length, family.length, format, out));
+            else call(() => api.nk_text_layout_options(context, pointer, text.length, pointer + text.length, family.length, format, pointer + text.length + family.length, optionBytes, out));
             const handle = view().getBigUint64(out, true);
             try { return {handle, metrics: metadata(handle)}; }
             catch (error) { if (!failed) call(() => api.nk_text_layout_destroy(context, handle)); throw error; }
+        },
+        attachments(handle) {
+            if(typeof api.nk_text_attachments !== 'function')throw new TextKernelError(-7,'Text attachment query is unavailable');
+            const query=workspace(4);call(()=>api.nk_text_attachments(context,handle,0,0,query));
+            const count=integer(view().getUint32(query,true),2048);
+            const pointer=records(handle,count,32,(id,out,capacity,written)=>api.nk_text_attachments(context,id,out,capacity,written));
+            const data=view(),integers=new Int32Array(count*3),positions=new Float32Array(count*4);
+            for(let i=0;i<count;i++){const at=pointer+i*32;
+                for(let j=0;j<3;j++)integers[i*3+j]=data.getInt32(at+j*4,true);
+                for(let j=0;j<4;j++)positions[i*4+j]=data.getFloat32(at+16+j*4,true);
+            }return {integers,positions};
         },
         glyphs(handle) {
             const count = metadata(handle).glyphCount;

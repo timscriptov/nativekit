@@ -14,6 +14,9 @@ internal class UiTextCache(private val delegate: UiTextMeasurer) : UiTextMeasure
     override fun editingLayout(text: String, style: UiTextStyle, width: Float?, singleLine: Boolean): UiTextLayout? =
         delegate.editingLayout(text, style, width, singleLine)
 
+    override fun editingLayout(text: String, style: UiTextStyle, width: Float?, singleLine: Boolean, options: com.mcal.text.TextLayoutOptions): UiTextLayout? =
+        delegate.editingLayout(text, style, width, singleLine, options)
+
     override fun inkBounds(text: String, style: UiTextStyle): UiRect? {
         val key = Key(text, style)
         if (ink.containsKey(key)) return ink[key]

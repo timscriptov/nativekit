@@ -7,6 +7,7 @@ use std::{
     sync::Arc,
 };
 use unicode_segmentation::UnicodeSegmentation;
+use crate::{TextLayoutOptions,TextPlacedAttachment};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -121,6 +122,7 @@ pub struct TextLayout {
     pub glyphs: Vec<TextGlyph>,
     pub boundaries: Vec<u32>,
     pub scale: f32,
+    pub attachments: Vec<TextPlacedAttachment>,
     clusters: Vec<Cluster>,
     lines: Vec<Line>,
     carets: Vec<[TextCaret; 2]>,
@@ -184,6 +186,10 @@ impl TextEngine {
         family: &str,
         style: TextStyle,
     ) -> Result<TextLayout, String> {
+        self.layout_with_options(text,family,style,&TextLayoutOptions::default())
+    }
+    pub fn layout_with_options(&mut self,source_text:&str,family:&str,style:TextStyle,options:&TextLayoutOptions)->Result<TextLayout,String>{
+        let text=source_text;
         if text.len() > 262_144
             || text.encode_utf16().count() > 65_536
             || family.len() > 256
@@ -207,6 +213,23 @@ impl TextEngine {
         {
             return Err("Invalid text style".into());
         }
+        let prepared=options.prepare(source_text)?;
+        let mut placeholder_widths=Vec::new();
+        let mut placeholder_cache=HashMap::new();
+        for attachment in &options.attachments {
+            let run=options.font_runs.iter().find(|run|run.start<=attachment.start&&run.end>=attachment.end);
+            let mut placeholder_style=style;
+            if let Some(weight)=run.and_then(|run|run.weight){placeholder_style.weight=weight}
+            if let Some(italic)=run.and_then(|run|run.italic){placeholder_style.italic=u32::from(italic)}
+            placeholder_style.width=0.;placeholder_style.wrap=0;
+            let family=run.and_then(|run|run.family.as_deref()).unwrap_or(family);
+            let key=(family.to_owned(),placeholder_style.weight,placeholder_style.italic);
+            let width=if let Some(width)=placeholder_cache.get(&key){*width}else{
+                let width=self.layout("\u{fffc}",family,placeholder_style)?.metrics.width;
+                placeholder_cache.insert(key,width);width
+            };
+            placeholder_widths.push(width);
+        }
         let family = match family {
             "" | "sans" | "sans-serif" => fontdb::Family::SansSerif,
             "mono" | "monospace" => fontdb::Family::Monospace,
@@ -228,18 +251,27 @@ impl TextEngine {
             _ => Wrap::None,
         });
         buffer.set_size((style.width > 0.).then_some(style.width), None);
-        buffer.set_text(text, &attrs, Shaping::Advanced, None);
-        buffer.shape_until_scroll(&mut self.fonts, false);
-        let mut bytes = Vec::new();
-        let mut utf16 = Vec::new();
-        let mut count = 0u32;
-        for (byte, grapheme) in text.grapheme_indices(true) {
-            bytes.push(byte);
-            utf16.push(count);
-            count += grapheme.encode_utf16().count() as u32;
-        }
-        bytes.push(text.len());
-        utf16.push(count);
+        let text=prepared.display.as_str();
+        let spans=prepared.pieces.iter().map(|piece|{
+            let mut value=attrs.clone();
+            if let Some(index)=piece.run {
+                let run=&options.font_runs[index];
+                if let Some(family)=run.family.as_deref(){value=value.family(match family{""|"sans"|"sans-serif"=>fontdb::Family::SansSerif,"mono"|"monospace"=>fontdb::Family::Monospace,"serif"=>fontdb::Family::Serif,other=>fontdb::Family::Name(other)})}
+                if let Some(weight)=run.weight{value=value.weight(Weight(weight as u16))}
+                if let Some(italic)=run.italic{value=value.style(if italic{Style::Italic}else{Style::Normal})}
+            }
+            if let Some(index)=piece.attachment{
+                let attachment=&options.attachments[index];
+                value=value.metadata(index+1).letter_spacing((attachment.width-placeholder_widths[index])/style.size)
+                    .metrics(Metrics::new(style.size,style.line_height.max(attachment.height)));
+            }
+            (&text[piece.begin..piece.end],value)
+        }).collect::<Vec<_>>();
+        buffer.set_rich_text(spans,&attrs,Shaping::Advanced,None);
+        buffer.shape_until_scroll(&mut self.fonts,false);
+        let bytes=prepared.bytes;
+        let utf16=prepared.utf16;
+        let count=*utf16.last().unwrap();
         let floor = |byte: usize| {
             let at = bytes.partition_point(|&b| b <= byte).saturating_sub(1);
             utf16[at]
@@ -255,6 +287,7 @@ impl TextEngine {
             start += line.text().len() + line.ending().as_str().len();
         }
         let mut glyphs = Vec::new();
+        let mut attachments=Vec::new();
         let mut clusters: Vec<Cluster> = Vec::new();
         let mut cluster_index = HashMap::new();
         let mut lines = Vec::new();
@@ -288,6 +321,13 @@ impl TextEngine {
                 rtl: run.rtl,
             });
             for glyph in run.glyphs {
+                if glyph.metadata>0 {
+                    let index=glyph.metadata-1;
+                    let attachment=&options.attachments[index];
+                    if attachments.iter().any(|placed:&TextPlacedAttachment|placed.index==index as u32){return Err("Inline attachment did not shape as one object".into())}
+                    attachments.push(TextPlacedAttachment{index:index as u32,start:floor(base+glyph.start),end:ceil(base+glyph.end),reserved:0,
+                        x:glyph.x,y:attachment.baseline.map_or(run.line_top+(run.line_height-attachment.height)/2.,|baseline|run.line_y-baseline),width:glyph.w,height:attachment.height});
+                }else {
                 let physical = glyph.physical((0., run.line_y * style.scale), style.scale);
                 let id = if let Some(&id) = self.keys.get(&physical.cache_key) {
                     id
@@ -307,6 +347,7 @@ impl TextEngine {
                     start: floor(base + glyph.start),
                     end: ceil(base + glyph.end),
                 });
+                }
                 let cluster = &run.text[glyph.start..glyph.end];
                 let total = cluster.graphemes(true).count().max(1);
                 let advance = glyph.w / total as f32;
@@ -354,11 +395,12 @@ impl TextEngine {
         };
         let carets = caret_graph(&clusters, &lines, &utf16);
         Ok(TextLayout {
-            text: text.to_owned(),
+            text: source_text.to_owned(),
             metrics,
             glyphs,
             boundaries: utf16,
             scale: style.scale,
+            attachments,
             clusters,
             lines,
             carets,

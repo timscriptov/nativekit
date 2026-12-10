@@ -19,8 +19,25 @@ internal class UiEmojiText(private val base: UiTextMeasurer):UiTextMeasurer {
         val parts=runs(text);if(parts.none{it is EmojiRun.Glyph})return base.width(text,style)
         return parts.sumOf{when(it){is EmojiRun.Text->base.width(it.value,style).toDouble();is EmojiRun.Glyph->size(style).toDouble()}}.toFloat()
     }
-    override val layoutVersion: Any? get() = base.layoutVersion
-    override fun editingLayout(text:String,style:UiTextStyle,width:Float?,singleLine:Boolean):UiTextLayout? = base.editingLayout(text,style,width,singleLine)
+    internal var images: (Emoji) -> UiImage? = { null }
+    override val layoutVersion: Any? get() = base.layoutVersion to images
+    override fun editingLayout(text:String,style:UiTextStyle,width:Float?,singleLine:Boolean):UiTextLayout? =
+        editingLayout(text,style,width,singleLine,com.mcal.text.TextLayoutOptions())
+    override fun editingLayout(text:String,style:UiTextStyle,width:Float?,singleLine:Boolean,options:com.mcal.text.TextLayoutOptions):UiTextLayout? {
+        val replacements=runs(text).filterIsInstance<EmojiRun.Glyph>().mapNotNull { run ->
+            images(run.emoji)?.let { image -> run to image }
+        }
+        if(replacements.isEmpty())return base.editingLayout(text,style,width,singleLine,options)
+        val attachments=options.attachments+replacements.map { (run,_) -> com.mcal.text.TextInlineAttachment(run.start,run.end,size(style),size(style)) }
+        val sorted=attachments.sortedBy { it.start }
+        val layout=base.editingLayout(text,style,width,singleLine,options.copy(attachments=sorted)) ?: return null
+        val byRange=replacements.associate { (run,image) -> (run.start to run.end) to image }
+        return object:UiTextLayout by layout {
+            override val inlineImages:List<UiInlineImage> = layout.attachments.mapNotNull { placement ->
+                byRange[placement.start to placement.end]?.let { UiInlineImage(placement,it) }
+            }
+        }
+    }
     override fun inkBounds(text:String,style:UiTextStyle):UiRect?=if(runs(text).any{it is EmojiRun.Glyph})null else base.inkBounds(text,style)
     fun canvas(delegate:UiCanvas,images:(Emoji)->UiImage?):UiCanvas=object:UiCanvas by delegate {
         override fun textLayout(layout:UiTextLayout,x:Float,y:Float,color:Int) = delegate.textLayout(layout,x,y,color)

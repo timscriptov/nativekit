@@ -8,10 +8,12 @@ import kotlin.math.*
 public interface UiTextLayout : TextLayout {
     public val identity: Long
     public val caretGraph: TextCaretGraph
+    public val inlineImages: List<UiInlineImage> get() = emptyList()
     public fun raster(clip: TextRect, color: Int): TextBitmap
 }
 
-private object LayoutIdentities { var next = 1L }
+public data class UiInlineImage(public val placement: TextPlacedAttachment, public val image: com.mcal.ui.widget.UiImage)
+private object LayoutIdentities { val next = kotlinx.atomicfu.atomic(1L) }
 
 /** One adapter per host UI owner. Closing layouts releases their cached pixels; fonts stay borrowed. */
 public class TextEngineUiTextMeasurer(
@@ -29,10 +31,12 @@ public class TextEngineUiTextMeasurer(
     override val layoutVersion: Any get() = scale()
     override fun width(text: String, style: UiTextStyle): Float = engine.layout(text, engineStyle(style)).use { it.metrics.width }
     override fun editingLayout(text: String, style: UiTextStyle, width: Float?, singleLine: Boolean): UiTextLayout =
-        OwnedLayout(engine.layout(text, engineStyle(style, if (singleLine) null else width, singleLine)))
+        editingLayout(text, style, width, singleLine, TextLayoutOptions())
+    override fun editingLayout(text: String, style: UiTextStyle, width: Float?, singleLine: Boolean, options: TextLayoutOptions): UiTextLayout =
+        OwnedLayout(engine.layout(text, engineStyle(style, if (singleLine) null else width, singleLine), options))
 
     private inner class OwnedLayout(private val delegate: TextLayout) : UiTextLayout, TextLayout by delegate {
-        override val identity: Long = LayoutIdentities.next++
+        override val identity: Long = LayoutIdentities.next.getAndIncrement()
         override val caretGraph: TextCaretGraph by lazy { TextCaretGraph(delegate) }
         private var closed = false
         override fun raster(clip: TextRect, color: Int): TextBitmap {
