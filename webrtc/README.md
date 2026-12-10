@@ -97,3 +97,59 @@ native link, codec execution, browser loopback, STUN/TURN fixture or device/OS r
 performed by this package worker. Root compilation/integration is required. Full package
 completion requires real PCM/RGBA loopback plus loss/restart/cancellation/device tests on
 supported hosts, and the root CaptureOwner hook/native device implementation integration.
+
+## Opt-in public Kotlin runtime gates
+
+`WebRtcRuntimeConformanceTest` uses only public SDK APIs with two real peers and locally exchanged
+SDP/ICE. It configures no STUN/TURN server, signaling service, microphone, or camera. The two cases
+require actual ICE/DTLS connectivity, non-silent decoded 48 kHz PCM and decoded 64x48 RGBA color
+patterns, then exercise new ICE credentials/candidates and a new media pattern after restart.
+Caller PCM/RGBA buffers are overwritten after writes, and a retained decoded frame must remain
+owned. Producer cancel/join, idempotent peer/runtime close, reuse of a two-peer runtime budget,
+parent cancellation during live production, and fresh-runtime media reopening are covered.
+Missing codec/media capabilities fail these gates; there is no stub backend, capability skip,
+platform availability skip, or constructor-only success path.
+
+The shared test source is in `src/runtimeConformanceTest`; the small Linux/browser environment
+checks live in `src/nativeRuntimeTest` and `src/browserRuntimeTest`. Tests use real dispatcher
+clocks for native networking/browser media, bounded operation/scenario deadlines, and joined
+cleanup. Diagnostics contain stage, state names and counts; SDP, candidates, ICE credentials,
+and raw backend exception messages/causes are omitted. Test-only browser flags allow synthetic
+AudioContext activation and localhost host candidates; they do not request physical devices.
+
+Linux x64 gate (root supplies the fresh combined runtime and independently computed SHA-256):
+
+```sh
+nativekit-task ./gradlew -PdevTarget=linuxX64 -PwebrtcNativeTests=true \
+  -PwebrtcTestRuntime=/absolute/path/to/fresh/libnativekit_runtime.so \
+  -PwebrtcTestRuntimeSha256=REPLACE_WITH_FRESH_SHA256 :webrtc:verifyWebRtcNativeRuntime
+```
+
+The gate verifies the file hash before execution, sets LD_PRELOAD to that exact library, and
+requires the public webrtc-rs backend. This selects the fresh Root library ahead of basename
+fallbacks. Root currently builds under
+`/tmp/nativekit-windows-host-volume/net-native-target/debug/libnativekit_runtime.so`; snapshot
+and hash it after the central build finishes before running Kotlin tests. Missing target,
+runtime or hash fails before the native test process starts. LD_LIBRARY_PATH can supply actual
+transitive dependencies. No old pinned runtime archive is used by this gate.
+
+Chrome gate (CHROME_BIN must name an installed Chrome/Chromium executable):
+
+```sh
+nativekit-task ./gradlew -PdevTarget=wasmJs -PwebrtcBrowserTests=true :webrtc:verifyWebRtcBrowserRuntime
+```
+
+`stageWebRtcRuntimeGateResources` depends on the fresh `webrtcResourcesJar` and extracts its
+actual packaged module. Gradle compares staged bytes with the JAR entry; test-only Karma config
+checks the same SHA-256 and serves that module through a local route. It launches real headless
+Chrome with test-only autoplay/timer flags and requires secure-context RTCPeerConnection,
+AudioContext and canvas capture. The default browser task has no runtime gate dependency unless
+`webrtcBrowserTests=true` is explicitly supplied.
+
+The verification wrapper tasks require a fresh executed test task and both named cases in fresh
+JUnit XML. Missing, stale, filtered, cached, skipped or empty suites fail; invoking a verification
+wrapper without its gate flag fails. Ordinary KLIB builds do not run the runtime suites. These
+Kotlin/Chrome gates have not been compiled or executed by this source worker; root owns the fresh
+central run and resulting evidence. Native↔browser interoperability, loss/backpressure stress,
+STUN/TURN fixtures, device capture, mobile/desktop host matrices and browser permission workflows
+remain separate pending gates. Resolving notices does not complete runtime conformance.
