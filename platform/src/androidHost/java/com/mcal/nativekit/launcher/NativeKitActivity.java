@@ -7,6 +7,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.net.Uri;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
@@ -37,6 +41,9 @@ public final class NativeKitActivity extends NativeActivity {
     private NativeKitCapturePermissions capturePermissions;
     private NativeKitDocumentPicker documentPicker;
     private NativeKitAudioFocus audioFocus;
+    private long notificationOwner;
+    private int notificationSequence;
+    private static final long NOTIFICATION_TOKEN = 1L << 62;
     private Connection connection;
     private long owner;
     private boolean mutating, sensitive, singleLine, readOnly;
@@ -50,6 +57,39 @@ public final class NativeKitActivity extends NativeActivity {
     private static native void nativeKitPickerDone(long owner, long token, int result);
     private static native void nativeKitPickerClosed(long owner);
     private static native void nativeKitAudioFocusChanged(long owner, long token, int change);
+    private static native void nativeKitNotificationResult(long owner, long token, int granted, int error);
+
+    public void nativeKitBindNotifications(long owner) { mainThread(); notificationOwner = owner; }
+    public int nativeKitNotificationStatus() {
+        mainThread();
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return 0;
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            return 3;
+        return manager.areNotificationsEnabled() ? 1 : 2;
+    }
+    public void nativeKitRequestNotifications(long token) {
+        mainThread();
+        if (token <= 0 || token >= NOTIFICATION_TOKEN || notificationOwner == 0) throw new IllegalArgumentException("Invalid notification request");
+        if (Build.VERSION.SDK_INT < 33 || nativeKitNotificationStatus() == 1) {
+            nativeKitNotificationResult(notificationOwner, token, nativeKitNotificationStatus() == 1 ? 1 : 0, 0); return;
+        }
+        capturePermissions.request(token | NOTIFICATION_TOKEN, 4);
+    }
+    public void nativeKitCancelNotifications(long token) { mainThread(); if (capturePermissions != null) capturePermissions.cancel(token | NOTIFICATION_TOKEN); }
+    public void nativeKitDisposeNotifications() { mainThread(); notificationOwner = 0; }
+    public void nativeKitShowNotification(String title, String body) {
+        mainThread();
+        if (nativeKitNotificationStatus() != 1) throw new SecurityException("Notification permission is not granted");
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        String channel = "nativekit.default";
+        manager.createNotificationChannel(new NotificationChannel(channel, "Notifications", NotificationManager.IMPORTANCE_DEFAULT));
+        int icon = getApplicationInfo().icon;
+        if (icon == 0) icon = android.R.drawable.ic_dialog_info;
+        Notification value = new Notification.Builder(this, channel).setSmallIcon(icon).setContentTitle(title)
+                .setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setAutoCancel(true).build();
+        manager.notify(++notificationSequence, value);
+    }
 
     public void nativeKitBindAudioFocus(long owner) {
         mainThread();
@@ -92,8 +132,11 @@ public final class NativeKitActivity extends NativeActivity {
     public void nativeKitBindCapture(long owner) {
         mainThread();
         if (capturePermissions != null || owner == 0) throw new IllegalStateException("Capture already has an owner");
-        capturePermissions = new NativeKitCapturePermissions(this,
-                (token, granted, blocked, error) -> nativeCapturePermissionResult(owner, token, granted, blocked, error));
+        capturePermissions = new NativeKitCapturePermissions(this, (token, granted, blocked, error) -> {
+            if ((token & NOTIFICATION_TOKEN) != 0) {
+                if (notificationOwner != 0) nativeKitNotificationResult(notificationOwner, token & ~NOTIFICATION_TOKEN, (granted & 4) != 0 ? 1 : 0, error);
+            } else nativeCapturePermissionResult(owner, token, granted, blocked, error);
+        });
     }
     public int nativeKitCaptureFeatures() { mainThread(); return capturePermissions.features(); }
     public int nativeKitCaptureGranted(int mask) { mainThread(); return capturePermissions.granted(mask); }

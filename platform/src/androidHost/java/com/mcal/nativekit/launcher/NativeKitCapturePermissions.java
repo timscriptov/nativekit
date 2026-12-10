@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** The SDK owns runtime permission dialogs; camera/audio I/O stay in the native driver. */
 final class NativeKitCapturePermissions {
     interface Result { void complete(long token, int granted, int blocked, int error); }
-    private static final String[] NAMES = { Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO };
+    private static final String[] NAMES = { Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, "android.permission.POST_NOTIFICATIONS" };
     // Never reuse a result code within this process, including after Activity recreation.
     private static final AtomicInteger NEXT_CODE = new AtomicInteger(0x4c00);
     private final Activity activity;

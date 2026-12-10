@@ -19,7 +19,7 @@ final class NativeKitPermissionQueue {
 
     void add(long token, int mask) {
         if (closed || !enabled) throw new IllegalStateException("Permission owner is inactive");
-        if (token <= 0 || mask <= 0 || (mask & ~3) != 0) throw new IllegalArgumentException("Invalid capture permission request");
+        if (token <= 0 || mask <= 0 || (mask & ~7) != 0) throw new IllegalArgumentException("Invalid permission request");
         if (current != null && current.token == token) throw new IllegalArgumentException("Duplicate permission request");
         for (Request request : waiting) if (request.token == token) throw new IllegalArgumentException("Duplicate permission request");
         waiting.add(new Request(token, mask));
