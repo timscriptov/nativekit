@@ -591,7 +591,10 @@ impl GstreamerVideo {
     }
 }
 impl VideoBackend for GstreamerVideo {
-    fn can_push(&self) -> Result<bool> {
+    fn name(&self) -> &'static str {
+        "GStreamer"
+    }
+    fn can_push(&mut self) -> Result<bool> {
         self.check_bus()?;
         Ok(unsafe { (self.api.queued)(self.source) } < self.maximum_packet_bytes as u64)
     }

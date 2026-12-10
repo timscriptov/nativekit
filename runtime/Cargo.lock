@@ -1323,10 +1323,12 @@ dependencies = [
 name = "nativekit-media"
 version = "0.1.0"
 dependencies = [
+ "ndk-sys",
  "serde",
  "serde_json",
  "symphonia",
  "symphonia-opus",
+ "windows",
 ]
 
 [[package]]

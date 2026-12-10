@@ -91,9 +91,13 @@ class VideoSession {
         if(typeof VideoDecoder!=='function'||typeof EncodedVideoChunk!=='function')throw new MediaEngineError('Unsupported','WebCodecs video decoding is unavailable');
         if(!Number.isInteger(maximum)||maximum<1||maximum>16||!['Automatic','PreferHardware','PreferSoftware'].includes(preference))throw new MediaEngineError('InvalidInput','Invalid video decoder options');
         const hardwareAcceleration={Automatic:'no-preference',PreferHardware:'prefer-hardware',PreferSoftware:'prefer-software'}[preference];
-        const config={codec:info.codec_string,codedWidth:info.width,codedHeight:info.height,hardwareAcceleration,optimizeForLatency:true};
+        let config={codec:info.codec_string,codedWidth:info.width,codedHeight:info.height,hardwareAcceleration,optimizeForLatency:true};
         if(info.description_hex){if(!/^(?:[0-9a-f]{2})+$/.test(info.description_hex))throw new MediaEngineError('Internal','Invalid codec description');config.description=Uint8Array.from(info.description_hex.match(/../g),v=>parseInt(v,16));}
-        let support;try{support=await VideoDecoder.isConfigSupported(config);}catch(error){throw new MediaEngineError('Unsupported','Video codec configuration is unavailable',error);}
+        let support;try{support=await VideoDecoder.isConfigSupported(config);}catch(error){if(hardwareAcceleration==='no-preference')throw new MediaEngineError('Unsupported','Video codec configuration is unavailable',error);}
+        if(!support?.supported&&hardwareAcceleration!=='no-preference'){
+            config={...config,hardwareAcceleration:'no-preference'};
+            try{support=await VideoDecoder.isConfigSupported(config);}catch(error){throw new MediaEngineError('Unsupported','Video codec configuration is unavailable',error);}
+        }
         if(!support.supported)throw new MediaEngineError('Unsupported','Video codec configuration is unsupported');
         const value=new VideoSession(native,info,config,maximum,reopen);try{value.configure();return value;}catch(error){value.close();throw new MediaEngineError('Decode','Cannot initialize video decoder',error);}
     }
@@ -104,11 +108,15 @@ class VideoSession {
             if(this.closed||generation!==this.generation){frame.close();return;}
             this.produced++;
             if(frame.displayWidth!==this.info.width||frame.displayHeight!==this.info.height){frame.close();this.failure??=new MediaEngineError('FormatChanged','Decoded video dimensions changed');}
-            else if(this.frames.length>=this.maximum){frame.close();this.failure??=new MediaEngineError('Limit',`Decoded video queue exceeds its frame limit (submitted=${this.submitted}, produced=${this.produced})`);}
+            // Frame-threaded decoders can dispatch a whole output batch in one
+            // JS task. These host-owned surfaces have a separate bounded queue;
+            // only one frame is converted into SDK-owned pixels for each read.
+            else if(this.frames.length>=32){frame.close();this.failure??=new MediaEngineError('Limit',`Decoded host surface queue exceeds its frame limit (submitted=${this.submitted}, produced=${this.produced})`);}
             else this.frames.push(frame);
             this.signal?.();
         },error:error=>{if(!this.closed&&generation===this.generation){this.failure??=new MediaEngineError('Decode',String(error.message??error),error);this.signal?.();}}});
         this.decoder.configure(this.config);
+        this.decoder.ondequeue=()=>{if(!this.closed&&generation===this.generation)this.signal?.();};
     }
     check(){if(this.closed)throw closed();if(this.failure)throw this.failure;}
     async next(){
@@ -122,8 +130,8 @@ class VideoSession {
                 }
                 await new Promise(resolve=>{this.signal=resolve;if(this.frames.length||this.failure||this.flushed)resolve();});this.signal=null;continue;
             }
-            if(this.submitted-this.produced>=Math.max(32,this.maximum)){
-                await new Promise(resolve=>{this.signal=resolve;if(this.failure||this.frames.length)resolve();});this.signal=null;continue;
+            if(this.decoder.decodeQueueSize>=32){
+                let timer;await new Promise(resolve=>{this.signal=resolve;timer=setTimeout(resolve,5);if(this.failure||this.frames.length||this.decoder.decodeQueueSize<32)resolve();});clearTimeout(timer);this.signal=null;continue;
             }
             const packet=this.pending??await engine.videoPacket(this.native,this.info.maximum_packet_bytes);this.pending=null;
             if(packet.end){this.eof=true;continue;}
@@ -134,7 +142,7 @@ class VideoSession {
             this.decoder.decode(new EncodedVideoChunk({type:packet.key?'key':'delta',timestamp,...(duration>0?{duration}:{}),data:packet.data}));this.submitted++;
             // Give codec output tasks a turn; never fill an entire file in microtasks.
             let timer;
-            await new Promise(resolve=>{this.signal=resolve;timer=setTimeout(resolve,this.submitted-this.produced>=this.maximum?25:0);if(this.frames.length||this.failure)resolve();});
+            await new Promise(resolve=>{this.signal=resolve;timer=setTimeout(resolve,0);if(this.frames.length||this.failure)resolve();});
             clearTimeout(timer);this.signal=null;
         }
     }

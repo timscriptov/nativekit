@@ -18,6 +18,7 @@ private fun opaqueReplay(name:String,afterMicros:Double):Promise<JsString> = js(
     const code=`const queued=[];globalThis.onmessage=event=>queued.push(event);
         const Native=globalThis.VideoDecoder;
         globalThis.VideoDecoder=class extends Native {
+            static isConfigSupported(config){return config.hardwareAcceleration==='prefer-hardware'?Promise.resolve({supported:false,config}):Native.isConfigSupported(config);}
             constructor(init){const state={software:false};super({...init,output:raw=>{
                 const frame=state.software||raw.timestamp<${'$'}{afterMicros}?raw:new Proxy(raw,{get:(o,k)=>k==='format'?null:typeof Reflect.get(o,k,o)==='function'?Reflect.get(o,k,o).bind(o):Reflect.get(o,k,o)});
                 init.output(frame);
@@ -30,7 +31,7 @@ private fun opaqueReplay(name:String,afterMicros:Double):Promise<JsString> = js(
         const blob=await(await fetch('/nativekit/video-tests/'+name)).blob();
         const options=JSON.stringify({maximum_width:160,maximum_height:96,maximum_packet_bytes:65536});
         const reference=[];
-        for(const preference of ['PreferSoftware','Automatic']){
+        for(const preference of ['PreferSoftware','Automatic','PreferHardware']){
             const opened=await api.openVideoBlob(blob,options,preference,4);if(opened.kind)throw Error(opened.message);
             try{let count=0;
                 while(true){const frame=await api.readVideo(opened.handle);if(frame.kind)throw Error(frame.message);if(frame.end)break;
@@ -46,6 +47,23 @@ private fun opaqueReplay(name:String,afterMicros:Double):Promise<JsString> = js(
     }finally{try{if(api)await api.close();}finally{URL.revokeObjectURL(url);}}
 })()""")
 class BrowserVideoTest {
+    @Test fun longVp9FrameBatchesDrainAndSeek()=runTest(timeout=120.seconds){withContext(Dispatchers.Default){
+        val oracle=Json.parseToJsonElement(reference("vp9-hidden.webm").await().toString()).jsonObject
+        val ratio=oracle["streams"]!!.jsonArray[0].jsonObject["time_base"]!!.jsonPrimitive.content.split('/').map(String::toLong)
+        val times=oracle["frames"]!!.jsonArray.map{it.jsonObject["pts"]!!.jsonPrimitive.long*ratio[0]*1_000_000_000/ratio[1]}
+        assertEquals(1200,times.size)
+        val runtime=openMediaRuntime()
+        try {
+            val decoder=runtime.openVideo(BrowserFiles.openRead(fixture("vp9-hidden.webm").await()),MediaVideoDecodeOptions(maximumWidth=160,maximumHeight=96,maximumPacketBytes=65536))
+            try {
+                val rgba=ByteArray(decoder.info.frameBytes);val hashes=mutableMapOf<Long,Int>();var count=0
+                while(true){val frame=decoder.read(rgba);if(frame.end)break;assertEquals(times[count],frame.timestampNanos);hashes[frame.timestampNanos]=rgba.contentHashCode();count++}
+                assertEquals(1200,count)
+                for(index in listOf(0,300,900)){assertEquals(times[index],decoder.seek(times[index]));val frame=decoder.read(rgba);assertEquals(times[index],frame.timestampNanos);assertEquals(hashes[frame.timestampNanos],rgba.contentHashCode())}
+                println("MEDIA_VIDEO_LONG_VP9_DONE frames=$count seeks=3")
+            }finally{decoder.closeAndJoin()}
+        }finally{runtime.closeAndJoin()}
+    }}
     @Test fun opaqueHardwareFramesReplayWithoutLosingPosition()=runTest(timeout=90.seconds){withContext(Dispatchers.Default){
         assertEquals("frames=5",opaqueReplay("gray.mp4",-1_000_000_000.0).await().toString())
         assertEquals("frames=5",opaqueReplay("gray.mp4",160_000.0).await().toString())

@@ -4,10 +4,30 @@ mod audio;
 pub mod ffi;
 mod source;
 mod video;
+#[cfg(target_os = "android")]
+mod video_android;
+#[cfg(target_vendor = "apple")]
+mod video_apple;
+#[cfg(any(
+    target_os = "android",
+    target_vendor = "apple",
+    target_os = "windows",
+    test
+))]
+mod video_avc;
 mod video_color;
 mod video_decoder;
 #[cfg(target_os = "linux")]
 mod video_gstreamer;
+#[cfg(any(
+    target_os = "android",
+    target_vendor = "apple",
+    target_os = "windows",
+    test
+))]
+mod video_pixels;
+#[cfg(target_os = "windows")]
+mod video_windows;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 

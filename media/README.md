@@ -7,10 +7,11 @@ The current engine supports WAV, FLAC, MP3, AAC/ALAC in MP4, Vorbis in Ogg,
 AIFF, CAF, WebM audio and MPEG audio. Opus is decoded in Ogg, WebM/Matroska
 and MP4 with encoder delay, end padding, header gain and canonical surround
 channel order. See [the engine contract](native/README.md) for codec, timestamp
-and seek limitations. Video decoding uses WebCodecs in Kotlin/Wasm browsers and
-the optional system GStreamer 1.18+ backend on Linux. Android, Apple and Windows
-video codecs, recording and the A/V player are still in progress; their native
-`openVideo` currently reports typed `Unsupported`.
+and seek limitations. The supplied video drivers use WebCodecs in Kotlin/Wasm,
+GStreamer 1.18+ on Linux, MediaCodec/ImageReader on Android, VideoToolbox on
+iOS/macOS, and Media Foundation/D3D11 on Windows. Codec availability depends on
+the OS; unavailable codecs report typed `Unsupported`. Video recording and the
+A/V player remain in progress.
 
 ## Video frames
 
@@ -45,6 +46,12 @@ Frame dimensions and queue lengths are bounded. The runtime defaults to a
 do not eagerly allocate memory and exclude opaque codec internals. MP4 edit lists
 and HDR output are not supported yet. Matroska seeks currently replay from the
 start under the operation IO and packet limits.
+`maximumBufferedFrames` budgets SDK-owned converted pixel frames. WebCodecs
+host-owned surfaces use a separate queue capped at 32 because a frame-threaded
+codec can deliver a batch before JavaScript resumes an awaiting read. Encoded
+backpressure follows `decodeQueueSize`; packets with no displayed output do not
+accumulate a fictitious in-flight frame count. Opaque host surfaces remain
+outside the SDK storage reservation, like native codec internals.
 Browser frame reads convert readable YUV/RGB planes explicitly to sRGB, including
 limited/full range, 8/10/12-bit samples, row padding and SDR color primaries. If a
 hardware decoder supplies an opaque surface, the SDK retries a software decoder
@@ -70,9 +77,30 @@ are released before returning packed RGBA8. Read/seek polling is cancellable and
 has a 30-second deadline; source callbacks must honor cancellation and system
 codec teardown is awaited. Defaults support portrait and landscape up to 1920 pixels
 on either axis, subject to the runtime's shared storage budget.
-H.264 VUI and VP9 color descriptions are retained before decoding; both drivers convert
+H.264 VUI and VP9 color descriptions are retained before decoding; the drivers convert
 the declared range, transfer curve and primaries to sRGB. Untagged SDR uses
 BT.601 for SD or BT.709 for HD. PQ/HLG output is explicitly unsupported.
+
+Android uses NDK APIs available since API24. Access units are converted from AVC
+length prefixes to Annex B without changing their NAL payloads. Ordered YUV420
+images honor crop rectangles and row/pixel strides; ImageReader never discards
+an older frame. Codec timestamps have microsecond precision, advertised through
+`positionAccuracyNanos`. No Java decoder adapter is needed.
+
+Apple uses an owned VideoToolbox thread, asynchronous output callbacks and bounded
+reference/B-picture groups. Retained CoreVideo NV12 buffers are mapped only while
+converting their pixels. Frameworks are loaded internally. Windows creates COM,
+Media Foundation and its transform on one MTA thread. Compatible transforms can
+use a D3D11 device manager; DXGI images are read through a staging texture. CPU
+NV12 buffers honor their actual pitch and display aperture. Windows timestamps
+have 100-nanosecond precision. Media Foundation is loaded on demand, so its
+absence does not stop Root or audio loading.
+
+Run the target-OS integration matrix with `cargo test --manifest-path
+media/native/Cargo.toml -p nativekit-media --features system-tests --test
+video_platforms` and `NATIVEKIT_VIDEO_FIXTURES` pointing to the generated corpus.
+These tests must execute on Android, Apple or Windows; cross-compilation alone
+does not validate the host codec, driver or hardware path.
 
 ```kotlin
 val media = openMediaRuntime()

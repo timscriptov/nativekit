@@ -54,7 +54,14 @@ pub struct VideoFrame {
     pub duration_nanos: u64,
 }
 pub(crate) trait VideoBackend: Send {
-    fn can_push(&self) -> Result<bool>;
+    fn name(&self) -> &'static str;
+    fn hardware_accelerated(&self) -> Option<bool> {
+        None
+    }
+    fn position_accuracy_nanos(&self) -> u64 {
+        1
+    }
+    fn can_push(&mut self) -> Result<bool>;
     fn push(&mut self, packet: crate::VideoPacket) -> Result<()>;
     fn finish(&mut self) -> Result<()>;
     fn pull(&mut self, wait_nanos: u64) -> Result<Option<VideoFrame>>;
@@ -67,7 +74,30 @@ fn backend(info: &VideoInfo, options: &VideoFrameOptions) -> Result<Box<dyn Vide
             info, options,
         )?));
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "android")]
+    {
+        return Ok(Box::new(crate::video_android::AndroidVideo::open(
+            info, options,
+        )?));
+    }
+    #[cfg(target_vendor = "apple")]
+    {
+        return Ok(Box::new(crate::video_apple::AppleVideo::open(
+            info, options,
+        )?));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return Ok(Box::new(crate::video_windows::WindowsVideo::open(
+            info, options,
+        )?));
+    }
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple",
+        target_os = "windows"
+    )))]
     {
         let _ = (info, options);
         Err(MediaError::new(
@@ -95,10 +125,14 @@ impl VideoFrameDecoder {
         options.validate()?;
         let demux = VideoDemuxer::open(source, options.demux.clone(), cancel.clone())?;
         let driver = backend(demux.info(), &options)?;
+        let mut video = demux.info().clone();
+        video.position_accuracy_nanos = video
+            .position_accuracy_nanos
+            .max(driver.position_accuracy_nanos());
         let info = VideoFrameInfo {
-            video: demux.info().clone(),
-            backend: "GStreamer",
-            hardware_accelerated: None,
+            video,
+            backend: driver.name(),
+            hardware_accelerated: driver.hardware_accelerated(),
         };
         Ok(Self {
             demux,
@@ -191,9 +225,10 @@ impl VideoFrameDecoder {
             self.input_ended = false;
             let deadline = Instant::now() + Duration::from_secs(30);
             while let Some(frame) = self.next_frame(deadline)? {
-                if frame.timestamp_nanos >= nanos
-                    || nanos.abs_diff(frame.timestamp_nanos)
-                        <= self.info.video.position_accuracy_nanos
+                if frame.timestamp_nanos >= 0
+                    && (frame.timestamp_nanos >= nanos
+                        || nanos.abs_diff(frame.timestamp_nanos)
+                            <= self.info.video.position_accuracy_nanos)
                 {
                     let actual = frame.timestamp_nanos;
                     self.pending = Some(frame);

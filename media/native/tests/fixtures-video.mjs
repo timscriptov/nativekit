@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import {mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {mkdirSync,readdirSync,readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {devNull} from 'node:os';
 
 const directory=process.argv[2];assert(directory,'usage: node fixtures-video.mjs empty-output-directory (FFmpeg/FFprobe required)');
 const root=resolve(directory);mkdirSync(root,{recursive:true});assert.equal(readdirSync(root).length,0,'Use an empty output directory');
@@ -149,4 +150,16 @@ for(const [name,codec,options] of cases) {
     reference.sourceSha256=createHash('sha256').update(readFileSync(path)).digest('hex');
     writeFileSync(path+'.json',JSON.stringify(reference,null,2)+'\n');
     console.log(`MEDIA_VIDEO_FIXTURE_DONE file=${name} packets=${reference.packets.length}`);
+}
+// Two-pass VP9 exercises frame-threaded/alt-ref batches beyond short GOP fixtures.
+{
+    const path=join(root,'vp9-hidden.webm'),log=join(root,'.vp9-pass');
+    const args=['-v','error','-y','-f','lavfi','-i','testsrc2=size=160x96:rate=30:duration=40','-an','-c:v','libvpx-vp9','-threads','1','-b:v','256k','-lag-in-frames','25','-auto-alt-ref','1','-g','240','-cpu-used','4','-passlogfile',log];
+    command('ffmpeg',[...args,'-pass','1','-f','null',devNull]);
+    command('ffmpeg',[...args,'-pass','2',path]);
+    for(const name of readdirSync(root))if(name.startsWith('.vp9-pass'))unlinkSync(join(root,name));
+    const reference=JSON.parse(command('ffprobe',['-v','error','-select_streams','v:0','-show_frames','-show_streams','-of','json',path]));
+    assert.equal(reference.frames.length,1200);reference.sourceSha256=createHash('sha256').update(readFileSync(path)).digest('hex');
+    writeFileSync(path+'.json',JSON.stringify(reference,null,2)+'\n');
+    console.log('MEDIA_VIDEO_LONG_FIXTURE_DONE frames=1200');
 }
