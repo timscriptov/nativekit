@@ -80,14 +80,17 @@ public class AssetLoader private constructor(
             }
         }
         try { pair.second.job.start(); return AssetBytes(pair.second.job.await().copy()) }
-        finally { withContext(NonCancellable) { lock.withLock {
-            val (key, entry) = pair
-            entry.waiters--
-            if (entry.waiters == 0 && pending[key] === entry) {
-                pending.remove(key)
-                if (!entry.job.isCompleted) entry.job.cancel()
+        finally { withContext(NonCancellable) {
+            val join = lock.withLock {
+                val (key, entry) = pair
+                entry.waiters--
+                if (entry.waiters == 0 && pending[key] === entry) {
+                    pending.remove(key)
+                    if (!entry.job.isCompleted) { entry.job.cancel(); entry.job } else null
+                } else null
             }
-        } } }
+            join?.join()
+        } }
     }
     private suspend fun fetch(source: AssetSource, policy: AssetPolicy, key: String?): AssetBytes {
         if (key != null && (policy == AssetPolicy.CacheFirst || policy == AssetPolicy.OfflineOnly)) {
