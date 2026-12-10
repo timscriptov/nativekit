@@ -3,6 +3,7 @@ package com.mcal.audio
 import com.mcal.runtime.AsyncCloseable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharedFlow
 
 public enum class AudioFailure { InvalidInput, Unsupported, PermissionDenied, NoDevice, DeviceBusy, DeviceLost, Interrupted, Closed, Limit, Backend, Internal }
 public class AudioException(public val kind: AudioFailure, message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -65,6 +66,13 @@ public data class AudioRead(public val frames: Int, public val firstFrame: Long,
 
 /** Owns all streams, including opening requests. Its closeAndJoin is terminal and idempotent. */
 public interface AudioRuntime : AsyncCloseable {
+    /** Latest meaningful catalog snapshot. Null until the first SDK enumeration completes.
+     * SDK runtimes monitor changes automatically; custom runtimes may leave this empty.
+     * The last snapshot remains readable after close; deviceEvents reports terminal close.
+     */
+    public val deviceCatalog: StateFlow<AudioDeviceCatalog?> get() = emptyAudioDeviceCatalog
+    /** Bounded/coalesced device changes and monitoring failures; slow readers may skip changes. */
+    public val deviceEvents: SharedFlow<AudioDeviceEvent> get() = emptyAudioDeviceEvents
     public val capabilities: AudioCapabilities
     public suspend fun devices(refresh: Boolean = false): AudioDeviceCatalog
     public suspend fun openOutput(options: AudioStreamOptions = AudioStreamOptions()): AudioOutput

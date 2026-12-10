@@ -36,6 +36,9 @@ internal class NativeAudio(val abi: NativeAudioAbi, val id: ULong, options: Audi
     val pulse = AudioPulse()
     private val reference = StableRef.create(pulse)
     private val deviceLock = Mutex()
+    private val deviceMonitor = AudioDeviceMonitor(scope) { devices(true) }
+    override val deviceCatalog: StateFlow<AudioDeviceCatalog?> get() = deviceMonitor.catalog
+    override val deviceEvents: SharedFlow<AudioDeviceEvent> get() = deviceMonitor.events
     private val clockLock = SynchronizedObject()
     private var registered = false
     suspend fun initialize() {
@@ -43,7 +46,7 @@ internal class NativeAudio(val abi: NativeAudioAbi, val id: ULong, options: Audi
         while (true) {
             currentCoroutineContext().ensureActive()
             val previous = pulse.value
-            when (abi.state(id)) { 0 -> pulse.changed(previous); 1 -> return; 4 -> throw abi.failure(id); else -> throw closed() }
+            when (abi.state(id)) { 0 -> pulse.changed(previous); 1 -> { deviceMonitor.start(); return }; 4 -> throw abi.failure(id); else -> throw closed() }
         }
     }
     override fun nowNanos(): Long = synchronized(clockLock) { lifetime.alive(); abi.now(id) }
@@ -51,14 +54,14 @@ internal class NativeAudio(val abi: NativeAudioAbi, val id: ULong, options: Audi
     override suspend fun devices(refresh: Boolean): AudioDeviceCatalog = deviceLock.withLock {
         lifetime.alive()
         val old = checkNotNull(abi.devices(id))
-        if (!refresh) return@withLock old
+        if (!refresh) { deviceMonitor.publish(old); return@withLock old }
         abi.refresh(id)
         while (true) {
             val previous = pulse.value
             currentCoroutineContext().ensureActive(); lifetime.alive()
             if (abi.state(id) == 4) throw abi.failure(id)
             val result = checkNotNull(abi.devices(id))
-            if (result.generation > old.generation) return@withLock result
+            if (result.generation > old.generation) { deviceMonitor.publish(result); return@withLock result }
             pulse.changed(previous)
         }
         @Suppress("UNREACHABLE_CODE") error("unreachable")
@@ -76,7 +79,7 @@ internal class NativeAudio(val abi: NativeAudioAbi, val id: ULong, options: Audi
     override suspend fun openOutput(options: AudioStreamOptions): AudioOutput = stream(false, options)
     override suspend fun openMixer(options: AudioMixerOptions): AudioMixer = openAudioMixer(lifetime, scope, options) { openOutput(options.output) }
     override suspend fun openInput(options: AudioStreamOptions): AudioInput = stream(true, options)
-    override suspend fun closeAndJoin() = lifetime.close(before = { scope.cancel(); abi.close(id); pulse.signal() }) {
+    override suspend fun closeAndJoin() = lifetime.close(before = { deviceMonitor.close(); scope.cancel(); abi.close(id); pulse.signal() }) {
         scope.coroutineContext[Job]?.join()
         deviceLock.withLock {
             while (true) {

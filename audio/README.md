@@ -317,3 +317,14 @@ fixture: `NATIVEKIT_AUDIO_TEST_OUTPUT=alsa:nativekit_test_<id>_output` and
 these PCMs exclusively to an isolated virtual sink and its monitor, never a physical
 microphone. Tests exercise actual stereo transfer, frame/timestamp ordering,
 resource limits, pending-open cancellation and joined callback teardown.
+
+Device catalog observers are runtime-owned. `deviceCatalog` starts null, publishes
+only changes to host/devices/truncation, and retains the final snapshot after close.
+`deviceEvents` coalesces changes and reports refresh failures and terminal close;
+slow collectors may skip intermediate events. Native runtimes refresh the real OS
+catalog once per second through the existing driver. Browsers invalidate their
+catalog on `mediaDevices.devicechange` and newly granted microphone access, with
+SDK observation within the next polling interval. Closing the runtime cancels and
+joins this observer and removes the browser listener. Monitoring does not open a
+microphone or request permission. A failed/lost stream still requires explicit
+close/reopen; catalog observation alone does not silently change a selected device.

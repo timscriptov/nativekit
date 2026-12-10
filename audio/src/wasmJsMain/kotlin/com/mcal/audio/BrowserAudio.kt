@@ -26,6 +26,10 @@ private class BrowserAudio(options: AudioRuntimeOptions) : AudioRuntime {
     val lifetime = AudioLifetime(options)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val deviceGate = Mutex()
+    private val deviceMonitor = AudioDeviceMonitor(scope) { devices(false) }
+    override val deviceCatalog: StateFlow<AudioDeviceCatalog?> get() = deviceMonitor.catalog
+    override val deviceEvents: SharedFlow<AudioDeviceEvent> get() = deviceMonitor.events
+    init { deviceMonitor.start() }
     override fun nowNanos(): Long { lifetime.alive(); return bridge.now().toLong() }
     override suspend fun activate(): Boolean { lifetime.alive(); return bridge.activate().await().toBoolean() }
     override suspend fun devices(refresh: Boolean): AudioDeviceCatalog = deviceGate.withLock {
@@ -33,7 +37,7 @@ private class BrowserAudio(options: AudioRuntimeOptions) : AudioRuntime {
         val text = try { bridge.devices(refresh).await().toString() } catch (error: CancellationException) { throw error } catch (error: Throwable) {
             lifetime.alive(); throw AudioException(AudioFailure.Backend, "Browser device enumeration failed", error)
         }
-        lifetime.alive(); audioDevices(Json.parseToJsonElement(text).jsonObject)
+        lifetime.alive(); audioDevices(Json.parseToJsonElement(text).jsonObject).also(deviceMonitor::publish)
     }
     private suspend fun stream(input: Boolean, options: AudioStreamOptions): BrowserAudioStream = openAudio(lifetime, scope, options) { lease ->
         var stream: BrowserAudioStream? = null
@@ -49,7 +53,7 @@ private class BrowserAudio(options: AudioRuntimeOptions) : AudioRuntime {
     override suspend fun openOutput(options: AudioStreamOptions): AudioOutput = stream(false,options)
     override suspend fun openMixer(options: AudioMixerOptions): AudioMixer = openAudioMixer(lifetime, scope, options) { openOutput(options.output) }
     override suspend fun openInput(options: AudioStreamOptions): AudioInput = stream(true,options)
-    override suspend fun closeAndJoin() = lifetime.close(before = { scope.cancel();pulse.signal() }) {
+    override suspend fun closeAndJoin() = lifetime.close(before = { deviceMonitor.close();scope.cancel();pulse.signal() }) {
         scope.coroutineContext[Job]?.join();bridge.close().await()
     }
 }

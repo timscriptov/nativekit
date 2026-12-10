@@ -35,6 +35,8 @@ private fun makeBrowserAudio(maximumDevices: Int, source: String, changed: () ->
     const outputSelection=available&&typeof Audio.prototype.setSinkId==='function';
     const origin=performance.now(),streams=new Set();let closed=false,generation=0,cached=null;
     const now=()=>Math.round((performance.now()-origin)*1000000);
+    const deviceChanged=()=>{if(!closed){cached=null;changed();}};
+    navigator.mediaDevices?.addEventListener?.('devicechange',deviceChanged);
     const error=(kind,message)=>JSON.stringify({kind,message});
     const classify=e=>error(e?.name==='NotAllowedError'?'PermissionDenied':e?.name==='NotFoundError'?'NoDevice':
         e?.name==='NotReadableError'?'DeviceBusy':e?.name==='OverconstrainedError'?'Unsupported':
@@ -126,7 +128,7 @@ private fun makeBrowserAudio(maximumDevices: Int, source: String, changed: () ->
                         ...(options.channels?{channelCount:{exact:options.channels}}:{}),
                     }});
                     if(stopped){acquired.getTracks().forEach(t=>t.stop());return;}
-                    media=acquired;const track=media.getAudioTracks()[0];
+                    media=acquired;deviceChanged();const track=media.getAudioTracks()[0];
                     if(!track){fail(error('NoDevice','Browser returned no microphone track'));return;}
                     if(device!=='default'&&track.getSettings().deviceId&&track.getSettings().deviceId!==device){fail(error('Unsupported','Browser did not honor the selected microphone'));return;}
                     channels=options.channels||Math.min(8,Math.max(1,track.getSettings().channelCount||1));
@@ -182,7 +184,7 @@ private fun makeBrowserAudio(maximumDevices: Int, source: String, changed: () ->
     }
     return {available,input,inputSelection,outputSelection,devices,stream,now,
         async activate(){if(closed)return false;const results=await Promise.all([...streams].map(s=>s.activate()));return results.every(Boolean);},
-        async close(){if(closed)return;closed=true;await Promise.all([...streams].map(s=>s.close()));},
+        async close(){if(closed)return;closed=true;navigator.mediaDevices?.removeEventListener?.('devicechange',deviceChanged);await Promise.all([...streams].map(s=>s.close()));},
     };
 }""")
 

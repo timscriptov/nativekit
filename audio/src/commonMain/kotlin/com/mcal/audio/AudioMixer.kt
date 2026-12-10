@@ -365,8 +365,9 @@ public class AudioMixer internal constructor(
             else bus.add(pcm, count)
             positions += MixerPosition(source, source.renderedFrames, source.convertedFrames, source.renderEnded, count, source.preparedFrames)
         }
+        val busFrames = if (buses.any { bus -> bus.hasTail && channels.filter { it.bus === bus }.all { it.renderEnded } }) options.blockFrames else frames
         for (bus in buses) {
-            val count = bus.render(options.blockFrames, channels.filter { it.bus === bus }.all { it.renderEnded })
+            val count = bus.render(busFrames)
             frames = maxOf(frames, count)
             for (index in 0 until count * format.channels) sums[index] += bus.samples[index]
         }

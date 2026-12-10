@@ -68,11 +68,11 @@ public class AudioMixerBus internal constructor(
         for (index in 0 until frames * owner.format.channels) sums[index] += samples[index]
         this.frames = maxOf(this.frames, frames)
     }
-    internal fun render(capacity: Int, sourcesEnded: Boolean): Int {
+    internal fun render(capacity: Int): Int {
         val samples = samples; val sums = checkNotNull(sums); val effects = checkNotNull(effects)
         for (index in 0 until frames * owner.format.channels) samples[index] = pcmFloat(sums[index])
         effects.processInput(samples, frames)
-        frames = effects.appendTail(samples, frames, if (sourcesEnded) capacity else frames)
+        frames = effects.appendTail(samples, frames, maxOf(frames, capacity))
         checkNotNull(gain).process(samples, frames = frames)
         if (muted) samples.fill(0f, 0, frames * owner.format.channels)
         checkNotNull(meter).process(samples, frames = frames)
