@@ -46,6 +46,7 @@ internal class GtkInput(
                     4 -> PointerAction.Cancel; 5 -> PointerAction.Hover; 6 -> PointerAction.Exit; else -> return
                 }
                 val kind = when (event.kind) { 2 -> PointerKind.Touch; 3 -> PointerKind.Pen; else -> PointerKind.Mouse }
+                if (kind != PointerKind.Touch && event.button == 0 && (action == PointerAction.Down || action == PointerAction.Up)) return
                 val button = when (event.button) {
                     2 -> PointerButton.Secondary; 3 -> PointerButton.Middle; 4 -> PointerButton.Back
                     5 -> PointerButton.Forward; else -> PointerButton.Primary
