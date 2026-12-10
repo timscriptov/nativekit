@@ -35,7 +35,9 @@ export function beginImage(bytes, limits) {
     const info = await call('open', {buffer, limits}, [buffer]);
     return {
       width: info.width, height: info.height, format: info.format, animated: info.animated,
+      canReset: info.canReset === true,
       async next() { return await call('next'); },
+      async reset() { if (!info.canReset) throw new Error('Image decoder reset is unavailable'); return await call('reset'); },
       async close() {
         if (closed) return;
         try { await call('close'); } finally { closed = true; worker.terminate(); }

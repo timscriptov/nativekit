@@ -28,9 +28,13 @@ public class ImageFrame internal constructor(bytes: ByteArray, public val durati
 }
 public class ImageException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
+/** Old published engines can decode once but may lack this additive capability. */
+public class ImageResetUnsupportedException : IllegalStateException("Image decoder reset is unavailable")
+
 internal interface ImageDriver {
     val info: ImageInfo
     suspend fun next(): ImageFrame?
+    suspend fun reset(): Unit = throw ImageResetUnsupportedException()
     suspend fun close()
 }
 internal expect suspend fun openImageDriver(encoded: ByteArray, limits: ImageLimits): ImageDriver
@@ -45,6 +49,14 @@ public class ImageSequence internal constructor(private val driver: ImageDriver)
         check(!closed) { "Image sequence is closed" }
         driver.next()
     }
+    /** Rebuilds the iterator from retained encoded bytes under the same worker/ownership gate.
+     * Previously returned frame snapshots stay valid. Unsupported leaves the sequence unchanged;
+     * a failed supported native reset leaves the decoder terminal.
+     */
+    public suspend fun reset() { lock.withLock {
+        check(!closed) { "Image sequence is closed" }
+        currentCoroutineContext().ensureActive();driver.reset();currentCoroutineContext().ensureActive()
+    } }
     override suspend fun closeAndJoin(): Unit = withContext(NonCancellable) {
         lock.withLock {
             if (!closed) {

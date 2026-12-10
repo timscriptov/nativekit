@@ -6,3 +6,4 @@ nk_image_copy_error
 nk_image_close
 nk_image_alloc
 nk_image_free
+nk_image_decoder_reset

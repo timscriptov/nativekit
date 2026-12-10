@@ -70,4 +70,21 @@ class ImageSequenceTest {
         assertEquals(1, closed)
         pool.closeAndJoin()
     }
+    @Test fun resetCancellationAndCloseJoinTheSameDriverGate()=runTest {
+        val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>();var reset=0;var closed=0
+        val sequence=ImageSequence(object:ImageDriver {
+            override val info=ImageInfo(1,1,false,ImageFormat.Png)
+            override suspend fun next():ImageFrame?=null
+            override suspend fun reset(){entered.complete(Unit);withContext(NonCancellable){release.await()};reset++}
+            override suspend fun close(){closed++}
+        })
+        val resetting=launch{sequence.reset()};entered.await();resetting.cancel();val closing=async{sequence.closeAndJoin()};runCurrent();assertFalse(closing.isCompleted)
+        release.complete(Unit);resetting.join();closing.await();assertEquals(1,reset);assertEquals(1,closed);assertTrue(resetting.isCancelled)
+        assertFailsWith<IllegalStateException>{sequence.reset()}
+    }
+    @Test fun absentResetIsTypedAndDoesNotPretendItWorked()=runTest {
+        val sequence=ImageSequence(object:ImageDriver{override val info=ImageInfo(1,1,false,ImageFormat.Png);override suspend fun next():ImageFrame?=null;override suspend fun close(){}})
+        assertFailsWith<ImageResetUnsupportedException>{sequence.reset()};assertNull(sequence.nextFrame());sequence.closeAndJoin()
+    }
+
 }

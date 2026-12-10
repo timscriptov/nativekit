@@ -82,6 +82,8 @@ public class ImagePool(
         private var closing: CompletableDeferred<Unit>? = null
         public val info: ImageInfo get() = sequence.info
         public suspend fun nextFrame(): ImageFrame? = sequence.nextFrame()
+        /** Retains this lease's existing RAM reservation; no second sequence is opened. */
+        public suspend fun reset() { sequence.reset() }
         override suspend fun closeAndJoin() = withContext(NonCancellable) {
             val (done, start) = lock.withLock {
                 closing?.let { return@withLock it to false }

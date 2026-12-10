@@ -4,6 +4,7 @@ use std::{
     io::Cursor,
     panic::{catch_unwind, AssertUnwindSafe},
     ptr, slice,
+    sync::Arc,
 };
 
 #[repr(C)]
@@ -28,6 +29,9 @@ enum Frames {
 }
 pub struct NkImage {
     info: NkInfo,
+    encoded: Arc<[u8]>,
+    format: ImageFormat,
+    codec_limits: Limits,
     frames: Frames,
     count: u32,
     max_frames: u32,
@@ -224,6 +228,68 @@ pub extern "C" fn nk_image_abi_version() -> u32 {
     1
 }
 
+fn rebuild_frames(
+    owned: Arc<[u8]>,
+    format: ImageFormat,
+    codec_limits: Limits,
+) -> Result<(Frames, bool), String> {
+    let result = match format {
+        ImageFormat::Gif => {
+            let mut decoder =
+                image::codecs::gif::GifDecoder::new(Cursor::new(owned)).map_err(image_error)?;
+            decoder.set_limits(codec_limits).map_err(image_error)?;
+            (Frames::Animated(decoder.into_frames()), true)
+        }
+        ImageFormat::Png => {
+            let decoder =
+                image::codecs::png::PngDecoder::with_limits(Cursor::new(owned), codec_limits)
+                    .map_err(image_error)?;
+            if decoder.is_apng().map_err(image_error)? {
+                (
+                    Frames::Animated(decoder.apng().map_err(image_error)?.into_frames()),
+                    true,
+                )
+            } else {
+                let rgba = image::DynamicImage::from_decoder(decoder)
+                    .map_err(image_error)?
+                    .into_rgba8()
+                    .into_raw();
+                (Frames::Still(Some(rgba)), false)
+            }
+        }
+        ImageFormat::WebP => {
+            let mut decoder =
+                image::codecs::webp::WebPDecoder::new(Cursor::new(owned)).map_err(image_error)?;
+            decoder.set_limits(codec_limits).map_err(image_error)?;
+            if decoder.has_animation() {
+                (Frames::Animated(decoder.into_frames()), true)
+            } else {
+                let rgba = image::DynamicImage::from_decoder(decoder)
+                    .map_err(image_error)?
+                    .into_rgba8()
+                    .into_raw();
+                (Frames::Still(Some(rgba)), false)
+            }
+        }
+        ImageFormat::Jpeg => {
+            let mut reader = ImageReader::with_format(Cursor::new(owned), format);
+            reader.limits(codec_limits);
+            (
+                Frames::Still(Some(
+                    reader
+                        .decode()
+                        .map_err(image_error)?
+                        .into_rgba8()
+                        .into_raw(),
+                )),
+                false,
+            )
+        }
+        _ => unreachable!(),
+    };
+    Ok(result)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nk_image_open(
     data: *const u8,
@@ -283,61 +349,8 @@ pub unsafe extern "C" fn nk_image_open(
         if reserved > l.max_decode_bytes || pixel_bytes > usize::MAX as u64 {
             return Err("decode budget exceeded".into());
         }
-        let owned = encoded.to_vec();
-        let (frames, animated) = match format {
-            ImageFormat::Gif => {
-                let mut decoder =
-                    image::codecs::gif::GifDecoder::new(Cursor::new(owned)).map_err(image_error)?;
-                decoder.set_limits(codec_limits).map_err(image_error)?;
-                (Frames::Animated(decoder.into_frames()), true)
-            }
-            ImageFormat::Png => {
-                let decoder =
-                    image::codecs::png::PngDecoder::with_limits(Cursor::new(owned), codec_limits)
-                        .map_err(image_error)?;
-                if decoder.is_apng().map_err(image_error)? {
-                    (
-                        Frames::Animated(decoder.apng().map_err(image_error)?.into_frames()),
-                        true,
-                    )
-                } else {
-                    let rgba = image::DynamicImage::from_decoder(decoder)
-                        .map_err(image_error)?
-                        .into_rgba8()
-                        .into_raw();
-                    (Frames::Still(Some(rgba)), false)
-                }
-            }
-            ImageFormat::WebP => {
-                let mut decoder = image::codecs::webp::WebPDecoder::new(Cursor::new(owned))
-                    .map_err(image_error)?;
-                decoder.set_limits(codec_limits).map_err(image_error)?;
-                if decoder.has_animation() {
-                    (Frames::Animated(decoder.into_frames()), true)
-                } else {
-                    let rgba = image::DynamicImage::from_decoder(decoder)
-                        .map_err(image_error)?
-                        .into_rgba8()
-                        .into_raw();
-                    (Frames::Still(Some(rgba)), false)
-                }
-            }
-            ImageFormat::Jpeg => {
-                let mut reader = ImageReader::with_format(Cursor::new(owned), format);
-                reader.limits(codec_limits);
-                (
-                    Frames::Still(Some(
-                        reader
-                            .decode()
-                            .map_err(image_error)?
-                            .into_rgba8()
-                            .into_raw(),
-                    )),
-                    false,
-                )
-            }
-            _ => unreachable!(),
-        };
+        let owned: Arc<[u8]> = Arc::from(encoded);
+        let (frames, animated) = rebuild_frames(owned.clone(), format, codec_limits.clone())?;
         let info = NkInfo {
             width,
             height,
@@ -346,12 +359,40 @@ pub unsafe extern "C" fn nk_image_open(
         };
         *out = Box::into_raw(Box::new(NkImage {
             info,
+            encoded: owned,
+            format,
+            codec_limits,
             frames,
             count: 0,
             max_frames: l.max_frames,
             max_duration: l.max_frame_duration_ms,
             terminal: false,
         }));
+        Ok(0)
+    })
+}
+
+/// Additive ABI1 capability. Drop old codec workspaces before rebuilding under the same budget.
+#[no_mangle]
+pub unsafe extern "C" fn nk_image_decoder_reset(handle: *mut NkImage) -> i32 {
+    guard(|| {
+        if handle.is_null() {
+            return Err("null argument".into());
+        }
+        let image = &mut *handle;
+        image.terminal = true;
+        drop(std::mem::replace(&mut image.frames, Frames::Still(None)));
+        let (frames, animated) = rebuild_frames(
+            image.encoded.clone(),
+            image.format,
+            image.codec_limits.clone(),
+        )?;
+        if u32::from(animated) != image.info.animated {
+            return Err("reset changed image metadata".into());
+        }
+        image.frames = frames;
+        image.count = 0;
+        image.terminal = false;
         Ok(0)
     })
 }
@@ -540,6 +581,53 @@ mod tests {
             assert_eq!(nk_image_close(handle), 0);
         }
     }
+    #[test]
+    fn reset_rebuilds_still_and_animation_with_owned_previous_frames() {
+        let mut png = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut png)
+            .write_image(&[3, 4, 5, 128], 1, 1, ExtendedColorType::Rgba8)
+            .unwrap();
+        let mut gif = Vec::new();
+        {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut gif);
+            for (value, ms) in [(7, 20), (9, 40)] {
+                encoder
+                    .encode_frame(image::Frame::from_parts(
+                        image::RgbaImage::from_raw(1, 1, vec![value, 0, 0, 255]).unwrap(),
+                        0,
+                        0,
+                        image::Delay::from_numer_denom_ms(ms, 1),
+                    ))
+                    .unwrap();
+            }
+        }
+        for (encoded, expected, delay) in [(png, [3, 4, 5, 128], 0), (gif, [7, 0, 0, 255], 20)] {
+            unsafe {
+                let mut handle = ptr::null_mut();
+                assert_eq!(
+                    nk_image_open(encoded.as_ptr(), encoded.len(), &limits(), &mut handle),
+                    0
+                );
+                let mut first = [0; 4];
+                let mut ms = 0;
+                assert_eq!(nk_image_frame(handle, first.as_mut_ptr(), 4, &mut ms), 0);
+                assert_eq!(first, expected);
+                assert_eq!(ms, delay);
+                let previous = first;
+                let mut next = [0; 4];
+                while nk_image_frame(handle, next.as_mut_ptr(), 4, &mut ms) == 0 {}
+                for _ in 0..3 {
+                    assert_eq!(nk_image_decoder_reset(handle), 0);
+                    assert_eq!(nk_image_frame(handle, next.as_mut_ptr(), 4, &mut ms), 0);
+                    assert_eq!(next, expected);
+                    assert_eq!(ms, delay);
+                    assert_eq!(previous, expected);
+                }
+                assert_eq!(nk_image_close(handle), 0);
+            }
+        }
+    }
+
     #[test]
     fn input_and_decode_limits_fail_before_handle_publication() {
         let mut bytes = Vec::new();

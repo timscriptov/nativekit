@@ -26,6 +26,9 @@ uint32_t nk_image_abi_version(void);
 int32_t nk_image_open(const uint8_t *encoded, size_t length, const nk_image_limits *limits, nk_image **out);
 int32_t nk_image_get_info(const nk_image *image, nk_image_info *out);
 int32_t nk_image_frame(nk_image *image, uint8_t *rgba, size_t capacity, uint32_t *duration_ms);
+/* Optional additive ABI1 capability. Old frames stay caller-owned. Calls serialize with frame/close.
+   Drops old codec state before rebuilding; a failed reset leaves a terminal handle. */
+int32_t nk_image_decoder_reset(nk_image *image);
 size_t nk_image_copy_error(char *out, size_t capacity);
 int32_t nk_image_close(nk_image *image);
 #ifdef __wasm32__

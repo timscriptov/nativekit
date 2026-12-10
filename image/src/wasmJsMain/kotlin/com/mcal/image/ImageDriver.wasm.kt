@@ -16,6 +16,7 @@ private external interface BrowserSequence : JsAny {
     val animated: Int
     val format: Int
     fun next(): Promise<BrowserFrame>
+    fun reset(): Promise<JsAny?>
     fun close(): Promise<JsAny?>
 }
 private external interface BrowserModule : JsAny {
@@ -28,6 +29,7 @@ private fun importImageModule(path: String): Promise<BrowserModule> = js("""{
 }""")
 private fun limitValues(encoded: Int, decoded: Double, dimension: Int, frames: Int, duration: Int): JsArray<JsNumber> =
     js("[encoded,decoded,dimension,frames,duration]")
+private fun supportsReset(sequence: BrowserSequence): Boolean = js("sequence.canReset === true && typeof sequence.reset === 'function'")
 private fun asBytes(buffer: ArrayBuffer): Int8Array = js("new Int8Array(buffer)")
 
 private class WasmImageDriver(private val sequence: BrowserSequence, override val info: ImageInfo) : ImageDriver {
@@ -39,6 +41,7 @@ private class WasmImageDriver(private val sequence: BrowserSequence, override va
             ImageFrame(bytes, result.duration)
         }
     }
+    override suspend fun reset() { if(!supportsReset(sequence))throw ImageResetUnsupportedException();withContext(NonCancellable) { sequence.reset().await() } }
     override suspend fun close() { withContext(NonCancellable) { sequence.close().await() } }
 }
 internal actual suspend fun openImageDriver(encoded: ByteArray, limits: ImageLimits): ImageDriver {

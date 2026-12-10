@@ -16,6 +16,11 @@ private class Api(val library: ImageLibrary) {
     val frame = library.symbol("nk_image_frame").reinterpret<Frame>()
     val close = library.symbol("nk_image_close").reinterpret<Close>()
     val error = library.symbol("nk_image_copy_error").reinterpret<Error>()
+    private val reset by lazy {
+        try { library.symbol("nk_image_decoder_reset").reinterpret<Close>() }
+        catch(error: Throwable) { throw ImageResetUnsupportedException() }
+    }
+    fun reset(handle: COpaquePointer) { check(reset.invoke(handle)) }
     fun check(status: Int) {
         if (status >= 0) return
         val message = memScoped {
@@ -36,6 +41,7 @@ private class NativeImageDriver(private val api: Api, private val handle: COpaqu
             if (result == 1) null else ImageFrame(pixels, delay.value.toInt())
         }
     }
+    override suspend fun reset(): Unit = withContext(NonCancellable + worker) { api.reset(handle) }
     override suspend fun close(): Unit = withContext(NonCancellable) {
         try { withContext(worker) {
             var failure: Throwable? = null

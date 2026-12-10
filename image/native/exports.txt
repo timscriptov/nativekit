@@ -4,3 +4,4 @@ nk_image_get_info
 nk_image_frame
 nk_image_copy_error
 nk_image_close
+nk_image_decoder_reset

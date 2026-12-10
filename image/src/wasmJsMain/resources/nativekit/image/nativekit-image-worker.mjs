@@ -30,7 +30,7 @@ async function open(buffer, limits) {
     view = new DataView(wasm.memory.buffer); handle = view.getUint32(output, true);
     check(wasm.nk_image_get_info(handle, info));
     view = new DataView(wasm.memory.buffer); width = view.getUint32(info, true); height = view.getUint32(info + 4, true);
-    return {width, height, animated: view.getUint32(info + 8, true), format: view.getUint32(info + 12, true)};
+    return {canReset: typeof wasm.nk_image_decoder_reset === 'function', width, height, animated: view.getUint32(info + 8, true), format: view.getUint32(info + 12, true)};
   } catch (error) {
     if (handle) { wasm.nk_image_close(handle); handle = 0; }
     throw error;
@@ -53,6 +53,7 @@ self.onmessage = async ({data}) => {
     let result;
     if (data.kind === 'open') result = await open(data.buffer, data.limits);
     else if (data.kind === 'next') result = next();
+    else if (data.kind === 'reset') { if (typeof wasm.nk_image_decoder_reset !== 'function') throw new Error('Image decoder reset is unavailable'); check(wasm.nk_image_decoder_reset(handle)); result = {}; }
     else if (data.kind === 'close') { if (handle) check(wasm.nk_image_close(handle)); handle = 0; result = {}; }
     else throw new Error('Unknown image operation');
     self.postMessage({id: data.id, ...result}, result.bytes ? [result.bytes] : []);
