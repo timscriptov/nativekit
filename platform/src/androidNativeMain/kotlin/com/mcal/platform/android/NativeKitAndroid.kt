@@ -55,6 +55,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
     private var textInput: AndroidTextInput? = null
     private var capture: AndroidCaptureFactory? = null
     private var services: AndroidSystemServices? = null
+    private var audioFocus: AndroidAudioFocus? = null
     private var device: WgpuGraphicsDevice? = null
     private var surface: COpaquePointer? = null
     private var resumed = false
@@ -96,6 +97,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
             }
             capture = devices
             val system = AndroidSystemServices(activity, dispatcher); services = system
+            audioFocus = AndroidAudioFocus(activity, dispatcher)
             val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle, devices,
                 system = system,
                 prepareAudio = { AndroidAudio.initialize(activity) },
@@ -238,6 +240,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
         destroyed = true; resumed = false
         fun release(block: () -> Unit) { try { block() } catch (error: Throwable) { androidLog(error.stackTraceToString()) } }
         release { lifecycle.moveTo(LifecycleState.Destroyed) }
+        release { audioFocus?.close() }; audioFocus = null
         val system = services; services = null
         release { system?.close() }
         release { scope?.cancel() }

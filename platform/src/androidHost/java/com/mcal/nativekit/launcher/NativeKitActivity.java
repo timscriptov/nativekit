@@ -36,6 +36,7 @@ public final class NativeKitActivity extends NativeActivity {
     private MirrorEditor editor;
     private NativeKitCapturePermissions capturePermissions;
     private NativeKitDocumentPicker documentPicker;
+    private NativeKitAudioFocus audioFocus;
     private Connection connection;
     private long owner;
     private boolean mutating, sensitive, singleLine, readOnly;
@@ -48,6 +49,16 @@ public final class NativeKitActivity extends NativeActivity {
     private static native void nativeKitPickerFile(long owner, long token, String path, String name, String mime);
     private static native void nativeKitPickerDone(long owner, long token, int result);
     private static native void nativeKitPickerClosed(long owner);
+    private static native void nativeKitAudioFocusChanged(long owner, long token, int change);
+
+    public void nativeKitBindAudioFocus(long owner) {
+        mainThread();
+        if (audioFocus != null || owner == 0) throw new IllegalStateException("Audio focus already has an owner");
+        audioFocus = new NativeKitAudioFocus(this, (token, change) -> nativeKitAudioFocusChanged(owner, token, change));
+    }
+    public int nativeKitRequestAudioFocus(long token, boolean recording) { mainThread(); return audioFocus.request(token, recording); }
+    public void nativeKitAbandonAudioFocus(long token) { mainThread(); if (audioFocus != null) audioFocus.abandon(token); }
+    public void nativeKitDisposeAudioFocus() { mainThread(); if (audioFocus != null) { audioFocus.close(); audioFocus = null; } }
 
     public void nativeKitBindPicker(long owner) {
         mainThread();
