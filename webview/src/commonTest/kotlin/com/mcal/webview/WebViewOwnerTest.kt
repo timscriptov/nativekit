@@ -73,13 +73,14 @@ class WebViewOwnerTest {
 internal class FakeHost(override val dispatcher: CoroutineDispatcher) : WebViewHost {
     override val kind = WebViewHostKind.BrowserElement
     override val handle = 0L
+    private var disposed = false
     val disposalCallbacks = LinkedHashSet<() -> Unit>()
-    override fun checkUiThread() {}
+    override fun checkUiThread() { check(!disposed) { "Host is disposed" } }
     override fun onDispose(callback: () -> Unit): AutoCloseable {
         disposalCallbacks.add(callback); return AutoCloseable { disposalCallbacks.remove(callback); Unit }
     }
     override fun onPump(callback: () -> Unit): AutoCloseable = AutoCloseable {}
-    fun dispose() { disposalCallbacks.toList().forEach { it() } }
+    fun dispose() { disposalCallbacks.toList().forEach { it() }; disposed = true }
 }
 
 internal class FakeWebView(private val gate: CompletableDeferred<Unit>? = null, private val closeFailure: Boolean = false) : WebView {

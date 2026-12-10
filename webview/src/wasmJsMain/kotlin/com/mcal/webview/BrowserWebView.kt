@@ -203,8 +203,11 @@ private fun createFrame(
                 if (!current) throw new Error('WebView has no active document');
                 const result = current.contentWindow.eval(script);
                 Promise.resolve(result).then(value => {
-                    try {complete(value===undefined?null:JSON.stringify(value),null);}
-                    catch(error){complete(null,String(error));}
+                    try {
+                        const json=value===undefined?null:JSON.stringify(value);
+                        if(value!==undefined&&json===undefined)throw new Error('JavaScript result is not JSON serializable');
+                        complete(json,null);
+                    } catch(error){complete(null,String(error));}
                 },error=>complete(null,String(error)));
             } catch(error) {complete(null,String(error));}
         },

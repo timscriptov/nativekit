@@ -71,7 +71,7 @@ struct State {
 };
 using Shared=std::shared_ptr<State>;
 void initialized(Shared s) {
-    Com<ICoreWebView2Settings> settings;s->core->get_Settings(settings.out());settings->put_IsScriptEnabled(s->javascript);
+    Com<ICoreWebView2Settings> settings;if(FAILED(s->core->get_Settings(settings.out()))||!settings){s->state(-1,"Cannot configure WebView2 settings");return;}settings->put_IsScriptEnabled(s->javascript);
     settings->put_AreDefaultContextMenusEnabled(TRUE);
     if(!s->agent.empty()) {
         Com<ICoreWebView2Settings2> newer;
@@ -86,7 +86,7 @@ void initialized(Shared s) {
     auto onCompleted=handler<ICoreWebView2NavigationCompletedEventHandler,ICoreWebView2 *,ICoreWebView2NavigationCompletedEventArgs *>([s](auto,auto args){
         if(s->closed)return S_OK;BOOL success=FALSE;args->get_IsSuccess(&success);s->loading=false;
         COREWEBVIEW2_WEB_ERROR_STATUS error=COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;args->get_WebErrorStatus(&error);
-        s->state(success?0:int(error),success?nullptr:"WebView2 navigation failed");return S_OK;
+        s->state(success?0:(error?int(error):-1),success?nullptr:"WebView2 navigation failed");return S_OK;
     });s->core->add_NavigationCompleted(onCompleted,&s->completed);onCompleted->Release();
     auto onTitle=handler<ICoreWebView2DocumentTitleChangedEventHandler,ICoreWebView2 *,IUnknown *>([s](auto,auto){s->state();return S_OK;});s->core->add_DocumentTitleChanged(onTitle,&s->title);onTitle->Release();
     auto onHistory=handler<ICoreWebView2HistoryChangedEventHandler,ICoreWebView2 *,IUnknown *>([s](auto,auto){s->state();return S_OK;});s->core->add_HistoryChanged(onHistory,&s->history);onHistory->Release();

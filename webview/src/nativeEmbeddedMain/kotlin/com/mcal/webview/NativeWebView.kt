@@ -86,7 +86,7 @@ private class NativeWebView(
     override fun clearFocus() { alive(); nk_webview_clear_focus(native) }
     override fun observeFocus(callback: (Boolean) -> Unit): AutoCloseable {
         alive(); focusObservers.add(callback)
-        return AutoCloseable { host.checkUiThread(); focusObservers.remove(callback); Unit }
+        return AutoCloseable { if (!closed) host.checkUiThread(); focusObservers.remove(callback); Unit }
     }
     override fun setVisible(visible: Boolean) { alive(); nk_webview_visible(native, if (visible) 1 else 0) }
     override fun requestFocus() { alive(); nk_webview_focus(native) }
@@ -136,8 +136,8 @@ private class NativeWebView(
         waiting.forEach { (token, continuation) -> nk_webview_cancel_script(native, token); continuation.cancel() }
     }
     override fun close() {
-        host.checkUiThread()
         if (closed) return
+        host.checkUiThread()
         closed = true
         pump.close()
         focusObservers.clear()

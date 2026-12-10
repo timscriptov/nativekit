@@ -62,8 +62,8 @@ public class WebViewOwner internal constructor(
         return OwnedWebView(view).also { views.add(it) }
     }
     override fun close() {
-        host?.checkUiThread()
         if (closed) return
+        host?.checkUiThread()
         closed = true
         var failure: Throwable? = null
         try { registration?.close() } catch (error: Throwable) { failure = error }
@@ -87,8 +87,8 @@ public class WebViewOwner internal constructor(
     private inner class OwnedWebView(private val view: WebView) : WebView by view {
         private var disposed = false
         override fun close() {
-            host?.checkUiThread()
             if (disposed) return
+            host?.checkUiThread()
             disposed = true
             views.remove(this)
             try { view.close() } finally {
