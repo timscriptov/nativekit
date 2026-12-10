@@ -164,6 +164,12 @@ pub unsafe extern "C" fn nk_runtime_lookup(name: *const u8, length: usize) -> *c
         nk_media_video_seek,
         nk_media_video_stop,
         nk_media_video_destroy,
+        nk_media_frame_decoder_open,
+        nk_media_frame_decoder_info_json,
+        nk_media_frame_decoder_read,
+        nk_media_frame_decoder_seek,
+        nk_media_frame_decoder_stop,
+        nk_media_frame_decoder_destroy,
     )
 }
 
@@ -279,7 +285,7 @@ mod tests {
             );
             count += 1;
         }
-        assert_eq!(count, 15);
+        assert_eq!(count, 21);
         // These are the two large-stream fixes required by Media on 32-bit hosts.
         // The lockfile assertion prevents a registry core from silently replacing them.
         let lock = include_str!("../Cargo.lock");

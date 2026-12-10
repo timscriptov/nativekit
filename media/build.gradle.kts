@@ -31,6 +31,13 @@ kotlin {
             providers.environmentVariable("NATIVEKIT_OPUS_FIXTURES").orNull?.let { environment("NATIVEKIT_OPUS_FIXTURES",it) }
         }
     }
+    if (providers.gradleProperty("mediaNativeVideoTests").orNull == "true") {
+        check(providers.gradleProperty("mediaNativeTests").orNull == "true") { "Native video integration requires mediaNativeTests" }
+        sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/nativeVideoTest/kotlin")
+        tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
+            providers.environmentVariable("NATIVEKIT_VIDEO_FIXTURES").orNull?.let { environment("NATIVEKIT_VIDEO_FIXTURES",it) }
+        }
+    }
     if (providers.gradleProperty("mediaBrowserTests").orNull == "true") {
         sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/wasmBrowserTest/kotlin")
         wasmJs { browser { testTask {

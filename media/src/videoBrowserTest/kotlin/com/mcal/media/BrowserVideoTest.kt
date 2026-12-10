@@ -12,16 +12,94 @@ import kotlin.time.Duration.Companion.seconds
 
 private fun fixture(name:String):Promise<Blob> = js("fetch('/nativekit/video-tests/'+name).then(r=>{if(!r.ok)throw Error('Missing video fixture');return r.blob();})")
 private fun reference(name:String):Promise<JsString> = js("fetch('/nativekit/video-tests/'+name+'.json').then(r=>{if(!r.ok)throw Error('Missing video oracle');return r.text();})")
+/** Isolated worker simulates a hardware surface without changing the production driver. */
+private fun opaqueReplay(name:String,afterMicros:Double):Promise<JsString> = js("""(async()=>{
+    const root=new URL('/nativekit/media/',location.href);
+    const code=`const queued=[];globalThis.onmessage=event=>queued.push(event);
+        const Native=globalThis.VideoDecoder;
+        globalThis.VideoDecoder=class extends Native {
+            constructor(init){const state={software:false};super({...init,output:raw=>{
+                const frame=state.software||raw.timestamp<${'$'}{afterMicros}?raw:new Proxy(raw,{get:(o,k)=>k==='format'?null:typeof Reflect.get(o,k,o)==='function'?Reflect.get(o,k,o).bind(o):Reflect.get(o,k,o)});
+                init.output(frame);
+            }});this.testState=state;}
+            configure(config){this.testState.software=config.hardwareAcceleration==='prefer-software';super.configure(config);}
+        };await import('${'$'}{root}nativekit-media-worker.mjs');for(const event of queued)globalThis.onmessage(event);`;
+    const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));let api;
+    try{
+        const {openMediaFactory}=await import(/* webpackIgnore: true */ root+'nativekit-media.mjs');api=await openMediaFactory(null,url);
+        const blob=await(await fetch('/nativekit/video-tests/'+name)).blob();
+        const options=JSON.stringify({maximum_width:160,maximum_height:96,maximum_packet_bytes:65536});
+        const reference=[];
+        for(const preference of ['PreferSoftware','Automatic']){
+            const opened=await api.openVideoBlob(blob,options,preference,4);if(opened.kind)throw Error(opened.message);
+            try{let count=0;
+                while(true){const frame=await api.readVideo(opened.handle);if(frame.kind)throw Error(frame.message);if(frame.end)break;
+                    let hash=2166136261;for(const value of frame.rgba)hash=Math.imul(hash^value,16777619);
+                    const value=frame.nanos+':'+hash;
+                    if(preference==='PreferSoftware')reference.push(value);else if(reference[count]!==value)throw Error('Opaque decoder replay changed frame '+count);
+                    count++;
+                }
+                if(count!==reference.length||count===0)throw Error('Opaque decoder replay lost frames');
+            }finally{const closed=await api.closeDecoder(opened.handle);if(closed.kind)throw Error(closed.message);}
+        }
+        return 'frames='+reference.length;
+    }finally{try{if(api)await api.close();}finally{URL.revokeObjectURL(url);}}
+})()""")
 class BrowserVideoTest {
+    @Test fun opaqueHardwareFramesReplayWithoutLosingPosition()=runTest(timeout=90.seconds){withContext(Dispatchers.Default){
+        assertEquals("frames=5",opaqueReplay("gray.mp4",-1_000_000_000.0).await().toString())
+        assertEquals("frames=5",opaqueReplay("gray.mp4",160_000.0).await().toString())
+        assertEquals("frames=30",opaqueReplay("signed-offsets.mp4",-1_000_000_000.0).await().toString())
+        println("MEDIA_VIDEO_OPAQUE_REPLAY_DONE cases=3 signedTimestamps=true")
+    }}
+    @Test fun bt709GrayIsConvertedToSrgb()=runTest(timeout=30.seconds){withContext(Dispatchers.Default){
+        val runtime=openMediaRuntime()
+        try {
+            val video=runtime.openVideo(BrowserFiles.openRead(fixture("gray.mp4").await()),MediaVideoDecodeOptions(maximumWidth=32,maximumHeight=32,maximumPacketBytes=65536,hardwarePreference=MediaHardwarePreference.PreferSoftware))
+            try {
+                val rgba=ByteArray(video.info.frameBytes);var count=0
+                while(!video.read(rgba).end){
+                // Independent color oracle: BT.709 Y=126, Cb=Cr=128 -> sRGB ~140.
+                for(i in rgba.indices step 4){
+                    for(channel in 0..2)assertTrue((rgba[i+channel].toInt() and 255) in 138..142,"BT.709 gray must use the sRGB transfer curve")
+                    assertEquals(255,rgba[i+3].toInt() and 255)
+                }
+                    count++
+                }
+                assertEquals(5,count)
+                println("MEDIA_VIDEO_GRAY_BROWSER_DONE colorSpace=srgb frames=$count software=true")
+            }finally{video.closeAndJoin()}
+        }finally{runtime.closeAndJoin()}
+    }}
+    @Test fun portraitUsesDefaultLimitsAndKnownColor()=runTest(timeout=90.seconds){withContext(Dispatchers.Default){
+        val runtime=openMediaRuntime()
+        val baseline=runtime.bufferBytesReserved
+        try {
+            val video=runtime.openVideo(BrowserFiles.openRead(fixture("portrait.mp4").await()))
+            try {
+                assertEquals(1080,video.info.width);assertEquals(1920,video.info.height)
+                val rgba=ByteArray(video.info.frameBytes);var count=0
+                while(true){val frame=video.read(rgba);if(frame.end)break
+                    if(count==0){var i=0;while(i<rgba.size){
+                        assertTrue((rgba[i].toInt() and 255)>=250 && (rgba[i+1].toInt() and 255)<=4 && (rgba[i+2].toInt() and 255)<=4 && (rgba[i+3].toInt() and 255)==255,"Expected opaque red RGBA")
+                        i+=4
+                    }};count++
+                }
+                assertEquals(5,count);println("MEDIA_VIDEO_PORTRAIT_BROWSER_DONE width=1080 height=1920 frames=$count color=red")
+            }finally{video.closeAndJoin()}
+            assertEquals(baseline,runtime.bufferBytesReserved)
+        }finally{runtime.closeAndJoin()}
+    }}
     @Test fun h264AndFragments()=runTest(timeout=120.seconds){withContext(Dispatchers.Default){verify(listOf("bframes.mp4","fractional.mp4","signed-offsets.mp4","fragments.mp4","signed-fragments.mp4","delayed-fragments.mp4"))}}
     @Test fun mixedTracksAndWebm()=runTest(timeout=120.seconds){withContext(Dispatchers.Default){verify(listOf("av.mp4","av-fragments.mp4","av-reordered-defaults.mp4","vp8.webm","vp9.webm","bframes.mkv"))}}
-    private suspend fun verify(names:List<String>) {
+    @Test fun softwareDelayedFramesAndSeek()=runTest(timeout=120.seconds){withContext(Dispatchers.Default){verify(listOf("bframes.mp4","fragments.mp4","vp9.webm"),MediaHardwarePreference.PreferSoftware)}}
+    private suspend fun verify(names:List<String>,preference:MediaHardwarePreference=MediaHardwarePreference.Automatic) {
         val runtime=openMediaRuntime()
         try {for(name in names){
             val oracle=Json.parseToJsonElement(reference(name).await().toString()).jsonObject
             val base=oracle["streams"]!!.jsonArray[0].jsonObject["time_base"]!!.jsonPrimitive.content.split('/').map(String::toLong)
             val timestamps=oracle["packets"]!!.jsonArray.map{it.jsonObject["pts"]!!.jsonPrimitive.long*base[0]*1_000_000_000/base[1]/1000*1000}.sorted()
-            val decoder=runtime.openVideo(BrowserFiles.openRead(fixture(name).await()),MediaVideoDecodeOptions(maximumWidth=160,maximumHeight=96,maximumPacketBytes=1024*1024))
+            val decoder=runtime.openVideo(BrowserFiles.openRead(fixture(name).await()),MediaVideoDecodeOptions(maximumWidth=160,maximumHeight=96,maximumPacketBytes=1024*1024,hardwarePreference=preference))
             try {
                 assertEquals(160,decoder.info.width);assertEquals(96,decoder.info.height);assertEquals("WebCodecs",decoder.info.backend);assertNull(decoder.info.hardwareAccelerated)
                 val rgba=ByteArray(decoder.info.frameBytes);val hashes=mutableMapOf<Long,Int>();var count=0

@@ -7,9 +7,10 @@ The current engine supports WAV, FLAC, MP3, AAC/ALAC in MP4, Vorbis in Ogg,
 AIFF, CAF, WebM audio and MPEG audio. Opus is decoded in Ogg, WebM/Matroska
 and MP4 with encoder delay, end padding, header gain and canonical surround
 channel order. See [the engine contract](native/README.md) for codec, timestamp
-and seek limitations. Video decoding currently has a supplied WebCodecs backend
-for Kotlin/Wasm browsers. Native OS video backends, recording and the A/V player
-are still in progress; native `openVideo` currently reports typed `Unsupported`.
+and seek limitations. Video decoding uses WebCodecs in Kotlin/Wasm browsers and
+the optional system GStreamer 1.18+ backend on Linux. Android, Apple and Windows
+video codecs, recording and the A/V player are still in progress; their native
+`openVideo` currently reports typed `Unsupported`.
 
 ## Video frames
 
@@ -44,10 +45,34 @@ Frame dimensions and queue lengths are bounded. The runtime defaults to a
 do not eagerly allocate memory and exclude opaque codec internals. MP4 edit lists
 and HDR output are not supported yet. Matroska seeks currently replay from the
 start under the operation IO and packet limits.
+Browser frame reads convert readable YUV/RGB planes explicitly to sRGB, including
+limited/full range, 8/10/12-bit samples, row padding and SDR color primaries. If a
+hardware decoder supplies an opaque surface, the SDK retries a software decoder
+and replays keyframe preroll to the current frame. The source stays owned by the
+same decoder; a host with no readable output reports `Unsupported`. EOF flush
+drains frames concurrently instead of collecting a complete delayed-frame burst.
 
 Generate the video fixtures using `native/tests/fixtures-video.mjs`, then set
 `NATIVEKIT_VIDEO_FIXTURES` and run `:media:wasmJsBrowserTest` with
 `-PmediaVideoTests=true -PmediaBrowserTests=true` and the source-build tools below.
+For Linux use `:media:linuxX64Test -PmediaNativeTests=true -PmediaNativeVideoTests=true`
+with a fresh native driver in `LD_LIBRARY_PATH`. The same `openVideo` and frame
+API is used; applications do not supply a Linux adapter. Install GStreamer's core,
+app, video-conversion and codec plug-ins through the host's package manager.
+The SDK dynamically loads these libraries only when opening a native video;
+absence reports `Unsupported` and does not prevent Root or audio from loading.
+`Automatic` lets compatible decoder factories choose a decoder; `PreferSoftware`
+uses software H.264, VP8 or VP9. Hardware preferences are hints, and Linux reports
+unknown hardware use as null. Already parsed access units bypass extra parsers
+which would rewrite legal container timestamps. Sources run on the SDK worker;
+system codec threads receive owned packet copies. Frame maps honor row stride and
+are released before returning packed RGBA8. Read/seek polling is cancellable and
+has a 30-second deadline; source callbacks must honor cancellation and system
+codec teardown is awaited. Defaults support portrait and landscape up to 1920 pixels
+on either axis, subject to the runtime's shared storage budget.
+H.264 VUI and VP9 color descriptions are retained before decoding; both drivers convert
+the declared range, transfer curve and primaries to sRGB. Untagged SDR uses
+BT.601 for SD or BT.709 for HD. PQ/HLG output is explicitly unsupported.
 
 ```kotlin
 val media = openMediaRuntime()

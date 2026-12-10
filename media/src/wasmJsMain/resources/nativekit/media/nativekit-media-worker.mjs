@@ -1,4 +1,5 @@
 import {createMediaEngine,MediaEngineError} from './nativekit-media-engine.mjs';
+import {VideoFrameColor} from './nativekit-video-color.mjs';
 const handles=new Map(),blobs=new Map(),sources=new Map(),reads=new Map(),cache=new Map();
 const CACHE_BYTES=512*1024;let cachedBytes=0,engine=null,nextHandle=1,nextRead=1,disposed=false;
 function closed(){return new MediaEngineError('Closed','Media worker is closed');}
@@ -45,7 +46,11 @@ async function invoke(message){
             try {
                 const value=await (message.video?engine.openVideo(id,message.op==='openBlob'?message.blob.size:message.size,message.options):engine.open(id,message.op==='openBlob'?message.blob.size:message.size,message.options));native=value.native;
                 const info=JSON.parse(value.info);
-                if(message.video){video=await VideoSession.open(native,info,message.preference??'Automatic',message.maximum??4);handles.set(id,{native,video});}
+                if(message.video){
+                    const reopen=()=>engine.openVideo(id,message.op==='openBlob'?message.blob.size:message.size,message.options);
+                    video=await VideoSession.open(native,info,message.preference??'Automatic',message.maximum??4,reopen);
+                    handles.set(id,{get native(){return video.native;},video});
+                }
                 else {if(!Number.isInteger(info.channels)||info.channels<1||info.channels>8)throw new MediaEngineError('Internal','Invalid media channels');handles.set(id,{native,channels:info.channels});}
                 return {handle:id,info:value.info};
             }catch(error){video?.close();if(native!==null)(message.video?engine.closeVideo(native):engine.close(native));clearSource(id);throw error;}
@@ -81,7 +86,8 @@ self.onmessage=({data})=>{
 };
 
 class VideoSession {
-    static async open(native,info,preference,maximum) {
+    static async open(native,info,preference,maximum,reopen) {
+        if([16,18].includes(info.color?.transfer))throw new MediaEngineError('Unsupported','HDR video output is not supported');
         if(typeof VideoDecoder!=='function'||typeof EncodedVideoChunk!=='function')throw new MediaEngineError('Unsupported','WebCodecs video decoding is unavailable');
         if(!Number.isInteger(maximum)||maximum<1||maximum>16||!['Automatic','PreferHardware','PreferSoftware'].includes(preference))throw new MediaEngineError('InvalidInput','Invalid video decoder options');
         const hardwareAcceleration={Automatic:'no-preference',PreferHardware:'prefer-hardware',PreferSoftware:'prefer-software'}[preference];
@@ -89,9 +95,9 @@ class VideoSession {
         if(info.description_hex){if(!/^(?:[0-9a-f]{2})+$/.test(info.description_hex))throw new MediaEngineError('Internal','Invalid codec description');config.description=Uint8Array.from(info.description_hex.match(/../g),v=>parseInt(v,16));}
         let support;try{support=await VideoDecoder.isConfigSupported(config);}catch(error){throw new MediaEngineError('Unsupported','Video codec configuration is unavailable',error);}
         if(!support.supported)throw new MediaEngineError('Unsupported','Video codec configuration is unsupported');
-        const value=new VideoSession(native,info,config,maximum);try{value.configure();return value;}catch(error){value.close();throw new MediaEngineError('Decode','Cannot initialize video decoder',error);}
+        const value=new VideoSession(native,info,config,maximum,reopen);try{value.configure();return value;}catch(error){value.close();throw new MediaEngineError('Decode','Cannot initialize video decoder',error);}
     }
-    constructor(native,info,config,maximum){this.native=native;this.info=info;this.config=config;this.maximum=maximum;this.frames=[];this.failure=null;this.eof=false;this.flushed=false;this.pending=null;this.held=null;this.signal=null;this.submitted=0;this.produced=0;this.closed=false;this.generation=0;}
+    constructor(native,info,config,maximum,reopen){this.native=native;this.info=info;this.config=config;this.maximum=maximum;this.reopen=reopen;this.softwareRetried=false;this.frames=[];this.failure=null;this.eof=false;this.flushed=false;this.flushing=false;this.pending=null;this.held=null;this.signal=null;this.submitted=0;this.produced=0;this.closed=false;this.generation=0;}
     configure(){
         const generation=++this.generation;
         this.decoder=new VideoDecoder({output:frame=>{
@@ -101,14 +107,21 @@ class VideoSession {
             else if(this.frames.length>=this.maximum){frame.close();this.failure??=new MediaEngineError('Limit',`Decoded video queue exceeds its frame limit (submitted=${this.submitted}, produced=${this.produced})`);}
             else this.frames.push(frame);
             this.signal?.();
-        },error:error=>{this.failure??=new MediaEngineError('Decode',String(error.message??error),error);this.signal?.();}});
+        },error:error=>{if(!this.closed&&generation===this.generation){this.failure??=new MediaEngineError('Decode',String(error.message??error),error);this.signal?.();}}});
         this.decoder.configure(this.config);
     }
     check(){if(this.closed)throw closed();if(this.failure)throw this.failure;}
     async next(){
         while(true){
             this.check();if(this.held){const frame=this.held;this.held=null;return frame;}if(this.frames.length)return this.frames.shift();if(this.flushed)return null;
-            if(this.eof){await this.decoder.flush();this.flushed=true;continue;}
+            if(this.eof){
+                // Drain output while flush is pending. Waiting for the entire flush
+                // first would accumulate all delayed B-frames in the bounded queue.
+                if(!this.flushing){this.flushing=true;const generation=this.generation;
+                    this.decoder.flush().then(()=>{if(!this.closed&&generation===this.generation){this.flushed=true;this.signal?.();}},error=>{if(!this.closed&&generation===this.generation){this.failure??=new MediaEngineError('Decode','Cannot drain video decoder',error);this.signal?.();}});
+                }
+                await new Promise(resolve=>{this.signal=resolve;if(this.frames.length||this.failure||this.flushed)resolve();});this.signal=null;continue;
+            }
             if(this.submitted-this.produced>=Math.max(32,this.maximum)){
                 await new Promise(resolve=>{this.signal=resolve;if(this.failure||this.frames.length)resolve();});this.signal=null;continue;
             }
@@ -126,26 +139,51 @@ class VideoSession {
         }
     }
     async read(){
-        engine.beginVideo(this.native);const frame=await this.next();if(!frame)return {end:true,rgba:new Uint8Array(0),nanos:'0',duration:'0'};
-        try{
-            const rgba=new Uint8Array(this.info.width*this.info.height*4);
-            try{await frame.copyTo(rgba,{format:'RGBA',colorSpace:'srgb'});}
-            catch(error){
-                if(typeof OffscreenCanvas!=='function')throw new MediaEngineError('Unsupported','Video RGBA conversion is unavailable',error);
-                this.canvas??=new OffscreenCanvas(this.info.width,this.info.height);const context=this.canvas.getContext('2d',{willReadFrequently:true});
-                if(!context)throw new MediaEngineError('Unsupported','Video RGBA conversion is unavailable');
-                context.drawImage(frame,0,0,this.info.width,this.info.height);rgba.set(context.getImageData(0,0,this.info.width,this.info.height).data);
-            }
-            this.check();return {end:false,rgba,nanos:(BigInt(frame.timestamp)*1000n).toString(),duration:(BigInt(frame.duration??0)*1000n).toString()};
-        }finally{frame.close();}
+        engine.beginVideo(this.native);
+        for(let attempt=0;attempt<2;attempt++){
+            const frame=await this.next();if(!frame)return {end:true,rgba:new Uint8Array(0),nanos:'0',duration:'0'};
+            let retryAt;
+            try{
+                const profile=VideoFrameColor.profile(frame,this.info),key=JSON.stringify(profile);
+                if(key!==this.colorKey){this.color=new VideoFrameColor(profile);this.colorKey=key;}
+                const rgba=await this.color.read(frame,this.info.width,this.info.height);
+                this.check();return {end:false,rgba,nanos:(BigInt(frame.timestamp)*1000n).toString(),duration:(BigInt(frame.duration??0)*1000n).toString()};
+            }catch(error){
+                if(this.softwareRetried||this.config.hardwareAcceleration==='prefer-software'||!(error.retrySoftware||error.name==='NotSupportedError'))throw error;
+                retryAt=BigInt(frame.timestamp)*1000n;
+            }finally{frame.close();}
+            await this.softwareFrame(retryAt);
+        }
+        throw new MediaEngineError('Unsupported','Cannot read software video frames');
+    }
+    async softwareFrame(target){
+        // Some hardware surfaces are opaque to copyTo(). Reopen the same owned
+        // source, then replay keyframe preroll; never return uncorrected pixels.
+        this.check();this.softwareRetried=true;
+        const opened=await this.reopen();
+        let nextInfo;try{
+            nextInfo=JSON.parse(opened.info);
+            if(nextInfo.width!==this.info.width||nextInfo.height!==this.info.height||nextInfo.codec_string!==this.info.codec_string)throw new MediaEngineError('FormatChanged','Video source changed while selecting a readable decoder');
+        }catch(error){engine.closeVideo(opened.native);throw error;}
+        this.generation++;this.decoder.close();for(const frame of this.frames)frame.close();this.frames=[];this.held?.close();this.held=null;
+        engine.closeVideo(this.native);this.native=opened.native;this.info=nextInfo;
+        this.config={...this.config,hardwareAcceleration:'prefer-software'};
+        this.pending=null;this.eof=false;this.flushed=false;this.flushing=false;this.submitted=0;this.produced=0;this.configure();
+        if(target>=0n)await engine.seekVideo(this.native,target.toString());
+        engine.beginVideo(this.native);
+        while(true){const frame=await this.next();
+            if(!frame)throw new MediaEngineError('Decode','Video frame was lost while selecting a readable decoder');
+            if(BigInt(frame.timestamp)*1000n+BigInt(this.info.position_accuracy_nanos)>=target){this.held=frame;return;}
+            frame.close();
+        }
     }
     async seek(nanos){
         this.check();const target=BigInt(nanos);await engine.seekVideo(this.native,nanos);
         this.generation++;this.decoder.close();for(const frame of this.frames)frame.close();this.frames=[];this.held?.close();this.held=null;
-        this.pending=null;this.eof=false;this.flushed=false;this.submitted=0;this.produced=0;this.configure();
+        this.pending=null;this.eof=false;this.flushed=false;this.flushing=false;this.submitted=0;this.produced=0;this.configure();
         while(true){const frame=await this.next();if(!frame)return {actual:nanos};
             const actual=BigInt(frame.timestamp)*1000n;
             if(actual>=0n&&actual+BigInt(this.info.position_accuracy_nanos)>=target){this.held=frame;return {actual:actual.toString()};}frame.close();}
     }
-    close(){if(this.closed)return;this.closed=true;this.generation++;this.signal?.();if(this.decoder&&this.decoder.state!=='closed')this.decoder.close();for(const frame of this.frames)frame.close();this.frames=[];this.held?.close();this.held=null;this.pending=null;this.canvas=null;}
+    close(){if(this.closed)return;this.closed=true;this.generation++;this.signal?.();if(this.decoder&&this.decoder.state!=='closed')this.decoder.close();for(const frame of this.frames)frame.close();this.frames=[];this.held?.close();this.held=null;this.pending=null;this.color=null;this.colorKey=null;this.reopen=null;}
 }

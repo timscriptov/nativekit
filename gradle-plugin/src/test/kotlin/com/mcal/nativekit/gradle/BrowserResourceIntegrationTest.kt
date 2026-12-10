@@ -42,7 +42,7 @@ class BrowserResourceIntegrationTest {
         resources("rhi","wasm-resources",listOf("nativekit/renderer/$renderer/nativekit-renderer.mjs","nativekit/renderer/$renderer/nativekit-canvas2d.mjs","nativekit/renderer/$renderer/renderer_bg.wasm"))
         resources("text","wasm-resources",listOf("nativekit/text/nativekit-text.wasm","nativekit/text/nativekit-text-engine.mjs"))
         resources("text","resources",listOf("Inter","JetBrainsMono-Regular","NotoSerif","NotoSansArabic","NotoSansHebrew").map { "fonts/$it.ttf" })
-        resources("media","resources",listOf("nativekit-media.mjs","nativekit-media-worker.mjs","nativekit-media-engine.mjs",
+        resources("media","resources",listOf("nativekit-media.mjs","nativekit-media-worker.mjs","nativekit-media-engine.mjs","nativekit-video-color.mjs",
             "LICENSE.txt","SOURCE.txt","Cargo.lock","licenses/dependencies.json").map { "nativekit/media/$it" } +
             if (complete) listOf("nativekit/media/nativekit-media.wasm") else emptyList())
         File(root,"settings.gradle").writeText("rootProject.name = 'nativekit-browser-resources-test'\n")

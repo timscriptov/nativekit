@@ -58,6 +58,8 @@ function mp4Timeline(data,trackId) {
 const cases=[
     ['bframes.mp4','libx264',[]],
     ['fractional.mp4','libx264',[]],
+    ['portrait.mp4','libx264',[]],
+    ['gray.mp4','libx264',[]],
     ['signed-offsets.mp4','libx264',['-movflags','+negative_cts_offsets']],
     ['fragments.mp4','libx264',['-movflags','frag_keyframe+empty_moov+default_base_moof']],
     ['signed-fragments.mp4','libx264',['-movflags','frag_keyframe+empty_moov+default_base_moof+negative_cts_offsets']],
@@ -70,11 +72,16 @@ const cases=[
 for(const [name,codec,options] of cases) {
     const path=join(root,name),h264=codec==='libx264';
     const av=name.startsWith('av');
-    const args=['-y','-v','error','-filter_threads','1','-f','lavfi','-i',name==='fractional.mp4'?'testsrc2=size=160x96:rate=30000/1001:duration=1.001':'testsrc2=size=160x96:rate=25:duration=1.2'];
+    const source=name==='gray.mp4'?'color=c=gray:size=32x32:rate=25:duration=0.2,geq=lum=126:cb=128:cr=128,setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709':name==='portrait.mp4'?'color=c=red:size=1080x1920:rate=25:duration=0.2':name==='fractional.mp4'?'testsrc2=size=160x96:rate=30000/1001:duration=1.001':'testsrc2=size=160x96:rate=25:duration=1.2';
+    const args=['-y','-v','error','-filter_threads','1','-f','lavfi','-i',source];
+    // Explicit matrix conversion and VUI tagging make red an independent RGBA oracle.
+    if(name==='portrait.mp4')args.push('-vf','scale=in_color_matrix=bt601:out_color_matrix=bt709','-colorspace','bt709','-color_trc','bt709','-color_primaries','bt709');
+    if(name==='gray.mp4')args.push('-qp','1','-colorspace','bt709','-color_trc','bt709','-color_primaries','bt709','-color_range','tv');
     if(av)args.push('-f','lavfi','-i','sine=frequency=997:sample_rate=48000:duration=1.2','-map','0:v:0','-map','1:a:0','-c:a','aac','-ac','1');
     else args.push('-an');
     args.push('-c:v',codec,'-threads','1','-g','12','-pix_fmt','yuv420p');
-    args.push(...(h264?['-preset','veryfast','-bf','3','-x264-params','scenecut=0']:['-deadline','realtime','-cpu-used','8','-b:v','200k']));
+    const colorTagged=['portrait.mp4','gray.mp4'].includes(name);
+    args.push(...(h264?['-preset',name==='gray.mp4'?'medium':'veryfast','-bf','3','-x264-params',colorTagged?'scenecut=0:colorprim=bt709:transfer=bt709:colormatrix=bt709:fullrange=off':'scenecut=0']:['-deadline','realtime','-cpu-used','8','-b:v','200k']));
     if(name.endsWith('.mp4'))args.push('-use_editlist','0');
     command('ffmpeg',[...args,...options,path]);
     if(name==='av-reordered-defaults.mp4') {
@@ -99,12 +106,21 @@ for(const [name,codec,options] of cases) {
     }
     const reference=JSON.parse(command('ffprobe',['-v','error','-select_streams','v:0','-show_streams','-show_packets','-show_data','-of','json',path]));
     assert.equal(reference.streams.length,1);
+    if(colorTagged){
+        assert.equal(reference.streams[0].color_space,'bt709');assert.equal(reference.streams[0].color_transfer,'bt709');assert.equal(reference.streams[0].color_primaries,'bt709');assert.equal(reference.streams[0].color_range,'tv');
+    }
+    if(name==='gray.mp4'){
+        const decoded=spawnSync('ffmpeg',['-v','error','-threads','1','-i',path,'-frames:v','1','-threads','1','-pix_fmt','yuv420p','-f','rawvideo','pipe:1'],{maxBuffer:4096});
+        assert.equal(decoded.status,0);assert.equal(decoded.stdout.length,1536);
+        assert(decoded.stdout.subarray(0,1024).every(v=>v===126));assert(decoded.stdout.subarray(1024).every(v=>v===128),'Known color planes must survive encoding');
+        reference.colorOracle={y:126,cb:128,cr:128,range:'limited',transfer:'bt709',srgb:140,tolerance:2};
+    }
     reference.packets=reference.packets.map(packet=>{
         const hex=packet.data.split('\n').filter(line=>/^[0-9a-f]{8}:/.test(line)).map(line=>line.slice(10).split('  ')[0].replace(/\s/g,'')).join('');
         assert.equal(hex.length,Number(packet.size)*2);
         return {pts:packet.pts,dts:packet.dts,duration:packet.duration,key:packet.flags.includes('K'),hex};
     });
-    assert.equal(reference.packets.length,30);
+    assert.equal(reference.packets.length,['portrait.mp4','gray.mp4'].includes(name)?5:30);
     if(name.endsWith('.mp4')) {
         const timing=mp4Timeline(readFileSync(path),Number(reference.streams[0].id));assert.equal(timing.length,reference.packets.length);
         reference.ffprobePackets=reference.packets.map(({hex,...packet})=>packet);

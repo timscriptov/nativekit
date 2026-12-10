@@ -13,6 +13,9 @@ use std::{
 #[path = "video_ffi.rs"]
 mod video;
 pub use video::*;
+#[path = "frame_ffi.rs"]
+mod frames;
+pub use frames::*;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -61,6 +64,7 @@ struct Registry {
     pending: usize,
     decoders: HashMap<u64, Arc<Session>>,
     videos: HashMap<u64, Arc<video::VideoSession>>,
+    frames: HashMap<u64, Arc<frames::FrameSession>>,
 }
 static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
 thread_local! { static ERROR: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) }; }
@@ -72,6 +76,7 @@ fn registry() -> std::sync::MutexGuard<'static, Registry> {
                 pending: 0,
                 decoders: HashMap::new(),
                 videos: HashMap::new(),
+                frames: HashMap::new(),
             })
         })
         .lock()
@@ -133,7 +138,7 @@ struct OpenSlot;
 impl OpenSlot {
     fn acquire() -> Result<Self> {
         let mut r = registry();
-        if r.pending + r.decoders.len() + r.videos.len() >= 64 {
+        if r.pending + r.decoders.len() + r.videos.len() + r.frames.len() >= 64 {
             return Err(MediaError::new(ErrorKind::Limit, "Too many media decoders"));
         }
         r.pending += 1;

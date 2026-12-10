@@ -11,7 +11,7 @@ public data class MediaVideoDecodeOptions(
     public val maximumPacketsPerOperation: Int = 4096,
     public val maximumPacketBytes: Int = 4 * 1024 * 1024,
     public val maximumWidth: Int = 1920,
-    public val maximumHeight: Int = 1080,
+    public val maximumHeight: Int = 1920,
     public val maximumBufferedFrames: Int = 4,
     public val hardwarePreference: MediaHardwarePreference = MediaHardwarePreference.Automatic,
 ) {
@@ -21,7 +21,7 @@ public data class MediaVideoDecodeOptions(
         require(maximumWidth.toLong() * maximumHeight <= 64L * 1024 * 1024 && maximumBufferedFrames in 1..16)
     }
     /** Bounds SDK encoded/decoded storage; caller output and opaque codec internals are excluded. */
-    internal val reservedBytes: Long get() = maximumWidth.toLong() * maximumHeight * 4 * (maximumBufferedFrames + 2) + maximumPacketBytes.toLong() * 3 + 131072
+    internal val reservedBytes: Long get() = maximumWidth.toLong() * maximumHeight * 4 * (maximumBufferedFrames + 3) + maximumPacketBytes.toLong() * 3 + 131072
 }
 public data class MediaVideoInfo(
     public val trackId: UInt,

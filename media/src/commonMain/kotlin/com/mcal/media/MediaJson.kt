@@ -16,7 +16,12 @@ internal fun MediaVideoDecodeOptions.json(): String = buildJsonObject {
     put("maximum_packets", maximumPacketsPerOperation); put("maximum_packet_bytes", maximumPacketBytes)
     put("maximum_width", maximumWidth); put("maximum_height", maximumHeight)
 }.toString()
-internal fun mediaVideoInfo(value: String, options: MediaVideoDecodeOptions, backend: String): MediaVideoInfo {
+internal fun MediaVideoDecodeOptions.nativeVideoJson(): String = buildJsonObject {
+    put("demux", Json.parseToJsonElement(json()))
+    put("maximum_buffered_frames", maximumBufferedFrames)
+    put("hardware_preference", hardwarePreference.name)
+}.toString()
+internal fun mediaVideoInfo(value: String, options: MediaVideoDecodeOptions, backend: String? = null): MediaVideoInfo {
     try {
         require(value.length <= 8192)
         val json = Json.parseToJsonElement(value).jsonObject
@@ -26,7 +31,11 @@ internal fun mediaVideoInfo(value: String, options: MediaVideoDecodeOptions, bac
         val width=number("width"); val height=number("height"); val track=number("track_id"); val accuracy=number("position_accuracy_nanos")
         require(width in 1..options.maximumWidth.toLong() && height in 1..options.maximumHeight.toLong() && track in 0..UInt.MAX_VALUE.toLong() && accuracy>0)
         val duration=if(json["duration_nanos"]==JsonNull)null else number("duration_nanos").also { require(it>=0) }
-        return MediaVideoInfo(track.toUInt(),width.toInt(),height.toInt(),text("container"),text("codec"),duration,number("first_timestamp_nanos"),accuracy,backend)
+        val hardware = when (val flag = json["hardware_accelerated"]) {
+            null, JsonNull -> null
+            else -> flag.jsonPrimitive.booleanOrNull ?: throw MediaException(MediaFailure.Internal, "Invalid video hardware flag")
+        }
+        return MediaVideoInfo(track.toUInt(),width.toInt(),height.toInt(),text("container"),text("codec"),duration,number("first_timestamp_nanos"),accuracy,backend ?: text("backend"),hardware)
     } catch (error: MediaException) { throw error }
     catch (error: Throwable) { throw MediaException(MediaFailure.Internal, "Invalid video driver metadata", error) }
 }

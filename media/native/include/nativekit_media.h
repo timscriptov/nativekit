@@ -39,6 +39,19 @@ int64_t nk_media_video_read(uint64_t handle, uint8_t *output, uint64_t capacity,
 int64_t nk_media_video_seek(uint64_t handle, int64_t nanos, int64_t *actual_nanos);
 int64_t nk_media_video_stop(uint64_t handle);
 int64_t nk_media_video_destroy(uint64_t handle);
+/* Native complete-frame decoder; optional OS codec backend, never encoded packets. */
+typedef struct {
+    uint64_t bytes;
+    int64_t timestamp_nanos;
+    uint64_t duration_nanos;
+    uint64_t end;
+} NkMediaVideoFrameRead;
+int64_t nk_media_frame_decoder_open(const NkMediaSource *, const uint8_t *options_json, uint64_t length, uint64_t *handle);
+int64_t nk_media_frame_decoder_info_json(uint64_t handle, uint8_t *output, uint64_t capacity);
+int64_t nk_media_frame_decoder_read(uint64_t handle, uint8_t *output, uint64_t capacity, NkMediaVideoFrameRead *read);
+int64_t nk_media_frame_decoder_seek(uint64_t handle, int64_t nanos, int64_t *actual_nanos);
+int64_t nk_media_frame_decoder_stop(uint64_t handle);
+int64_t nk_media_frame_decoder_destroy(uint64_t handle);
 #ifdef __cplusplus
 }
 #endif

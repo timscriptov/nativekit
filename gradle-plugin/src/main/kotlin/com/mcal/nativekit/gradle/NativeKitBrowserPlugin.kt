@@ -211,7 +211,7 @@ public class NativeKitBrowserPlugin : Plugin<Project> {
                 "fonts/NotoSansArabic.ttf", "fonts/NotoSansHebrew.ttf",
             ) + if ("media" in modules) listOf(
                 "nativekit/media/nativekit-media.mjs", "nativekit/media/nativekit-media-worker.mjs",
-                "nativekit/media/nativekit-media-engine.mjs", "nativekit/media/nativekit-media.wasm",
+                "nativekit/media/nativekit-media-engine.mjs", "nativekit/media/nativekit-video-color.mjs", "nativekit/media/nativekit-media.wasm",
                 "nativekit/media/LICENSE.txt", "nativekit/media/SOURCE.txt", "nativekit/media/Cargo.lock",
                 "nativekit/media/licenses/dependencies.json",
             ) else emptyList() })

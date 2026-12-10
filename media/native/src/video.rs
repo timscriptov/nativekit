@@ -35,7 +35,7 @@ impl Default for VideoOptions {
             maximum_packets: 4096,
             maximum_packet_bytes: 4 * 1024 * 1024,
             maximum_width: 1920,
-            maximum_height: 1080,
+            maximum_height: 1920,
         }
     }
 }
@@ -62,6 +62,7 @@ pub struct VideoInfo {
     pub track_id: u32,
     pub container: String,
     pub codec: String,
+    pub color: Option<crate::VideoColorInfo>,
     pub codec_string: String,
     pub description_hex: String,
     pub width: u32,
@@ -235,6 +236,16 @@ impl VideoDemuxer {
             ));
         }
         let (codec, codec_string, description_hex) = configuration(params)?;
+        let color = if params.codec == CODEC_ID_H264 {
+            let data = params
+                .extra_data
+                .iter()
+                .find(|extra| extra.id == extra_data::VIDEO_EXTRA_DATA_ID_AVC_DECODER_CONFIG)
+                .unwrap();
+            crate::video_color::avc_color(data.data.as_ref())?
+        } else {
+            None
+        };
         let time_base = track
             .time_base
             .ok_or_else(|| MediaError::new(ErrorKind::Unsupported, "Video has no time base"))?;
@@ -242,6 +253,7 @@ impl VideoDemuxer {
             track_id: track.id,
             container: format.format_info().short_name.into(),
             codec,
+            color,
             codec_string,
             description_hex,
             width,
@@ -284,6 +296,7 @@ impl VideoDemuxer {
         }
         if value.info.codec == "vp9" {
             value.info.codec_string = vp9_configuration(&first.data)?;
+            value.info.color = crate::video_color::vp9_color(&first.data)?;
         }
         value.info.first_timestamp_nanos = first.pts_nanos;
         value.pending = Some(first);

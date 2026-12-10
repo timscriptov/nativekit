@@ -1,8 +1,13 @@
-//! Supplied media decoding engine. No device I/O runs on the decoding path.
+//! Supplied media decoding engine. Codec backends own their OS decoding resources;
+//! no microphone, camera, or speaker stream is opened by this API.
 mod audio;
 pub mod ffi;
 mod source;
 mod video;
+mod video_color;
+mod video_decoder;
+#[cfg(target_os = "linux")]
+mod video_gstreamer;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
@@ -10,6 +15,10 @@ pub use audio::{AudioDecoder, AudioInfo, AudioRead};
 use serde::{Deserialize, Serialize};
 pub use source::{Cancellation, ReadAt};
 pub use video::{VideoDemuxer, VideoInfo, VideoOptions, VideoPacket};
+pub use video_color::VideoColorInfo;
+pub use video_decoder::{
+    HardwarePreference, VideoFrame, VideoFrameDecoder, VideoFrameInfo, VideoFrameOptions,
+};
 
 pub type Result<T> = std::result::Result<T, MediaError>;
 

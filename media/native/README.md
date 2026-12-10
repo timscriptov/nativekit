@@ -2,8 +2,9 @@
 
 This is the internal Rust decoding engine for the [common Media API](../README.md).
 The common Kotlin bindings, owned player and browser resource build live in the
-parent module. The encoded-video source below feeds the supplied browser
-WebCodecs backend. Native OS video decoders and an A/V player are still pending.
+parent module. The encoded-video source feeds the supplied browser WebCodecs
+backend and Linux's optional GStreamer backend. The remaining native OS video
+decoders and an A/V player are still pending.
 Applications should use the common API rather than implement adapters around this
 internal ABI.
 
@@ -18,6 +19,18 @@ timestamps in signed nanoseconds, packet/byte budgets shared across each frame
 read or seek, cooperative cancellation and latched failures. Audio and video
 share the global pending/open handle count. Browser decoding lives in the SDK
 worker; applications use the common Kotlin API.
+
+`VideoFrameDecoder` supplies packed RGBA8 frames on Linux through dynamically
+loaded GStreamer 1.18+ libraries and system codec plug-ins. Native frame ABI
+functions are separate from encoded packet transport. The automatic path selects
+compatible decoder factories without inserting parsers that rewrite timestamps;
+software preference uses explicit codec elements. Caller sources are never read
+by GStreamer threads. Owned packet copies, bounded queues, mapped frame strides,
+EOS drain, keyframe preroll, cancellation and close use the same common lifecycle.
+The host may use hardware internally; this backend does not claim that it did.
+Run the `video_frames` system test with `NATIVEKIT_VIDEO_FIXTURES` for the actual
+native decoder matrix. `tests/gstreamer_abi.c` checks the public C layouts used by
+the optional bindings against the installed headers.
 
 Generate the independent packet corpus with FFmpeg/FFprobe installed:
 

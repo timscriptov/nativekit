@@ -85,7 +85,7 @@ abstract class BuildMediaBrowserResources : DefaultTask() {
                 environment("BINARYEN_CORES","1") }
             check(wasm.length() in 8..8L*1024*1024 && wasm.inputStream().use { it.readNBytes(8) }
                 .contentEquals(byteArrayOf(0,97,115,109,1,0,0,0))) { "Invalid Media Wasm module" }
-            for (name in listOf("nativekit-media.mjs","nativekit-media-worker.mjs","nativekit-media-engine.mjs")) {
+            for (name in listOf("nativekit-media.mjs","nativekit-media-worker.mjs","nativekit-media-engine.mjs","nativekit-video-color.mjs")) {
                 File(modulesDirectory.get().asFile,name).copyTo(File(component,name))
             }
             sdkLicense.get().asFile.copyTo(File(component,"LICENSE.txt"))
