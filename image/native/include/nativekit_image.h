@@ -28,6 +28,12 @@ int32_t nk_image_get_info(const nk_image *image, nk_image_info *out);
 int32_t nk_image_frame(nk_image *image, uint8_t *rgba, size_t capacity, uint32_t *duration_ms);
 size_t nk_image_copy_error(char *out, size_t capacity);
 int32_t nk_image_close(nk_image *image);
+#ifdef __wasm32__
+/* Wasm-only scratch allocations: 1..268435456 bytes, 8-byte aligned, zero initialized.
+   Returns null on invalid size or allocation failure. Free once with the exact original size. */
+uint8_t *nk_image_alloc(size_t length);
+int32_t nk_image_free(uint8_t *ptr, size_t length);
+#endif
 #ifdef __cplusplus
 }
 #endif

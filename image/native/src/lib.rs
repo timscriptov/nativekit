@@ -225,9 +225,15 @@ pub unsafe extern "C" fn nk_image_open(
         *out = ptr::null_mut();
         let l = &*limits;
         if l.max_encoded_bytes == 0
+            || l.max_encoded_bytes > 256 * 1024 * 1024
             || len as u64 > l.max_encoded_bytes
+            || len > isize::MAX as usize
+            || l.max_decode_bytes == 0
+            || l.max_decode_bytes > 2 * 1024 * 1024 * 1024
             || l.max_dimension == 0
+            || l.max_dimension > 32768
             || l.max_frames == 0
+            || l.max_frames > 100_000
             || l.max_frame_duration_ms == 0
         {
             return Err("invalid limits or encoded size".into());
@@ -439,6 +445,34 @@ pub unsafe extern "C" fn nk_image_close(handle: *mut NkImage) -> i32 {
     guard(|| {
         if !handle.is_null() {
             drop(Box::from_raw(handle));
+        }
+        Ok(0)
+    })
+}
+
+#[no_mangle]
+#[cfg(target_arch = "wasm32")]
+pub extern "C" fn nk_image_alloc(length: usize) -> *mut u8 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if length == 0 || length > 256 * 1024 * 1024 {
+            return ptr::null_mut();
+        }
+        let layout = std::alloc::Layout::from_size_align(length, 8).unwrap();
+        unsafe { std::alloc::alloc_zeroed(layout) }
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+#[no_mangle]
+#[cfg(target_arch = "wasm32")]
+pub unsafe extern "C" fn nk_image_free(data: *mut u8, length: usize) -> i32 {
+    guard(|| {
+        if !data.is_null() {
+            if length == 0 || length > 256 * 1024 * 1024 {
+                return Err("invalid allocation length".into());
+            }
+            let layout = std::alloc::Layout::from_size_align(length, 8)
+                .map_err(|_| "invalid allocation layout")?;
+            std::alloc::dealloc(data, layout);
         }
         Ok(0)
     })
