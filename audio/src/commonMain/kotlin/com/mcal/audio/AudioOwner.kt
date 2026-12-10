@@ -8,6 +8,7 @@ import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
@@ -17,7 +18,7 @@ public annotation class AudioHostApi
 /** Window-owned audio. Backgrounding closes inputs; destruction closes every owned runtime.
  * Output streams may continue while the window is stopped, subject to OS background policy.
  */
-@OptIn(ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class, AudioHostApi::class)
 public class AudioOwner @AudioHostApi constructor(
     parent: CoroutineScope,
     private val lifecycle: Lifecycle,
@@ -32,6 +33,9 @@ public class AudioOwner @AudioHostApi constructor(
         prepareRuntime: () -> Unit = {}, requestInputPermission: suspend () -> Unit = {}) :
         this(parent,lifecycle,prepareRuntime,requestInputPermission,{},{})
     private val registry = AudioResources()
+    internal val retainedRuntimeCount:Int get()=registry.count
+    internal var runtimeFactory: suspend (AudioRuntimeOptions) -> AudioRuntime = ::openPlatformAudio
+    private val retirementFailure = atomic<Throwable?>(null)
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(checkNotNull(parent.coroutineContext[Job])) + this)
     private val gate = SynchronizedObject()
     private var epoch: InputEpoch? = null
@@ -55,27 +59,31 @@ public class AudioOwner @AudioHostApi constructor(
     private fun alive() {
         if (completion.value != null || !scope.isActive || lifecycle.state.value == LifecycleState.Destroyed) throw closed()
     }
-    private fun active(value: Boolean) = synchronized(gate) {
-        if (completion.value != null) return@synchronized
-        if (value) {
-            if (epoch == null) epoch = InputEpoch(scope, previous, requestInputPermission)
-        } else retireEpoch()
-    }
-    /** Caller holds gate. Teardown runs independently of a cancelled window job and is joined below. */
-    private fun retireEpoch() {
-        val old = epoch ?: return
-        epoch = null; old.cancel()
-        retiring.removeAll { it.isCompleted && !it.isCancelled }
-        val closing = CoroutineScope(scope.coroutineContext.minusKey(Job)).async(start = CoroutineStart.ATOMIC) {
-            withContext(NonCancellable) { old.closeAndJoin() }
+    private fun active(value:Boolean){
+        val plan=synchronized(gate){
+            if(completion.value!=null)return@synchronized null
+            if(value){if(epoch==null)epoch=InputEpoch(scope,previous,requestInputPermission);null}
+            else retireEpoch()
         }
-        retiring += closing; previous = closing
+        retire(plan)
     }
+    /** Snapshot under gate; flow revocation, callbacks and async teardown always start after it unlocks. */
+    private fun retireEpoch():Pair<InputEpoch,Deferred<Unit>?>? {
+        val old=epoch?:return null;epoch=null
+        retiring.removeAll{it.isCompleted}
+        if(!old.hasWork)return old to null
+        val closing=CoroutineScope(scope.coroutineContext.minusKey(Job)).async(start=CoroutineStart.LAZY){
+            withContext(NonCancellable){try{old.closeAndJoin()}catch(error:Throwable){retirementFailure.compareAndSet(null,error);throw error}}
+        }
+        retiring+=closing;previous=closing
+        return old to closing
+    }
+    private fun retire(plan:Pair<InputEpoch,Deferred<Unit>?>?){plan?:return;plan.first.cancel();plan.second?.start()}
     public suspend fun open(options: AudioRuntimeOptions = AudioRuntimeOptions()): AudioRuntime = openOwned(registry, scope) {
         alive()
         prepareRuntime()
         currentCoroutineContext().ensureActive()
-        val raw = openPlatformAudio(options)
+        val raw = runtimeFactory(options)
         val wrapped = OwnedRuntime(raw, this@AudioOwner)
         try { registry.add(wrapped); wrapped }
         catch (error: Throwable) { withContext(NonCancellable) { wrapped.closeAndJoin() }; throw error }
@@ -89,7 +97,26 @@ public class AudioOwner @AudioHostApi constructor(
         }
         return selected.open(block)
     }
+    /** Holds SDK microphone/session policy without opening a PCM stream. The window epoch owns it. */
+    @AudioHostApi
+    public suspend fun acquireInputSession(): AudioInputLease {
+        checkOwnerInputShutdown()
+        val selected = synchronized(gate) {
+            alive()
+            if(!lifecycle.state.value.isAtLeast(LifecycleState.Started))throw AudioException(AudioFailure.Interrupted,"Microphone owner is not visible")
+            epoch ?: InputEpoch(scope,previous,requestInputPermission).also{epoch=it}
+        }
+        return selected.policy {
+            val runtime=open(AudioRuntimeOptions(maximumStreams=1,maximumBufferBytes=65536,maximumDevices=1))
+            try {
+                val session=runtime.session ?: throw AudioException(AudioFailure.Unsupported,"This runtime has no SDK audio session")
+                val lease=session.acquireInputLease()
+                RuntimeInputLease(lease,runtime)
+            } catch(error:Throwable){withContext(NonCancellable){try{runtime.closeAndJoin()}catch(close:Throwable){if(error!==close)error.addSuppressed(close)}};throw error}
+        }
+    }
     override suspend fun closeAndJoin() {
+        checkOwnerInputShutdown()
         checkCanClose()
         val caller = currentCoroutineContext()[Job]
         withContext(NonCancellable) {
@@ -103,10 +130,11 @@ public class AudioOwner @AudioHostApi constructor(
                 }
                 release { beforeClose() }
                 observation.close()
-                synchronized(gate) { retireEpoch() }
+                val retired=synchronized(gate) { retireEpoch() };retire(retired)
                 scope.cancel(); watcher.value?.cancel()
                 release { registry.closeAndJoin() }
                 for (retired in synchronized(gate) { retiring.toList() }) release { retired.await() }
+                retirementFailure.value?.let { error -> release { throw error } }
                 release { scope.coroutineContext[Job]?.join() }
                 synchronized(gate) { retiring.clear(); previous = null }
                 failure?.let { fresh.completeExceptionally(it) } ?: fresh.complete(Unit)
@@ -129,19 +157,38 @@ public class AudioOwner @AudioHostApi constructor(
             try {
                 inputScope.cancel()
                 try { inputs.closeAndJoin() } finally { raw.closeAndJoin(); inputScope.coroutineContext[Job]?.join() }
-                owner.registry.retire(this@OwnedRuntime); fresh.complete(Unit)
+                fresh.complete(Unit)
             }
             catch (error: Throwable) { fresh.completeExceptionally(error); throw error }
+            finally { owner.registry.retire(this@OwnedRuntime) }
         }
     }
 }
 
-private class InputEpoch(parent: CoroutineScope, private val predecessor: Deferred<Unit>?, private val permission: suspend () -> Unit) : AsyncCloseable {
+private class InputEpoch(parent: CoroutineScope, predecessor: Deferred<Unit>?, private val permission: suspend () -> Unit) : AsyncCloseable {
     private val registry = AudioResources()
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
-    fun cancel() { scope.cancel() }
+    private val predecessor=atomic(predecessor)
+    private val policyCount=atomic(0)
+    val hasWork:Boolean get()=registry.hasResources || scope.coroutineContext[Job]?.children?.any()==true
+    fun cancel() { registry.retirePolicies();scope.cancel() }
+    private suspend fun awaitPrevious(){val previous=predecessor.value;try{previous?.await()}finally{predecessor.compareAndSet(previous,null)}}
+    suspend fun policy(block:suspend()->AudioInputLease):AudioInputLease {
+        while(true){val count=policyCount.value;if(count>=64)throw AudioException(AudioFailure.Limit,"Window input leases exceed their 64-owner budget");if(policyCount.compareAndSet(count,count+1))break}
+        var transferred=false
+        try{return openOwned(registry,scope){
+            awaitPrevious();currentCoroutineContext().ensureActive();permission();currentCoroutineContext().ensureActive()
+            val raw=block();var wrapped:OwnedPolicy?=null
+            try{
+                currentCoroutineContext().ensureActive()
+                if(!raw.active.value)throw AudioException(AudioFailure.Interrupted,"Input session was retired before acquisition completed")
+                wrapped=OwnedPolicy(raw,registry,scope){policyCount.decrementAndGet()}
+                transferred=true;registry.add(wrapped);wrapped.start();currentCoroutineContext().ensureActive();wrapped
+            }catch(error:Throwable){withContext(NonCancellable){try{wrapped?.closeAndJoin()?:raw.closeAndJoin()}catch(close:Throwable){if(error!==close)error.addSuppressed(close)}};throw error}
+        }}finally{if(!transferred)policyCount.decrementAndGet()}
+    }
     suspend fun open(block: suspend () -> AudioInput): AudioInput = openOwned(registry, scope) {
-        predecessor?.await(); currentCoroutineContext().ensureActive()
+        awaitPrevious(); currentCoroutineContext().ensureActive()
         permission(); currentCoroutineContext().ensureActive()
         val raw = block()
         val wrapped = OwnedInput(raw, registry, scope)
@@ -150,7 +197,40 @@ private class InputEpoch(parent: CoroutineScope, private val predecessor: Deferr
     }
     override suspend fun closeAndJoin(): Unit = withContext(NonCancellable) {
         this@InputEpoch.cancel()
-        try { registry.closeAndJoin() } finally { scope.coroutineContext[Job]?.join() }
+        try { registry.closeAndJoin() } finally {
+            try{scope.coroutineContext[Job]?.join()}finally{awaitPrevious()}
+        }
+    }
+    private class OwnedPolicy(raw:AudioInputLease,private val registry:AudioResources,scope:CoroutineScope,private val releaseSlot:()->Unit):AudioInputLease,RevocableInput,InputLeaseIdentity {
+        override val shutdownIdentity=(raw as? InputLeaseIdentity)?.shutdownIdentity?:Any()
+        private val resource=atomic<AudioInputLease?>(raw)
+        private val mutableActive=kotlinx.coroutines.flow.MutableStateFlow(raw.active.value)
+        override val active:kotlinx.coroutines.flow.StateFlow<Boolean> = mutableActive.asStateFlow()
+        private val completion=atomic<CompletableDeferred<Unit>?>(null)
+        private val observer=scope.launch(start=CoroutineStart.LAZY){raw.active.first{!it};closeAndJoin()}
+        fun start(){observer.start()}
+        override fun retire(){mutableActive.value=false}
+        @OptIn(AudioHostApi::class)
+        override fun installInputShutdown(stopInput:suspend()->Unit):AutoCloseable {
+            if(!active.value)throw closed()
+            return (resource.value?:throw closed()).installInputShutdown(stopInput)
+        }
+        override suspend fun closeAndJoin(){
+            checkInputShutdownReentry(shutdownIdentity)
+            val caller=currentCoroutineContext()[Job]
+            withContext(NonCancellable){
+                val fresh=CompletableDeferred<Unit>()
+                if(completion.compareAndSet(null,fresh)){
+                    retire()
+                    var failure:Throwable?=null
+                    try{resource.getAndSet(null)?.closeAndJoin()}
+                    catch(error:Throwable){failure=error}
+                    finally{observer.cancel();if(observer!==caller)observer.join();registry.retire(this@OwnedPolicy);releaseSlot()}
+                    failure?.let{fresh.completeExceptionally(it)}?:fresh.complete(Unit)
+                }else if(observer===caller)return@withContext
+                checkNotNull(completion.value).await();if(observer!==caller)observer.join()
+            }
+        }
     }
     private class OwnedInput(private val raw: AudioInput, private val registry: AudioResources, scope: CoroutineScope) : AudioInput by raw {
         private val completion = atomic<CompletableDeferred<Unit>?>(null)
@@ -178,6 +258,9 @@ private class AudioResources : AsyncCloseable {
         if (completion != null) throw closed()
         block().also { resources += it }
     }
+    val count:Int get()=synchronized(lock){resources.size}
+    val hasResources:Boolean get()=synchronized(lock){resources.isNotEmpty()}
+    fun retirePolicies(){val policies=synchronized(lock){resources.filterIsInstance<RevocableInput>()};policies.forEach{it.retire()}}
     fun retire(resource: AsyncCloseable) { synchronized(lock) { resources.removeAll { it === resource } } }
     override suspend fun closeAndJoin(): Unit = withContext(NonCancellable) {
         var first = false
@@ -206,4 +289,35 @@ private suspend fun <T : AsyncCloseable> openOwned(registry: AudioResources, sco
     try { pending.task.start(); return pending.task.await() }
     catch (error: Throwable) { withContext(NonCancellable) { pending.closeAndJoin() }; throw error }
     finally { registry.retire(pending) }
+}
+
+private interface RevocableInput { fun retire() }
+/** Retains no runtime/session reference once closed, even if an application retains the token. */
+private class RuntimeInputLease(raw:AudioInputLease,runtime:AudioRuntime):AudioInputLease,InputLeaseIdentity {
+    override val shutdownIdentity=(raw as? InputLeaseIdentity)?.shutdownIdentity?:Any()
+    private val resources=atomic<Pair<AudioInputLease,AudioRuntime>?>(raw to runtime)
+    override val active=raw.active
+    private val completion=atomic<CompletableDeferred<Unit>?>(null)
+    @OptIn(AudioHostApi::class)
+    override fun installInputShutdown(stopInput:suspend()->Unit):AutoCloseable {
+        if(!active.value)throw closed()
+        return (resources.value?.first?:throw closed()).installInputShutdown(stopInput)
+    }
+    override suspend fun closeAndJoin(){
+        checkInputShutdownReentry(shutdownIdentity)
+        withContext(NonCancellable){
+        val fresh=CompletableDeferred<Unit>()
+        if(completion.compareAndSet(null,fresh)){
+            val owned=resources.getAndSet(null)
+            try{try{owned?.first?.closeAndJoin()}finally{owned?.second?.closeAndJoin()};fresh.complete(Unit)}
+            catch(error:Throwable){fresh.completeExceptionally(error)}
+        }
+        checkNotNull(completion.value).await()
+        }
+    }
+}
+
+private suspend fun checkOwnerInputShutdown(){
+    if(currentCoroutineContext()[InputShutdownCall]!=null)
+        throw AudioException(AudioFailure.InvalidInput,"An input shutdown callback cannot acquire or close its audio owner")
 }

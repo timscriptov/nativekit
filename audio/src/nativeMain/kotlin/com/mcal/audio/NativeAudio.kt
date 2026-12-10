@@ -68,10 +68,10 @@ internal class NativeAudio(val abi: NativeAudioAbi, val id: ULong, options: Audi
         @Suppress("UNREACHABLE_CODE") error("unreachable")
     }
     private suspend fun stream(input: Boolean, options: AudioStreamOptions): NativeAudioStream = openAudio(lifetime, scope, options) { lease ->
-        session.open(input) {
+        session.openStream(input) { inputPolicy ->
         var stream: NativeAudioStream? = null
         try {
-            stream = lifetime.create { NativeAudioStream(this, abi.open(id, input, options), lease) }
+            stream = lifetime.create { NativeAudioStream(this, abi.open(id, input, options), lease, inputPolicy) }
             stream.initialize(); stream
         } catch (error: Throwable) {
             withContext(NonCancellable) { stream?.closeAndJoin() }
@@ -98,7 +98,7 @@ internal class NativeAudio(val abi: NativeAudioAbi, val id: ULong, options: Audi
         }
     }
 }
-private class NativeAudioStream(private val owner: NativeAudio, private val id: ULong, private val lease: AudioLease) : AudioOutput, AudioInput {
+private class NativeAudioStream(private val owner: NativeAudio, private val id: ULong, private val lease: AudioLease, private val inputPolicy: AudioInputLease?) : AudioOutput, AudioInput {
     private val abi get() = owner.abi
     private lateinit var metadata: AudioHead
     override val format: PcmFormat get() = metadata.format
@@ -181,8 +181,12 @@ private class NativeAudioStream(private val owner: NativeAudio, private val id: 
                 synchronized(queryLock) { check(abi.drop(id)) }
             }
             if (mutableState.value !is AudioStreamState.Failed) mutableState.value = AudioStreamState.Closed
+            inputPolicy?.closeAndJoin()
             owner.lifetime.retire(this@NativeAudioStream); lease.release(); fresh.complete(Unit)
-        } catch (error: Throwable) { fresh.completeExceptionally(error); throw error }
+        } catch (error: Throwable) {
+            try { inputPolicy?.closeAndJoin() } catch (close: Throwable) { if (error !== close) error.addSuppressed(close) }
+            fresh.completeExceptionally(error); throw error
+        }
         Unit
     }
 }
