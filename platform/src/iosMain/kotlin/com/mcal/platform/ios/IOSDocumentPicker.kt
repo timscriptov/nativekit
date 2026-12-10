@@ -134,7 +134,7 @@ private fun utiForMime(mime: String): String {
                 ?: throw SystemServiceUnavailableException("No iOS file type for $mime")
             try {
                 val buffer = allocArray<ByteVar>(4096)
-                check(CFStringGetCString(identifier, buffer, 4096, kCFStringEncodingUTF8))
+                check(CFStringGetCString(identifier, buffer, 4096, kCFStringEncodingUTF8) != 0.toUByte())
                 buffer.toKString()
             } finally { CFRelease(identifier) }
         } finally { CFRelease(value) }
