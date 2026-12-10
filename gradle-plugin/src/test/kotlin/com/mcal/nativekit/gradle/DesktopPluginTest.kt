@@ -15,7 +15,7 @@ class DesktopPluginTest {
                 plugins { id("com.mcal.nativekit.desktop") }
                 nativekit { applicationFactory.set("example.Demo"); label.set("Desktop demo") }
                 check(!plugins.hasPlugin("com.android.application"))
-                check(kotlin.targets.names.containsAll(listOf("linuxX64", "linuxArm64", "mingwX64")))
+                check(kotlin.targets.names.containsAll(listOf("linuxX64", "linuxArm64", "mingwX64", "macosArm64", "macosX64")))
                 val windows = kotlin.targets.getByName("mingwX64") as org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
                 val windowsApps = windows.binaries.filterIsInstance<org.jetbrains.kotlin.gradle.plugin.mpp.Executable>()
                 check(windowsApps.size == 2)
@@ -34,12 +34,14 @@ class DesktopPluginTest {
             """.trimIndent())
             val result = GradleRunner.create().withProjectDir(root).withPluginClasspath()
                 .withEnvironment(System.getenv().toMutableMap().apply { remove("ANDROID_HOME"); remove("ANDROID_SDK_ROOT") })
-                .withArguments("generateNativeKitDesktopLauncher", "generateNativeKitWindowsLauncher", "--max-workers=1", "--stacktrace",
+                .withArguments("generateNativeKitDesktopLauncher", "generateNativeKitWindowsLauncher", "generateNativeKitMacOSLauncher", "--max-workers=1", "--stacktrace",
                     "--gradle-user-home", System.getProperty("gradle.user.home", "${System.getProperty("user.home")}/.gradle"),
                     "-Dorg.gradle.jvmargs=-Xmx1g -XX:ActiveProcessorCount=1").build()
             assertEquals(TaskOutcome.SUCCESS, result.task(":generateNativeKitDesktopLauncher")?.outcome)
             assertEquals(TaskOutcome.SUCCESS, result.task(":generateNativeKitWindowsLauncher")?.outcome)
+            assertEquals(TaskOutcome.SUCCESS, result.task(":generateNativeKitMacOSLauncher")?.outcome)
             assertTrue(File(root, "build/generated/nativekit/windows-launcher/NativeKitDesktopEntry.kt").readText().contains("NativeKitWindows.run(example.Demo()"))
+            assertTrue(File(root, "build/generated/nativekit/macos-launcher/NativeKitDesktopEntry.kt").readText().contains("NativeKitMacOS.run(example.Demo()"))
             assertFalse(File(root, "src/mingwX64Main").exists())
             assertTrue(File(root, "build/generated/nativekit/desktop-launcher/NativeKitDesktopEntry.kt").isFile)
             assertFalse(File(root, "src/linuxX64Main").exists()); assertFalse(File(root, "src/linuxArm64Main").exists())

@@ -25,11 +25,13 @@ public abstract class GenerateDesktopLauncher : DefaultTask() {
     init { host.convention("linux") }
     @TaskAction public fun generate() {
         val factory = applicationFactory.get()
-        require(factory.matches(Regex("[A-Za-z_][A-Za-z_0-9]*(\\.[A-Za-z_][A-Za-z_0-9]*)+"))) { "Invalid commonMain applicationFactory" }
+        validateAppleFactory(factory)
         require(width.get() in 1..8192 && height.get() in 1..8192) { "Window dimensions must be in 1..8192" }
-        require(host.get() in setOf("linux", "windows")) { "Unsupported NativeKit desktop host" }
+        require(host.get() in setOf("linux", "windows", "macos")) { "Unsupported NativeKit desktop host" }
         val windows = host.get() == "windows"
-        val backends = if (windows) setOf("Auto", "DirectX12", "Vulkan", "OpenGL") else setOf("Auto", "Vulkan", "OpenGL")
+        val macos = host.get() == "macos"
+        if (macos) { require(label.get().isNotBlank() && label.get().length <= 256); appleXml(label.get()) }
+        val backends = if (windows) setOf("Auto", "DirectX12", "Vulkan", "OpenGL") else if (macos) setOf("Auto", "Metal", "OpenGL") else setOf("Auto", "Vulkan", "OpenGL")
         require(backend.get() in backends) { "Unsupported ${host.get()} backend: ${backend.get()}" }
         val title = buildString {
             for (char in label.get()) when (char) {
@@ -38,8 +40,8 @@ public abstract class GenerateDesktopLauncher : DefaultTask() {
                 else -> append(char)
             }
         }
-        val entry = if (windows) "com.mcal.platform.windows.NativeKitWindows" else "com.mcal.platform.linux.NativeKitLinux"
-        val options = if (windows) "com.mcal.platform.windows.WindowsWindowOptions" else "com.mcal.platform.linux.LinuxWindowOptions"
+        val entry = if (windows) "com.mcal.platform.windows.NativeKitWindows" else if (macos) "com.mcal.platform.macos.NativeKitMacOS" else "com.mcal.platform.linux.NativeKitLinux"
+        val options = if (windows) "com.mcal.platform.windows.WindowsWindowOptions" else if (macos) "com.mcal.platform.macos.MacOSWindowOptions" else "com.mcal.platform.linux.LinuxWindowOptions"
         File(directory.get().asFile, "NativeKitDesktopEntry.kt").apply {
             parentFile.mkdirs()
             writeText("""
@@ -75,11 +77,12 @@ public abstract class PrepareDesktopResources : DefaultTask() {
         check(hash.digest().joinToString("") { "%02x".format(it) } == expected) { "NativeKit runtime checksum mismatch" }
     }
     @TaskAction public fun unpack() {
-        check(host.get() in setOf("linux", "windows")) { "Unsupported NativeKit desktop host" }
+        check(host.get() in setOf("linux", "windows", "macos")) { "Unsupported NativeKit desktop host" }
         val windows = host.get() == "windows"
+        val macos = host.get() == "macos"
         verify(runtime.get().asFile, sha256.get())
-        if (windows) {
-            check(sdl.isPresent && sdlSha256.isPresent) { "Windows requires the packaged SDL2 runtime" }
+        if (windows || macos) {
+            check(sdl.isPresent && sdlSha256.isPresent) { "This host requires the packaged SDL2 runtime" }
             verify(sdl.get().asFile, sdlSha256.get())
         }
         val staging = File(temporaryDir, "resources").apply { deleteRecursively(); mkdirs() }
@@ -91,15 +94,19 @@ public abstract class PrepareDesktopResources : DefaultTask() {
                     val name = entry.name
                     check(!name.contains('\\') && name.split('/').none { it.isEmpty() || it == "." || it == ".." }) { "Invalid NativeKit resource path" }
                     val target = when {
-                        kind == "fonts" && name.startsWith("fonts/") -> "resources/$name"
-                        kind == "sdl" && name == "SDL2.dll" -> name
-                        kind == "sdl" && name in setOf("README-SDL.txt", ".git-hash") -> "resources/licenses/SDL2/$name"
+                        kind == "fonts" && name.startsWith("fonts/") -> (if (macos) "Resources/" else "resources/") + name
+                        kind == "sdl" && windows && name == "SDL2.dll" -> name
+                        kind == "sdl" && windows && name in setOf("README-SDL.txt", ".git-hash") -> "resources/licenses/SDL2/$name"
+                        kind == "sdl" && macos && name in setOf("lib/libSDL2.dylib", "SDL2.framework/Versions/A/SDL2") -> "Frameworks/libSDL2.dylib"
+                        kind == "sdl" && macos && name in setOf("README-SDL.txt", "LICENSE.txt") -> "Resources/licenses/SDL2/$name"
+                        kind == "sdl" && macos && (name.startsWith("licenses/") || name == "runtime.properties") -> "Resources/licenses/SDL2/$name"
                         kind == "runtime" && windows && name == "lib/nativekit_runtime.dll" -> "nativekit_runtime.dll"
-                        kind == "runtime" && !windows && name == "lib/libnativekit_runtime.so" -> name
-                        kind == "runtime" && (name.startsWith("licenses/") || name in setOf("LICENSE.txt", "runtime.properties")) -> "resources/licenses/nativekit/$name"
+                        kind == "runtime" && macos && name == "lib/libnativekit_runtime.dylib" -> "Frameworks/libnativekit_runtime.dylib"
+                        kind == "runtime" && !windows && !macos && name == "lib/libnativekit_runtime.so" -> name
+                        kind == "runtime" && (name.startsWith("licenses/") || name in setOf("LICENSE.txt", "runtime.properties")) -> (if (macos) "Resources/" else "resources/") + "licenses/nativekit/$name"
                         else -> return@forEach
                     }
-                    val key = if (windows) target.lowercase(Locale.ROOT) else target
+                    val key = if (windows || macos) target.lowercase(Locale.ROOT) else target
                     check(paths.add(key)) { "Duplicate NativeKit resource: $target" }
                     val bytes = zip.getInputStream(entry).use { it.readNBytes(32 * 1024 * 1024 + 1) }
                     total += bytes.size
@@ -111,12 +118,13 @@ public abstract class PrepareDesktopResources : DefaultTask() {
         }
         try {
             extract(runtime.get().asFile, "runtime"); extract(fonts.get().asFile, "fonts")
-            if (windows) extract(sdl.get().asFile, "sdl")
-            val required = listOf(if (windows) "nativekit_runtime.dll" else "lib/libnativekit_runtime.so",
-                "resources/fonts/Inter.ttf", "resources/fonts/JetBrainsMono-Regular.ttf", "resources/fonts/NotoSerif.ttf",
-                "resources/fonts/NotoSansArabic.ttf", "resources/fonts/NotoSansHebrew.ttf") +
-                if (windows) listOf("SDL2.dll", "resources/licenses/SDL2/README-SDL.txt") else emptyList()
+            if (windows || macos) extract(sdl.get().asFile, "sdl")
+            val fontRoot = if (macos) "Resources/fonts/" else "resources/fonts/"
+            val required = listOf(if (windows) "nativekit_runtime.dll" else if (macos) "Frameworks/libnativekit_runtime.dylib" else "lib/libnativekit_runtime.so") +
+                listOf("Inter.ttf", "JetBrainsMono-Regular.ttf", "NotoSerif.ttf", "NotoSansArabic.ttf", "NotoSansHebrew.ttf").map { fontRoot + it } +
+                if (windows) listOf("SDL2.dll", "resources/licenses/SDL2/README-SDL.txt") else if (macos) listOf("Frameworks/libSDL2.dylib") else emptyList()
             for (name in required) check(File(staging, name).isFile) { "NativeKit desktop resource is missing: $name" }
+            if (macos) check(File(staging, "Resources/licenses/SDL2").walkTopDown().any { it.isFile }) { "NativeKit macOS SDL license is missing" }
             project.sync { it.from(staging); it.into(directory) }
         } finally { staging.deleteRecursively() }
     }
@@ -138,25 +146,39 @@ public class NativeKitDesktopPlugin : Plugin<Project> {
         }
         val linuxLauncher = launcher("generateNativeKitDesktopLauncher", "linux", "generated/nativekit/desktop-launcher")
         val windowsLauncher = launcher("generateNativeKitWindowsLauncher", "windows", "generated/nativekit/windows-launcher")
+        val macLauncher = launcher("generateNativeKitMacOSLauncher", "macos", "generated/nativekit/macos-launcher")
+        val appleTools = appleToolchain(project)
+        val macPlist = tasks.register("generateNativeKitMacOSInfoPlist", GenerateMacInfoPlist::class.java) {
+            it.applicationId.set(extension.applicationId); it.label.set(extension.label)
+            it.versionName.set(extension.versionName); it.versionCode.set(extension.versionCode); it.minimumVersion.set(extension.macosMinimumVersion)
+            it.camera.set(extension.camera); it.microphone.set(extension.microphone)
+            it.cameraUsageDescription.set(extension.cameraUsageDescription); it.microphoneUsageDescription.set(extension.microphoneUsageDescription)
+            it.output.set(layout.buildDirectory.file("generated/nativekit/macos/Info.plist"))
+        }
         val fonts = configurations.create("nativeKitDesktopFonts") { it.isCanBeConsumed = false; it.isTransitive = false }
         dependencies.add(fonts.name, "com.github.timscriptov.nativekit:text:$version:resources@jar")
         // Register variants before Kotlin finalizes its target model.
-        listOf("linuxX64", "linuxArm64", "mingwX64").forEach { name ->
+        listOf("linuxX64", "linuxArm64", "mingwX64", "macosArm64", "macosX64").forEach { name ->
             val windows = name == "mingwX64"
-            val target = when (name) { "linuxArm64" -> kotlin.linuxArm64(); "mingwX64" -> kotlin.mingwX64(); else -> kotlin.linuxX64() }
+            val macos = name.startsWith("macos")
+            val target = when (name) { "linuxArm64" -> kotlin.linuxArm64(); "mingwX64" -> kotlin.mingwX64(); "macosArm64" -> kotlin.macosArm64(); "macosX64" -> kotlin.macosX64(); else -> kotlin.linuxX64() }
             val capital = name.replaceFirstChar(Char::uppercaseChar)
             val main = target.compilations.getByName("main")
-            main.defaultSourceSet.kotlin.srcDir((if (windows) windowsLauncher else linuxLauncher).flatMap { it.directory })
+            main.defaultSourceSet.kotlin.srcDir((if (windows) windowsLauncher else if (macos) macLauncher else linuxLauncher).flatMap { it.directory })
             val runtime = configurations.create("nativeKitDesktopRuntime$capital") { it.isCanBeConsumed = false; it.isTransitive = false }
             dependencies.add(runtime.name, "com.github.timscriptov.nativekit:runtime-${name.lowercase()}:$version@zip")
-            val sdl = if (windows) configurations.create("nativeKitDesktopSdl$capital") {
+            val sdl = if (windows || macos) configurations.create("nativeKitDesktopSdl$capital") {
                 it.isCanBeConsumed = false; it.isTransitive = false
-            }.also { dependencies.add(it.name, "com.github.timscriptov.nativekit:runtime-sdl2-mingwx64:$version@zip") } else null
+            }.also { dependencies.add(it.name, "com.github.timscriptov.nativekit:${if (windows) "runtime-sdl2-mingwx64" else "runtime-sdl2-macos"}:$version@zip") } else null
             val resources = tasks.register("prepareNativeKitDesktopResources$capital", PrepareDesktopResources::class.java) {
+                if (macos) it.dependsOn(appleTools)
                 it.runtime.set(layout.file(provider { runtime.singleFile })); it.fonts.set(layout.file(provider { fonts.singleFile }))
-                it.sha256.set(manifest.getProperty("$name.sha256")); it.host.set(if (windows) "windows" else "linux")
+                it.sha256.set(manifest.getProperty("$name.sha256")); it.host.set(if (windows) "windows" else if (macos) "macos" else "linux")
                 if (sdl != null) {
-                    it.sdl.set(layout.file(provider { sdl.singleFile })); it.sdlSha256.set(manifest.getProperty("desktopSdl.mingwX64.sha256"))
+                    if (macos) {
+                        it.sdl.set(extension.macosSdlArchive.orElse(layout.file(provider { sdl.singleFile })))
+                        it.sdlSha256.set(extension.macosSdlSha256.orElse(provider { checkNotNull(manifest.getProperty("sdlMacOS.sha256")) { "Missing pinned macOS SDL checksum; use matching macosSdlArchive and macosSdlSha256 overrides" } }))
+                    } else { it.sdl.set(layout.file(provider { sdl.singleFile })); it.sdlSha256.set(manifest.getProperty("desktopSdl.mingwX64.sha256")) }
                 }
                 it.directory.set(layout.buildDirectory.dir("generated/nativekit/desktop-resources/$name"))
                 it.doFirst {
@@ -169,8 +191,31 @@ public class NativeKitDesktopPlugin : Plugin<Project> {
             target.binaries.executable {
                 baseName = "nativekit-app"; entryPoint = "com.mcal.nativekit.launcher.main"
                 if (windows) linkerOpts("-Wl,--subsystem,windows")
-                else linkerOpts("-Wl,-rpath,\$ORIGIN/lib")
+                else if (macos) {
+                    val binary = this
+                    project.afterEvaluate {
+                        val minimum = extension.macosMinimumVersion.get(); validateAppleMinimum(minimum, false)
+                        binary.freeCompilerArgs += "-Xoverride-konan-properties=minVersion.macos=$minimum"
+                    }
+                    linkerOpts("-Wl,-rpath,@executable_path/../Frameworks")
+                    listOf("Cocoa", "AppKit", "Foundation", "QuartzCore", "CoreGraphics", "Metal", "AVFoundation", "AudioToolbox", "CoreAudio", "Security").forEach { linkerOpts("-framework", it) }
+                    linkTaskProvider.configure { it.dependsOn(appleTools) }
+                } else linkerOpts("-Wl,-rpath,\$ORIGIN/lib")
                 val variant = buildType.name.lowercase().replaceFirstChar(Char::uppercaseChar)
+                if (macos) {
+                    val unsigned = tasks.register("assembleNativeKit${capital}${variant}Unsigned", AssembleAppleBundle::class.java) {
+                        it.dependsOn(linkTaskProvider, resources, macPlist, appleTools)
+                        it.executable.set(layout.file(provider { outputFile })); it.plist.set(macPlist.flatMap { task -> task.output })
+                        it.resources.set(resources.flatMap { task -> task.directory }); it.ios.set(false)
+                        it.bundle.set(layout.buildDirectory.dir("install/$name/${buildType.name.lowercase()}/NativeKit.app"))
+                    }
+                    tasks.register("signNativeKit${capital}${variant}", SignAppleBundle::class.java) {
+                        it.dependsOn(unsigned, appleTools); it.unsignedBundle.set(unsigned.flatMap { task -> task.bundle })
+                        it.identity.set(extension.appleSigningIdentity); it.iosDevice.set(false); it.applicationId.set(extension.applicationId)
+                        it.signedBundle.set(layout.buildDirectory.dir("signed/$name/${buildType.name.lowercase()}/NativeKit.app"))
+                    }
+                    return@executable
+                }
                 val install = tasks.register("installNativeKit$capital$variant", Sync::class.java) {
                     it.dependsOn(linkTaskProvider, resources)
                     it.from(outputFile); it.from(resources)

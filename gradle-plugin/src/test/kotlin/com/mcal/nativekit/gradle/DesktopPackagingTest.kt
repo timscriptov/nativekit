@@ -56,6 +56,27 @@ class DesktopPackagingTest {
         task.host.set("linux"); assertFailsWith<IllegalArgumentException> { task.generate() }
     }
 
+    @Test fun macLauncherAndBundleResourcesUseSdkHostsAndValidatedArchives() {
+        val project = ProjectBuilder.builder().build()
+        val launcher = project.tasks.create("macLauncher", GenerateDesktopLauncher::class.java)
+        launcher.directory.set(File(project.projectDir, "launcher")); launcher.applicationFactory.set("example.Demo")
+        launcher.label.set("Mac & demo"); launcher.width.set(640); launcher.height.set(480)
+        launcher.host.set("macos"); launcher.backend.set("Metal"); launcher.software.set(false); launcher.generate()
+        assertTrue("NativeKitMacOS.run(example.Demo()" in File(launcher.directory.get().asFile, "NativeKitDesktopEntry.kt").readText())
+        launcher.applicationFactory.set("example.class"); assertFailsWith<IllegalArgumentException> { launcher.generate() }
+        val task = project.tasks.create("macResources", PrepareDesktopResources::class.java)
+        val runtime = archive(File(project.projectDir, "mac-runtime.zip"), mapOf("lib/libnativekit_runtime.dylib" to "engine"))
+        val fonts = archive(File(project.projectDir, "mac-fonts.jar"), listOf("Inter.ttf", "JetBrainsMono-Regular.ttf", "NotoSerif.ttf", "NotoSansArabic.ttf", "NotoSansHebrew.ttf").associate { "fonts/$it" to "font" })
+        val sdl = archive(File(project.projectDir, "mac-sdl.zip"), mapOf("lib/libSDL2.dylib" to "sdl", "licenses/SDL2.txt" to "notice"))
+        task.host.set("macos"); task.runtime.set(runtime); task.sha256.set(hash(runtime)); task.fonts.set(fonts)
+        task.sdl.set(sdl); task.sdlSha256.set(hash(sdl)); task.directory.set(File(project.projectDir, "mac-output"))
+        task.unpack()
+        assertEquals("engine", File(task.directory.get().asFile, "Frameworks/libnativekit_runtime.dylib").readText())
+        assertEquals("sdl", File(task.directory.get().asFile, "Frameworks/libSDL2.dylib").readText())
+        assertEquals("notice", File(task.directory.get().asFile, "Resources/licenses/SDL2/licenses/SDL2.txt").readText())
+        assertTrue(File(task.directory.get().asFile, "Resources/fonts/Inter.ttf").isFile)
+    }
+
     @Test fun windowsPackagesBothDllsAndNoticesBeforeReplacingPreviousOutput() {
         val project = ProjectBuilder.builder().build()
         val task = project.tasks.create("windowsResources", PrepareDesktopResources::class.java)

@@ -42,9 +42,10 @@ drivers is unfinished. The Kotlin Gradle
 plugin currently warns about a missing `androidTarget()` because this plugin
 uses Android Native targets rather than an Android/JVM target.
 
-## Linux desktop launcher
+## Desktop and Apple launchers
 
-`com.mcal.nativekit.desktop` generates entrypoints for `linuxX64` and `linuxArm64`
+`com.mcal.nativekit.desktop` generates entrypoints for `linuxX64`, `linuxArm64`,
+`mingwX64`, `macosArm64`, and `macosX64`
 from the same `nativekit.applicationFactory` common application class. It does
 not apply AGP or require an Android SDK. The plugin installs the pinned Rust
 runtime, fonts and notices beside each executable and checks the runtime archive
@@ -54,8 +55,32 @@ plugins.
 Use `installNativeKitLinuxX64Debug` or `installNativeKitLinuxArm64Release` to
 produce an installation; the corresponding Kotlin `run…Executable…` task runs
 that installation. SDL2 2.26+ is a system runtime prerequisite; no SDL2 development
-headers or application platform sources are needed. Windows and Apple desktop
-launchers remain unfinished. See [Linux setup](../README.md#linux-application).
+headers or application platform sources are needed. Windows installation stages
+the SDL and runtime DLLs beside the executable. macOS produces an explicitly
+unsigned `NativeKit.app` through tasks such as `assembleNativeKitMacosArm64ReleaseUnsigned`;
+its runtime and SDL dylibs live in `Contents/Frameworks`, with fonts in
+`Contents/Resources`. The SDK host's executable-relative paths are provided by
+relative bundle symlinks. `signNativeKitMacosArm64Release` signs a separate copy
+only when `nativekit.appleSigningIdentity` is supplied.
+
+`com.mcal.nativekit.apple` generates an iOS UIKit delegate, entrypoint and
+`Info.plist` from the same common application factory for `iosArm64` and
+`iosSimulatorArm64`. Use `generateNativeKitIOSLauncher` to inspect generated
+sources on any host. Tasks such as `assembleNativeKitIosSimulatorArm64DebugUnsigned`
+produce unsigned bundles on macOS with Xcode; `signNativeKitIosArm64Release`
+requires an explicit signing identity, development team and matching provisioning
+profile. Set `camera` and `microphone` flags only when needed and provide the
+corresponding `cameraUsageDescription` and `microphoneUsageDescription`.
+`iosMinimumVersion` defaults to 13.0 and `macosMinimumVersion` to 11.0. Optional
+`macosSdlArchive` and `macosSdlSha256` override the SDK's matching pinned SDL ZIP.
+Signing verifies the local signature and profile identity; installation and
+execution on Apple hardware still require separate validation. Apple linking,
+assembly and signing fail explicitly without macOS and Xcode.
+
+These Apple launcher and packaging sources have not yet been validated against
+fresh Apple runtime artifacts or on Apple hardware. Existing pinned archives are
+inputs, not evidence that they contain the current source changes. See
+[Linux setup](../README.md#linux-application).
 
 ## Browser launcher
 
