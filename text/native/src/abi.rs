@@ -351,7 +351,7 @@ pub unsafe extern "C" fn nk_text_layout_options(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nk_text_attachments(ctx:u64,layout:u64,out:*mut TextPlacedAttachment,capacity:usize,written:*mut usize)->i32{
-    context(ctx,false,|state|{let layout=state.layout(ctx,layout)?;unsafe{copy(&layout.value.attachments,out,capacity,written)}})
+    context(ctx,false,|state|{let layout=state.layout(ctx,layout)?;unsafe{copy(&layout.attachments,out,capacity,written)}})
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn nk_text_layout_destroy(ctx: u64, layout: u64) -> i32 {

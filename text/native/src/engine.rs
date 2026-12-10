@@ -1,5 +1,5 @@
 use cosmic_text::{
-    Attrs, Buffer, CacheKey, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent, Weight,
+    Attrs, AttrsList, Buffer, CacheKey, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent, Weight,
     Wrap, fontdb,
 };
 use std::{
@@ -267,7 +267,28 @@ impl TextEngine {
             }
             (&text[piece.begin..piece.end],value)
         }).collect::<Vec<_>>();
-        buffer.set_rich_text(spans,&attrs,Shaping::Advanced,None);
+        // Rich-text paragraph construction normalizes endings and drops the final
+        // empty paragraph. Preserve source line structure, then apply attributes
+        // to each line in one forward sweep so UTF-16 mapping stays exact.
+        buffer.set_text(text,&attrs,Shaping::Advanced,None);
+        let mut base=0;
+        let mut first_piece=0;
+        for line in &mut buffer.lines {
+            let end=base+line.text().len();
+            let mut attributes=AttrsList::new(&attrs);
+            while first_piece<prepared.pieces.len()&&prepared.pieces[first_piece].end<=base {first_piece+=1;}
+            let mut index=first_piece;
+            while index<prepared.pieces.len()&&prepared.pieces[index].begin<end {
+                let piece=&prepared.pieces[index];
+                let begin=piece.begin.max(base);
+                let finish=piece.end.min(end);
+                if begin<finish {attributes.add_span(begin-base..finish-base,&spans[index].1);}
+                index+=1;
+            }
+            first_piece=index;
+            base=end+line.ending().as_str().len();
+            line.set_attrs_list(attributes);
+        }
         buffer.shape_until_scroll(&mut self.fonts,false);
         let bytes=prepared.bytes;
         let utf16=prepared.utf16;

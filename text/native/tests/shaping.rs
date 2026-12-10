@@ -154,6 +154,25 @@ fn wrapped_lines_and_crlf_keep_utf16_offsets_and_empty_last_line() {
 }
 
 #[test]
+fn attributed_line_endings_preserve_empty_rows_and_source_offsets() {
+    let mut engine=fonts();
+    for text in ["a\r\nb\n", "a\nb\r\n", "\r\n", "\n", "a\n\n"] {
+        let length=text.encode_utf16().count() as u32;
+        let options=TextLayoutOptions {font_runs:vec![TextFontRun {
+            start:0,end:length,family:None,weight:Some(700),italic:None,
+        }],attachments:vec![]};
+        let layout=engine.layout_with_options(text,"sans",TextStyle::default(),&options).unwrap();
+        let end=layout.caret(length,1);
+        assert!((end.y+end.height-layout.metrics.height).abs()<0.1,"{text:?}: missing final empty row");
+        assert_eq!(layout.hit(10.,layout.metrics.height+20.).offset,length,"{text:?}");
+        if let Some(byte)=text.find('b') {
+            let offset=text[..byte].encode_utf16().count() as u32;
+            assert!(layout.glyphs.iter().any(|glyph|glyph.start==offset),"{text:?}: line-ending offset changed");
+        }
+    }
+}
+
+#[test]
 fn attributed_fonts_match_whole_run_shaping_and_attachments_wrap_before_placement() {
     let mut engine=fonts();let style=TextStyle::default();
     let options=TextLayoutOptions{font_runs:vec![TextFontRun{start:0,end:6,family:Some("serif".into()),weight:Some(700),italic:Some(true)}],attachments:vec![]};
