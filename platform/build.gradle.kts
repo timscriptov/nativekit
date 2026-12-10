@@ -248,11 +248,39 @@ kotlin {
     if (providers.gradleProperty("linuxHostTests").orNull == "true" && targets.findByName("linuxX64") != null) {
         sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/linuxHostTest/kotlin")
         val assets = layout.buildDirectory.dir("linux-test-assets")
+        val runtimePath=providers.gradleProperty("linuxHostTestRuntime").orNull
+        val runtimeSha=providers.gradleProperty("linuxHostTestRuntimeSha256").orNull
+        require((runtimePath==null)==(runtimeSha==null)) { "Set both linuxHostTestRuntime and linuxHostTestRuntimeSha256 for a fresh Linux host runtime" }
+        val freshRuntime=runtimePath?.let { path ->
+            val file=java.io.File(path)
+            require(file.isAbsolute && path.isNotBlank()) { "linuxHostTestRuntime must be an absolute path" }
+            require(runtimeSha!!.matches(Regex("[0-9a-f]{64}"))) { "linuxHostTestRuntimeSha256 must be a lowercase SHA-256" }
+            file.canonicalFile
+        }
+        fun hostRuntimeSha(file: java.io.File): String {
+            val digest=MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input -> val bytes=ByteArray(65536);while(true){val n=input.read(bytes);if(n<0)break;digest.update(bytes,0,n)} }
+            return digest.digest().joinToString(""){"%02x".format(it)}
+        }
         val prepareAssets = tasks.register<Sync>("prepareLinuxHostTestResources") {
-            dependsOn(":runtime:fetchLinuxX64Runtime")
             into(assets)
-            from(providers.provider { rootProject.project(":runtime").tasks.getByName("fetchLinuxX64Runtime")
-                .outputs.files.files.map { rootProject.zipTree(it) } })
+            if(freshRuntime!=null) {
+                inputs.file(freshRuntime).withPropertyName("freshHostRuntime").withPathSensitivity(PathSensitivity.NONE)
+                inputs.property("freshHostRuntimeSha256",runtimeSha!!)
+                from(freshRuntime) { into("lib");rename { "libnativekit_runtime.so" } }
+                doFirst {
+                    check(freshRuntime.isFile && freshRuntime.length()>0) { "Fresh Linux host runtime is missing" }
+                    check(hostRuntimeSha(freshRuntime)==runtimeSha) { "Fresh Linux host runtime SHA-256 mismatch" }
+                }
+                doLast {
+                    val staged=assets.get().asFile.resolve("lib/libnativekit_runtime.so")
+                    check(staged.isFile && hostRuntimeSha(staged)==runtimeSha) { "Staged Linux host runtime SHA-256 mismatch" }
+                }
+            } else {
+                dependsOn(":runtime:fetchLinuxX64Runtime")
+                from(providers.provider { rootProject.project(":runtime").tasks.getByName("fetchLinuxX64Runtime")
+                    .outputs.files.files.map { rootProject.zipTree(it) } })
+            }
             from(rootProject.layout.projectDirectory.dir("text/src/resources"))
         }
         tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {

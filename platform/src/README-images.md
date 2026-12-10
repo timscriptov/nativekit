@@ -1,5 +1,27 @@
 # Window image ownership and identity
 
+For Linux host tests against the current source, build the combined runtime for
+Linux first and compute the resulting library's SHA-256:
+
+```sh
+./gradlew :runtime:buildLinuxX64Runtime
+sha256sum runtime/build/native-source/linuxX64/libnativekit_runtime.so
+```
+
+Then explicitly select that exact fresh file and hash:
+
+```sh
+./gradlew :platform:linuxX64Test -PlinuxHostTests=true \
+  -PlinuxHostTestRuntime=/absolute/path/to/libnativekit_runtime.so \
+  -PlinuxHostTestRuntimeSha256=LOWERCASE_SHA256
+```
+
+The two properties are required together. The test asset task verifies the source
+and staged library hashes and tracks both as inputs; an invalid override fails
+instead of selecting a pinned runtime. Without an override, the existing pinned
+host-test asset path remains available. This choice does not change application
+runtime selection or demonstrate execution on other platforms.
+
 The SDK's Android, UIKit, browser, SDL (Linux/Windows/macOS), and GTK hosts open
 ImageUiOwner before ApplicationWindow attaches its composition owner. The window
 scope contains the actual ImageUiOwner context element, and its normal canvas
