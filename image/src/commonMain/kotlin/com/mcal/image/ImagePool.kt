@@ -8,7 +8,8 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * Owns a bounded set of image decodes. Reservations include each decode's full workspace budget
- * and two encoded snapshots; caller-owned frame copies and codec internals are outside this sum.
+ * plus a second workspace budget for bridge/frame copies and two encoded snapshots; later
+ * caller-owned frame copies and codec internals are outside this sum.
  * Attach its closeAndJoin to the window/application lifecycle before destroying the runtime.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -34,7 +35,7 @@ public class ImagePool(
 
     /** A full pool rejects immediately; it never creates an unbounded queue of encoded snapshots. */
     public suspend fun open(encoded: AssetBytes, limits: ImageLimits = ImageLimits()): Lease {
-        val amount = limits.maxDecodeBytes + encoded.size.toLong() * 2
+        val amount = limits.maxDecodeBytes * 2 + encoded.size.toLong() * 2
         var created: Lease? = null
         val task = lock.withLock {
             check(!closed && owner.isActive) { "Image pool is closed" }

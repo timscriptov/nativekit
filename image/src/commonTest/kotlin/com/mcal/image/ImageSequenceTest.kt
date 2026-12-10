@@ -37,7 +37,7 @@ class ImageSequenceTest {
     @Test fun poolEnforcesReservationsAndJoinsLeases() = runTest {
         val limits = ImageLimits(maxEncodedBytes = 16, maxDecodeBytes = 100, maxDimension = 1, maxFrames = 1)
         var closed = 0
-        val pool = ImagePool(this, maximumReservedBytes = 110, maximumSequences = 1)
+        val pool = ImagePool(this, maximumReservedBytes = 210, maximumSequences = 1)
         pool.opener = { _, _ -> ImageSequence(object : ImageDriver {
             override val info = ImageInfo(1, 1, false, ImageFormat.Png)
             override suspend fun next(): ImageFrame? = null
@@ -49,5 +49,25 @@ class ImageSequenceTest {
         pool.open(AssetBytes(byteArrayOf(1)), limits)
         pool.closeAndJoin()
         assertEquals(2, closed)
+    }
+    @Test fun cancelledOpenJoinsLateDecoderCleanup() = runTest {
+        val entered = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>(); var closed = 0
+        val pool = ImagePool(this, maximumReservedBytes = 210, maximumSequences = 1)
+        pool.opener = { _, _ ->
+            entered.complete(Unit)
+            withContext(NonCancellable) { release.await() }
+            ImageSequence(object : ImageDriver {
+                override val info = ImageInfo(1, 1, false, ImageFormat.Png)
+                override suspend fun next(): ImageFrame? = null
+                override suspend fun close() { closed++ }
+            })
+        }
+        val limits = ImageLimits(maxEncodedBytes = 16, maxDecodeBytes = 100, maxDimension = 1, maxFrames = 1)
+        val request = async { pool.open(AssetBytes(byteArrayOf(1)), limits) }
+        entered.await(); request.cancel(); runCurrent()
+        assertFalse(request.isCompleted)
+        release.complete(Unit); request.join()
+        assertEquals(1, closed)
+        pool.closeAndJoin()
     }
 }

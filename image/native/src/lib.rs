@@ -591,4 +591,41 @@ mod tests {
             assert_eq!(nk_image_close(handle), 0);
         }
     }
+
+    #[test]
+    fn jpeg_and_lossless_webp_decode_through_the_same_abi() {
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+            .encode(&[10, 20, 30], 1, 1, ExtendedColorType::Rgb8)
+            .unwrap();
+        let mut webp = Vec::new();
+        image::codecs::webp::WebPEncoder::new_lossless(&mut webp)
+            .encode(&[10, 20, 30, 255], 1, 1, ExtendedColorType::Rgba8)
+            .unwrap();
+        for (encoded, expected_format) in [(jpeg, 2), (webp, 4)] {
+            unsafe {
+                let mut handle = ptr::null_mut();
+                assert_eq!(
+                    nk_image_open(encoded.as_ptr(), encoded.len(), &limits(), &mut handle),
+                    0
+                );
+                let mut info = NkInfo {
+                    width: 0,
+                    height: 0,
+                    animated: 0,
+                    format: 0,
+                };
+                assert_eq!(nk_image_get_info(handle, &mut info), 0);
+                assert_eq!(info.format, expected_format);
+                let mut pixel = [0; 4];
+                let mut duration = 1;
+                assert_eq!(
+                    nk_image_frame(handle, pixel.as_mut_ptr(), pixel.len(), &mut duration),
+                    0
+                );
+                assert_eq!(pixel[3], 255);
+                assert_eq!(nk_image_close(handle), 0);
+            }
+        }
+    }
 }
