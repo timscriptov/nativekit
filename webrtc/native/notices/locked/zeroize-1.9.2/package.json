@@ -1,0 +1,12 @@
+{
+  "name": "zeroize",
+  "version": "1.9.2",
+  "checksum": "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/zeroize/1.9.2/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

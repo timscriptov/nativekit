@@ -1,0 +1,12 @@
+{
+  "name": "ucd-parse",
+  "version": "0.1.14",
+  "checksum": "4ce84be817ae77653b0f919d43f11ddc5bf0ca17b5bf4d80f128d80c2958b5e0",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/ucd-parse/0.1.14/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

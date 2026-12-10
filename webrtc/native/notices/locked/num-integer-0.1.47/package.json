@@ -1,0 +1,11 @@
+{
+  "name": "num-integer",
+  "version": "0.1.47",
+  "checksum": "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/num-integer/0.1.47/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

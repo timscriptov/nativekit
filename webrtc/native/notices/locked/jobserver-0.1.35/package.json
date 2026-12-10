@@ -1,0 +1,11 @@
+{
+  "name": "jobserver",
+  "version": "0.1.35",
+  "checksum": "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/jobserver/0.1.35/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

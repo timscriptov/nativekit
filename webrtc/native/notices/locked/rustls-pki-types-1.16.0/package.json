@@ -1,0 +1,12 @@
+{
+  "name": "rustls-pki-types",
+  "version": "1.16.0",
+  "checksum": "102f35f7de7b06d8c61f1cff6592f5253e0dea431c74867aad5dfd70f44663fb",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/rustls-pki-types/1.16.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

@@ -1,0 +1,13 @@
+{
+  "name": "wide",
+  "version": "1.7.1",
+  "checksum": "d920ac99c3c8edce110cb8d07dbb324d6d026011dce85b1e9355b70f0adacc4f",
+  "license": "Zlib OR Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/wide/1.7.1/download",
+  "notices": [
+    "LICENSE-APACHE.txt",
+    "LICENSE-MIT.txt",
+    "LICENSE-ZLIB.txt"
+  ],
+  "noticeStatus": "collected"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "curve25519-dalek-derive",
+  "version": "0.1.1",
+  "checksum": "f46882e17999c6cc590af592290432be3bce0428cb0d5f8b6715e4dc7b383eb3",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/curve25519-dalek-derive/0.1.1/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

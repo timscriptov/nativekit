@@ -1,0 +1,10 @@
+{
+  "name": "nix",
+  "version": "0.26.4",
+  "checksum": "598beaf3cc6fdd9a5dfb1630c2800c7acd31df7aaf0f565796fba2b53ca1af1b",
+  "license": "MIT",
+  "source": "https://crates.io/api/v1/crates/nix/0.26.4/download",
+  "notices": [
+    "LICENSE"
+  ]
+}

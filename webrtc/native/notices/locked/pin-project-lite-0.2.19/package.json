@@ -1,0 +1,11 @@
+{
+  "name": "pin-project-lite",
+  "version": "0.2.19",
+  "checksum": "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/pin-project-lite/0.2.19/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

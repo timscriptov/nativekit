@@ -1,0 +1,12 @@
+{
+  "name": "rand_core",
+  "version": "0.10.1",
+  "checksum": "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/rand_core/0.10.1/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "waitgroup",
+  "version": "0.1.2",
+  "checksum": "d1f50000a783467e6c0200f9d10642f4bc424e39efc1b770203e88b488f79292",
+  "license": "Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/waitgroup/0.1.2/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

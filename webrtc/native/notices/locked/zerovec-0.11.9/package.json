@@ -1,0 +1,11 @@
+{
+  "name": "zerovec",
+  "version": "0.11.9",
+  "checksum": "f58a2799cfe9a1670c7ea8edbd52ef8edb93cb37a7f83bf31ba9e35d9dae6a40",
+  "license": "Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/zerovec/0.11.9/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

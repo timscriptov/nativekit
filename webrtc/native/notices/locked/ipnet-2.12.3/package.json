@@ -1,0 +1,11 @@
+{
+  "name": "ipnet",
+  "version": "2.12.3",
+  "checksum": "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/ipnet/2.12.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

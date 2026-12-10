@@ -1,0 +1,10 @@
+{
+  "name": "nom",
+  "version": "7.1.3",
+  "checksum": "d273983c5a657a70a3e8f2a01329822f3b8c8172b73826411a55751e404a0a4a",
+  "license": "MIT",
+  "source": "https://crates.io/api/v1/crates/nom/7.1.3/download",
+  "notices": [
+    "LICENSE"
+  ]
+}

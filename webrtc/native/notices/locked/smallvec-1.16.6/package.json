@@ -1,0 +1,12 @@
+{
+  "name": "smallvec",
+  "version": "1.16.6",
+  "checksum": "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/smallvec/1.16.6/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

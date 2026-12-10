@@ -1,0 +1,12 @@
+{
+  "name": "windows_aarch64_gnullvm",
+  "version": "0.52.6",
+  "checksum": "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/windows_aarch64_gnullvm/0.52.6/download",
+  "notices": [
+    "license-apache-2.0",
+    "license-mit"
+  ],
+  "noticeStatus": "collected"
+}

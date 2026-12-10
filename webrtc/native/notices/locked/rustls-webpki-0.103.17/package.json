@@ -1,0 +1,11 @@
+{
+  "name": "rustls-webpki",
+  "version": "0.103.17",
+  "checksum": "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5",
+  "license": "ISC",
+  "source": "https://crates.io/api/v1/crates/rustls-webpki/0.103.17/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

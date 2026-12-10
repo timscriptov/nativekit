@@ -1,0 +1,11 @@
+{
+  "name": "asn1-rs-impl",
+  "version": "0.2.0",
+  "checksum": "7b18050c2cd6fe86c3a76584ef5e0baf286d038cda203eb6223df2cc413565f7",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/asn1-rs-impl/0.2.0/download",
+  "notices": [
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ]
+}

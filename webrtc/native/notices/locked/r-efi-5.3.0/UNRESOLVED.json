@@ -1,0 +1,14 @@
+{
+  "reason": "Registry archive omitted license files and recorded upstream revision did not expose corresponding files",
+  "licenseDeclaration": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
+  "authors": null,
+  "repository": "https://github.com/r-efi/r-efi",
+  "vcs": {
+    "git": {
+      "sha1": "97b55bed1c2c91dcbf787674849f05337ff80b33"
+    },
+    "path_in_vcs": ""
+  },
+  "source": "https://crates.io/api/v1/crates/r-efi/5.3.0/download",
+  "checksum": "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
+}

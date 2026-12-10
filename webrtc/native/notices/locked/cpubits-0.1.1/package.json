@@ -1,0 +1,11 @@
+{
+  "name": "cpubits",
+  "version": "0.1.1",
+  "checksum": "15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/cpubits/0.1.1/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

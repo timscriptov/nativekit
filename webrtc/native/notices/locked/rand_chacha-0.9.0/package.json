@@ -1,0 +1,12 @@
+{
+  "name": "rand_chacha",
+  "version": "0.9.0",
+  "checksum": "d3022b5f1df60f26e1ffddd6c66e8aa15de382ae63b3a0c1bfc0e4d3e3f325cb",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/rand_chacha/0.9.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

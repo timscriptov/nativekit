@@ -1,0 +1,11 @@
+{
+  "name": "form_urlencoded",
+  "version": "1.2.3",
+  "checksum": "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/form_urlencoded/1.2.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

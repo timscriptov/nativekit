@@ -1,0 +1,11 @@
+{
+  "name": "cfg-if",
+  "version": "1.0.5",
+  "checksum": "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/cfg-if/1.0.5/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

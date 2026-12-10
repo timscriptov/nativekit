@@ -1,0 +1,10 @@
+{
+  "name": "icu_normalizer_data",
+  "version": "2.4.0",
+  "checksum": "20f0088bfb7441f7a37fa0c9e20cb1e9cba1cac6b9ce8cd2a6dc44294f8e8cbc",
+  "license": "Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/icu_normalizer_data/2.4.0/download",
+  "notices": [
+    "LICENSE"
+  ]
+}

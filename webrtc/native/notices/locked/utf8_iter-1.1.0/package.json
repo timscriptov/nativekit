@@ -1,0 +1,12 @@
+{
+  "name": "utf8_iter",
+  "version": "1.1.0",
+  "checksum": "af3bd9d3e571c26fcce9d033b87ea5ab061b8d2ffe9b7a5675d810d68f03edf0",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/utf8_iter/1.1.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

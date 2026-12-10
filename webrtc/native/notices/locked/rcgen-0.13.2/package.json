@@ -1,0 +1,11 @@
+{
+  "name": "rcgen",
+  "version": "0.13.2",
+  "checksum": "75e669e5202259b5314d1ea5397316ad400819437857b90861765f24c4cf80a2",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/rcgen/0.13.2/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

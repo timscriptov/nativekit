@@ -1,0 +1,11 @@
+{
+  "name": "opusic-sys",
+  "version": "0.7.3",
+  "checksum": "2804e694ef0de3b4cbb254de565053b7cb48d3398df7fd60c6c62bed40c5372a",
+  "license": "BSD-3-Clause",
+  "source": "https://crates.io/api/v1/crates/opusic-sys/0.7.3/download",
+  "notices": [
+    "LICENSE",
+    "opus/COPYING"
+  ]
+}

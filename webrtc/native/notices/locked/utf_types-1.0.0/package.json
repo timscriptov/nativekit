@@ -1,0 +1,12 @@
+{
+  "name": "utf_types",
+  "version": "1.0.0",
+  "checksum": "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/utf_types/1.0.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

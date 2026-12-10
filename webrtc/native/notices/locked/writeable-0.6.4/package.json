@@ -1,0 +1,11 @@
+{
+  "name": "writeable",
+  "version": "0.6.4",
+  "checksum": "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc",
+  "license": "Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/writeable/0.6.4/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

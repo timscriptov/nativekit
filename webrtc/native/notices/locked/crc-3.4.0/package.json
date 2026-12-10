@@ -1,0 +1,11 @@
+{
+  "name": "crc",
+  "version": "3.4.0",
+  "checksum": "5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/crc/3.4.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

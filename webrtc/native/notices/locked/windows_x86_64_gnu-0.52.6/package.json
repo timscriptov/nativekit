@@ -1,0 +1,12 @@
+{
+  "name": "windows_x86_64_gnu",
+  "version": "0.52.6",
+  "checksum": "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/windows_x86_64_gnu/0.52.6/download",
+  "notices": [
+    "license-apache-2.0",
+    "license-mit"
+  ],
+  "noticeStatus": "collected"
+}

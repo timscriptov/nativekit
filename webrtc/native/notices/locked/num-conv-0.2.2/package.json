@@ -1,0 +1,11 @@
+{
+  "name": "num-conv",
+  "version": "0.2.2",
+  "checksum": "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/num-conv/0.2.2/download",
+  "notices": [
+    "LICENSE-Apache",
+    "LICENSE-MIT"
+  ]
+}

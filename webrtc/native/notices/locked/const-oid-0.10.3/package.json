@@ -1,0 +1,11 @@
+{
+  "name": "const-oid",
+  "version": "0.10.3",
+  "checksum": "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/const-oid/0.10.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

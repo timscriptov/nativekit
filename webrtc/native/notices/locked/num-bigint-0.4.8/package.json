@@ -1,0 +1,11 @@
+{
+  "name": "num-bigint",
+  "version": "0.4.8",
+  "checksum": "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/num-bigint/0.4.8/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "name": "thiserror-impl",
+  "version": "1.0.69",
+  "checksum": "4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/thiserror-impl/1.0.69/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "aho-corasick",
+  "version": "1.1.5",
+  "checksum": "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba",
+  "license": "Unlicense OR MIT",
+  "source": "https://crates.io/api/v1/crates/aho-corasick/1.1.5/download",
+  "notices": [
+    "COPYING",
+    "LICENSE-MIT"
+  ]
+}

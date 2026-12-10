@@ -1,0 +1,16 @@
+Source-built codec and WebRTC dependencies
+
+Cargo.lock pins the complete dependency graph and registry archive SHA-256 checksums.
+All dependency source archives are available at the exact crates.io download URLs listed in the lockfile/inventory.
+notices/direct-dependencies.json identifies the exact core transport and codec source archives.
+Full upstream source license texts for these components are retained in this directory.
+The bundled OpenH264 source carries Cisco's BSD-2-Clause copyright/license.
+Only the source feature is enabled. No Cisco binary codec is downloaded, dynamically loaded, or redistributed.
+Cisco's separate binary patent-royalty coverage must not be attributed to this source build:
+https://www.openh264.org/faq.html
+https://github.com/cisco/openh264/blob/master/LICENSE
+No claim about patent clearance or publication suitability is made here.
+
+Before distributing a built native artifact, run collect-notices.py against the locked graph,
+and include its complete target-specific dependency copyright/license inventory with the artifact.
+The native runtime packager also owns Rust standard-library notices.

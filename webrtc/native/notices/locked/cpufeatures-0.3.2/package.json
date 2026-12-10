@@ -1,0 +1,11 @@
+{
+  "name": "cpufeatures",
+  "version": "0.3.2",
+  "checksum": "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/cpufeatures/0.3.2/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

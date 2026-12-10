@@ -1,0 +1,11 @@
+{
+  "name": "deranged",
+  "version": "0.5.9",
+  "checksum": "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/deranged/0.5.9/download",
+  "notices": [
+    "LICENSE-Apache",
+    "LICENSE-MIT"
+  ]
+}

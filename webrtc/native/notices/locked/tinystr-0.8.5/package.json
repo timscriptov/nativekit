@@ -1,0 +1,11 @@
+{
+  "name": "tinystr",
+  "version": "0.8.5",
+  "checksum": "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a",
+  "license": "Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/tinystr/0.8.5/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

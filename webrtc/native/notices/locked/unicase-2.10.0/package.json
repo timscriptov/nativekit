@@ -1,0 +1,12 @@
+{
+  "name": "unicase",
+  "version": "2.10.0",
+  "checksum": "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/unicase/2.10.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

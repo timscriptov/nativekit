@@ -1,0 +1,37 @@
+[
+  {
+    "name": "openh264",
+    "version": "0.9.10",
+    "checksum": "5a30840cd2b2cd6ae39af2544f66adf55357f68e0e4938a096fe0e9f8f412b59",
+    "license": "BSD-2-Clause",
+    "source": "https://crates.io/api/v1/crates/openh264/0.9.10/download"
+  },
+  {
+    "name": "openh264-sys2",
+    "version": "0.9.10",
+    "checksum": "b8de206369120cab1be98e587adad1389e2ec00b63c62cdb3c13238000c1290a",
+    "license": "BSD-2-Clause",
+    "source": "https://crates.io/api/v1/crates/openh264-sys2/0.9.10/download"
+  },
+  {
+    "name": "opus",
+    "version": "0.4.0",
+    "checksum": "33718946cc77d4032911d4efe03a66dbcbfbd2bb16c3da06aaeadcc637c32216",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://crates.io/api/v1/crates/opus/0.4.0/download"
+  },
+  {
+    "name": "opusic-sys",
+    "version": "0.7.3",
+    "checksum": "2804e694ef0de3b4cbb254de565053b7cb48d3398df7fd60c6c62bed40c5372a",
+    "license": "BSD-3-Clause",
+    "source": "https://crates.io/api/v1/crates/opusic-sys/0.7.3/download"
+  },
+  {
+    "name": "webrtc",
+    "version": "0.17.3",
+    "checksum": "d1ec22fdd71074f9c11702d5a50e3abe8503a056af0cd63ae0dcd5498f1f54af",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://crates.io/api/v1/crates/webrtc/0.17.3/download"
+  }
+]

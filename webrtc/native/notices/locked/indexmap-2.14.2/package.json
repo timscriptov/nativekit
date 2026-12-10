@@ -1,0 +1,11 @@
+{
+  "name": "indexmap",
+  "version": "2.14.2",
+  "checksum": "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/indexmap/2.14.2/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

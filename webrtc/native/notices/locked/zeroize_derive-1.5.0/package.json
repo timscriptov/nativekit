@@ -1,0 +1,12 @@
+{
+  "name": "zeroize_derive",
+  "version": "1.5.0",
+  "checksum": "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/zeroize_derive/1.5.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

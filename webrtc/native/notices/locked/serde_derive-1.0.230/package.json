@@ -1,0 +1,12 @@
+{
+  "name": "serde_derive",
+  "version": "1.0.230",
+  "checksum": "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/serde_derive/1.0.230/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

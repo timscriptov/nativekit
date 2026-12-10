@@ -1,0 +1,10 @@
+{
+  "name": "bytecheck_derive",
+  "version": "0.8.3",
+  "checksum": "46d07918caa9eeaaf06b7873925c53a61daac173539b4f7715090745e44e4e69",
+  "license": "MIT",
+  "source": "https://crates.io/api/v1/crates/bytecheck_derive/0.8.3/download",
+  "notices": [
+    "LICENSE"
+  ]
+}

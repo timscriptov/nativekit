@@ -1,0 +1,12 @@
+{
+  "name": "syn",
+  "version": "2.0.119",
+  "checksum": "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/syn/2.0.119/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

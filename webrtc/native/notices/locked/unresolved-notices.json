@@ -1,0 +1,56 @@
+[
+  {
+    "name": "precis-core",
+    "version": "0.1.11",
+    "checksum": "9c2e7b31f132e0c6f8682cfb7bf4a5340dbe925b7986618d0826a56dfe0c8e56",
+    "license": "MIT/Apache-2.0",
+    "source": "https://crates.io/api/v1/crates/precis-core/0.1.11/download",
+    "notices": [],
+    "noticeStatus": "unresolved"
+  },
+  {
+    "name": "precis-profiles",
+    "version": "0.1.13",
+    "checksum": "31e2768890a47af73a032af9f0cedbddce3c9d06cf8de201d5b8f2436ded7674",
+    "license": "MIT/Apache-2.0",
+    "source": "https://crates.io/api/v1/crates/precis-profiles/0.1.13/download",
+    "notices": [],
+    "noticeStatus": "unresolved"
+  },
+  {
+    "name": "r-efi",
+    "version": "5.3.0",
+    "checksum": "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f",
+    "license": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
+    "source": "https://crates.io/api/v1/crates/r-efi/5.3.0/download",
+    "notices": [],
+    "noticeStatus": "unresolved"
+  },
+  {
+    "name": "r-efi",
+    "version": "7.2.0",
+    "checksum": "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4",
+    "license": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
+    "source": "https://crates.io/api/v1/crates/r-efi/7.2.0/download",
+    "notices": [],
+    "noticeStatus": "unresolved"
+  },
+  {
+    "name": "winapi-i686-pc-windows-gnu",
+    "version": "0.4.0",
+    "checksum": "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6",
+    "license": "MIT/Apache-2.0",
+    "source": "https://crates.io/api/v1/crates/winapi-i686-pc-windows-gnu/0.4.0/download",
+    "notices": [],
+    "noticeStatus": "unresolved"
+  },
+  {
+    "name": "winapi-x86_64-pc-windows-gnu",
+    "version": "0.4.0",
+    "checksum": "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f",
+    "license": "MIT/Apache-2.0",
+    "source": "https://crates.io/api/v1/crates/winapi-x86_64-pc-windows-gnu/0.4.0/download",
+    "notices": [],
+    "noticeStatus": "unresolved"
+  }
+]

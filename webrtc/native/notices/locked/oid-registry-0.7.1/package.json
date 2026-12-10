@@ -1,0 +1,11 @@
+{
+  "name": "oid-registry",
+  "version": "0.7.1",
+  "checksum": "a8d8034d9489cdaf79228eb9f6a3b8d7bb32ba00d6645ebd48eef4077ceb5bd9",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/oid-registry/0.7.1/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

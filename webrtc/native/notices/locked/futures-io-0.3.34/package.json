@@ -1,0 +1,11 @@
+{
+  "name": "futures-io",
+  "version": "0.3.34",
+  "checksum": "53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/futures-io/0.3.34/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "name": "rtp",
+  "version": "0.17.3",
+  "checksum": "91b32c2a57b6414984639cc2e70298105cd38e484dd393656d30430d2fb821d4",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/rtp/0.17.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

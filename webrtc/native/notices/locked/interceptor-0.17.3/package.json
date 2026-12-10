@@ -1,0 +1,11 @@
+{
+  "name": "interceptor",
+  "version": "0.17.3",
+  "checksum": "594d08a0aad06a5722bf9a6e8ed459e01043f6f160166e54ae9291fc35ea0fa9",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/interceptor/0.17.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

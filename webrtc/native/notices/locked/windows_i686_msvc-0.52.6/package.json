@@ -1,0 +1,12 @@
+{
+  "name": "windows_i686_msvc",
+  "version": "0.52.6",
+  "checksum": "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/windows_i686_msvc/0.52.6/download",
+  "notices": [
+    "license-apache-2.0",
+    "license-mit"
+  ],
+  "noticeStatus": "collected"
+}

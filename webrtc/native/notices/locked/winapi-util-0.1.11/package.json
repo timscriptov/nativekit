@@ -1,0 +1,12 @@
+{
+  "name": "winapi-util",
+  "version": "0.1.11",
+  "checksum": "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22",
+  "license": "Unlicense OR MIT",
+  "source": "https://crates.io/api/v1/crates/winapi-util/0.1.11/download",
+  "notices": [
+    "COPYING",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

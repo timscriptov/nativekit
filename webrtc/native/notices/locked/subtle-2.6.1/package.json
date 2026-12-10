@@ -1,0 +1,11 @@
+{
+  "name": "subtle",
+  "version": "2.6.1",
+  "checksum": "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292",
+  "license": "BSD-3-Clause",
+  "source": "https://crates.io/api/v1/crates/subtle/2.6.1/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

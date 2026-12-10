@@ -1,0 +1,12 @@
+{
+  "name": "fiat-crypto",
+  "version": "0.2.9",
+  "checksum": "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d",
+  "license": "MIT OR Apache-2.0 OR BSD-1-Clause",
+  "source": "https://crates.io/api/v1/crates/fiat-crypto/0.2.9/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-BSD-1",
+    "LICENSE-MIT"
+  ]
+}

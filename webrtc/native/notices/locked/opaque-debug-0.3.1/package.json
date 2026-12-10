@@ -1,0 +1,11 @@
+{
+  "name": "opaque-debug",
+  "version": "0.3.1",
+  "checksum": "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/opaque-debug/0.3.1/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

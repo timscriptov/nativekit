@@ -1,0 +1,12 @@
+{
+  "name": "sdp",
+  "version": "0.17.3",
+  "checksum": "d55cc0a157a0802e1f3b1b8d024c73fe3f6bbfed0347a87c1a9967f14b794224",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/sdp/0.17.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

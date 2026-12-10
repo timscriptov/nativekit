@@ -1,0 +1,12 @@
+{
+  "name": "webrtc-data",
+  "version": "0.17.3",
+  "checksum": "ba19c5be65bfbb900e1e99a6f5e92073298e3793c5bc93edd7ba047a740ce97d",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/webrtc-data/0.17.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

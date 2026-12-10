@@ -1,0 +1,12 @@
+{
+  "name": "x509-parser",
+  "version": "0.16.0",
+  "checksum": "fcbc162f30700d6f3f82a24bf7cc62ffe7caea42c0b2cba8bf7f3ae50cf51f69",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/x509-parser/0.16.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

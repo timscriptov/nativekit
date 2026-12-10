@@ -1,0 +1,12 @@
+{
+  "name": "webrtc-ice",
+  "version": "0.17.3",
+  "checksum": "637ddc05fdc7d3da6471961433e18511c8544abd19c7519dac0899fde2ff84ec",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/webrtc-ice/0.17.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

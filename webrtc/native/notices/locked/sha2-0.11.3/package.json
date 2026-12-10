@@ -1,0 +1,12 @@
+{
+  "name": "sha2",
+  "version": "0.11.3",
+  "checksum": "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/sha2/0.11.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

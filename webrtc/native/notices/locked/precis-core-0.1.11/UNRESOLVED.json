@@ -1,0 +1,16 @@
+{
+  "reason": "Registry archive omitted license files and recorded upstream revision did not expose corresponding files",
+  "licenseDeclaration": "MIT/Apache-2.0",
+  "authors": [
+    "Santiago Carot-Nemesio <sancane@gmail.com>"
+  ],
+  "repository": "https://github.com/sancane/precis",
+  "vcs": {
+    "git": {
+      "sha1": "e982914a246bb18053d142b5396754ebf18e4ad5"
+    },
+    "path_in_vcs": "precis-core"
+  },
+  "source": "https://crates.io/api/v1/crates/precis-core/0.1.11/download",
+  "checksum": "9c2e7b31f132e0c6f8682cfb7bf4a5340dbe925b7986618d0826a56dfe0c8e56"
+}

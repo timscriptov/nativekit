@@ -1,0 +1,11 @@
+{
+  "name": "futures-executor",
+  "version": "0.3.34",
+  "checksum": "031b47cf1a3c6cc8bc2fc76cd437f521619387907d469316e7c0bc278f1f5432",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/futures-executor/0.3.34/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

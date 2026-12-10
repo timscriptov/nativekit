@@ -1,0 +1,12 @@
+{
+  "name": "rtcp",
+  "version": "0.17.3",
+  "checksum": "9b27e88f45266f54ed7863e3ff1ff8c093945ecc7ffaf7d6cd5a00ea1a1ad71b",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/rtcp/0.17.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

@@ -1,0 +1,12 @@
+{
+  "name": "walkdir",
+  "version": "2.5.1",
+  "checksum": "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403",
+  "license": "Unlicense/MIT",
+  "source": "https://crates.io/api/v1/crates/walkdir/2.5.1/download",
+  "notices": [
+    "COPYING",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

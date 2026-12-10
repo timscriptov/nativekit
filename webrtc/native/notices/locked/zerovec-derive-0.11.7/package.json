@@ -1,0 +1,11 @@
+{
+  "name": "zerovec-derive",
+  "version": "0.11.7",
+  "checksum": "c3743ddbf47738d929cd1ae2e199d40d0162979dfe31aef8ae646d2bf00bf97a",
+  "license": "Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/zerovec-derive/0.11.7/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

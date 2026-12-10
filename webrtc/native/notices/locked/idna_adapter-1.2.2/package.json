@@ -1,0 +1,11 @@
+{
+  "name": "idna_adapter",
+  "version": "1.2.2",
+  "checksum": "cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/idna_adapter/1.2.2/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

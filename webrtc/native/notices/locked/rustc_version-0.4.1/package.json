@@ -1,0 +1,12 @@
+{
+  "name": "rustc_version",
+  "version": "0.4.1",
+  "checksum": "cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/rustc_version/0.4.1/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

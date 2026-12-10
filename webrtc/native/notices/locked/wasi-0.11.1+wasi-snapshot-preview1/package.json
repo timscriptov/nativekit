@@ -1,0 +1,13 @@
+{
+  "name": "wasi",
+  "version": "0.11.1+wasi-snapshot-preview1",
+  "checksum": "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b",
+  "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/wasi/0.11.1+wasi-snapshot-preview1/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-Apache-2.0_WITH_LLVM-exception",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

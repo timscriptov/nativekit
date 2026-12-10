@@ -1,0 +1,10 @@
+{
+  "name": "icu_provider",
+  "version": "2.4.0",
+  "checksum": "413099315636c588ee8f011190b329b971a09a8fae9d157e01dcae8379468514",
+  "license": "Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/icu_provider/2.4.0/download",
+  "notices": [
+    "LICENSE"
+  ]
+}

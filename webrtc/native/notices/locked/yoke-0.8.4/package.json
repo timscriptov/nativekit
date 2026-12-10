@@ -1,0 +1,11 @@
+{
+  "name": "yoke",
+  "version": "0.8.4",
+  "checksum": "417ef3fcf6c300b7dbd25c85531a746931c02ad536f3cf4786ed1e88223340b3",
+  "license": "Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/yoke/0.8.4/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

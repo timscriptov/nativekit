@@ -1,0 +1,9 @@
+{
+  "name": "winapi-i686-pc-windows-gnu",
+  "version": "0.4.0",
+  "checksum": "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/winapi-i686-pc-windows-gnu/0.4.0/download",
+  "notices": [],
+  "noticeStatus": "unresolved"
+}

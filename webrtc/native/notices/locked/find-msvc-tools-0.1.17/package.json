@@ -1,0 +1,11 @@
+{
+  "name": "find-msvc-tools",
+  "version": "0.1.17",
+  "checksum": "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/find-msvc-tools/0.1.17/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}
