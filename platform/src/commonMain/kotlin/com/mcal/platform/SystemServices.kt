@@ -1,6 +1,8 @@
 package com.mcal.platform
 
 import com.mcal.io.RandomAccessSource
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** Unavailability means the host cannot provide a capability, rather than user denial. */
 public enum class PermissionStatus { Granted, Denied, NotDetermined, Unavailable }
@@ -22,6 +24,8 @@ public class SystemServiceUnavailableException(message: String) : Exception(mess
 
 /** A cancelled file selection returns an empty list. */
 public interface SystemServices {
+    /** Files are transferred to one collector, which must close each received source. */
+    public val droppedFiles: Flow<PickedFile>
     public suspend fun requestPermission(permission: SystemPermission): PermissionStatus
     public suspend fun pickFiles(options: FilePickerOptions = FilePickerOptions()): List<PickedFile>
     public suspend fun notify(notification: SystemNotification)
@@ -29,6 +33,7 @@ public interface SystemServices {
 }
 
 internal object UnavailableSystemServices : SystemServices {
+    override val droppedFiles: Flow<PickedFile> = emptyFlow()
     override suspend fun requestPermission(permission: SystemPermission): PermissionStatus = PermissionStatus.Unavailable
     override suspend fun pickFiles(options: FilePickerOptions): List<PickedFile> = unavailable()
     override suspend fun notify(notification: SystemNotification): Unit = unavailable()

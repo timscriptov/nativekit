@@ -5,11 +5,14 @@ exists in source; Windows launcher packaging and Apple hosts remain under
 development. Several system services are also incomplete.
 
 `ApplicationWindow.system` exposes a common service boundary. Browser hosts
-can request notification permission, show notifications and open links; Linux
-and Windows desktop hosts can open links through SDL. File picking, drop
-delivery and the remaining host services are not yet implemented; unavailable
-operations report that condition instead of reporting success. Browser prompts
-and link opening are subject to browser permission and user-activation rules.
+can request notification permission, show notifications, open links, select files
+and receive dropped files; Linux and Windows desktop hosts can open links through
+SDL. Other host services are incomplete; unavailable operations report that
+condition instead of reporting success. Browser prompts and link opening are
+subject to browser permission and user-activation rules. Each selected or
+delivered file is an owned random-access source and must be closed. Dropped
+files are delivered to one collector through a bounded queue; excess files are
+discarded and queued files are released when the window closes.
 
 Application code implements `NativeKitApplication` in `commonMain` and receives
 an `ApplicationWindow`. The window supplies its UI scene, normalized input,

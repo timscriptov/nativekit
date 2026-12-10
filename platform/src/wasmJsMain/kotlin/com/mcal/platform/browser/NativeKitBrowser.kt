@@ -84,11 +84,11 @@ public object NativeKitBrowser {
 internal class BrowserWindowHost(private val application: NativeKitApplication, private val options: BrowserWindowOptions) {
     private val lifecycle = Lifecycle()
     private val input = InputDispatcher()
-    private val services = BrowserServices()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, error -> report(error) })
     private val closed = CompletableDeferred<Unit>()
     private val sizeReady = CompletableDeferred<Unit>()
     private val dom = browserDom(options.mountId, ::frame, ::stateChanged)
+    private val services = BrowserServices(dom.rootId)
     private var fonts: TextEngine? = null
     private var scene: UiScene? = null
     private var window: ApplicationWindow? = null
