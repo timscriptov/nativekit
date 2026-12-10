@@ -1,0 +1,25 @@
+[package]
+name = "nativekit-ui-accessibility"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-segmentation = "=1.13.3"
+accesskit = { git = "https://github.com/AccessKit/accesskit", rev = "ce8164ba92995cfa86005b6259115e08c8244253" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+accesskit_unix = { git = "https://github.com/AccessKit/accesskit", rev = "ce8164ba92995cfa86005b6259115e08c8244253" }
+[target.'cfg(target_os = "windows")'.dependencies]
+accesskit_windows = { git = "https://github.com/AccessKit/accesskit", rev = "ce8164ba92995cfa86005b6259115e08c8244253" }
+[target.'cfg(target_os = "macos")'.dependencies]
+accesskit_macos = { git = "https://github.com/AccessKit/accesskit", rev = "ce8164ba92995cfa86005b6259115e08c8244253" }
+[target.'cfg(target_os = "ios")'.dependencies]
+accesskit_ios = { git = "https://github.com/AccessKit/accesskit", rev = "ce8164ba92995cfa86005b6259115e08c8244253" }
