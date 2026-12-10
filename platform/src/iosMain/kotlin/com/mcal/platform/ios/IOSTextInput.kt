@@ -123,6 +123,7 @@ internal class IOSTextInput(private val parent: UIView, private val changed: () 
 private class TextDelegate(private val owner: IOSTextInput, private val token: Long) : NSObject(), UITextViewDelegateProtocol {
     override fun textViewDidChange(textView: UITextView) { try { owner.publish(token) } catch (error: Throwable) { println(error.stackTraceToString()) } }
     override fun textViewDidChangeSelection(textView: UITextView) { try { owner.publish(token) } catch (error: Throwable) { println(error.stackTraceToString()) } }
+    @ObjCSignatureOverride
     override fun textView(textView: UITextView, shouldChangeTextInRange: CValue<NSRange>, replacementText: String): Boolean =
         try { owner.shouldReplace(token, replacementText) } catch (error: Throwable) { println(error.stackTraceToString()); false }
 }

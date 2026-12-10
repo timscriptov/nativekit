@@ -106,6 +106,7 @@ private class DocumentDelegate(
     private val selected: (List<NSURL>) -> Unit,
     private val cancelled: () -> Unit,
 ) : NSObject(), UIDocumentPickerDelegateProtocol {
+    @ObjCSignatureOverride
     override fun documentPicker(controller: UIDocumentPickerViewController, didPickDocumentsAtURLs: List<*>) {
         selected(didPickDocumentsAtURLs.map { it as NSURL })
     }

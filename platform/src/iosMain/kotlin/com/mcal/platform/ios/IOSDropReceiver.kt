@@ -76,9 +76,12 @@ internal class IOSDropReceiver(private val view: UIView) {
 }
 
 private class DropDelegate(private val owner: IOSDropReceiver) : NSObject(), UIDropInteractionDelegateProtocol {
+    @ObjCSignatureOverride
     override fun dropInteraction(interaction: UIDropInteraction, canHandleSession: UIDropSessionProtocol): Boolean = owner.accepts(canHandleSession)
+    @ObjCSignatureOverride
     override fun dropInteraction(interaction: UIDropInteraction, sessionDidUpdate: UIDropSessionProtocol): UIDropProposal =
         UIDropProposal(if (owner.accepts(sessionDidUpdate)) UIDropOperationCopy else UIDropOperationCancel)
+    @ObjCSignatureOverride
     override fun dropInteraction(interaction: UIDropInteraction, performDrop: UIDropSessionProtocol) { owner.deliver(performDrop) }
 }
 
