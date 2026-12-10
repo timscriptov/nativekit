@@ -115,7 +115,7 @@ abstract class BuildMediaBrowserResources : DefaultTask() {
                 NativeKit Media: https://github.com/timscriptov/nativekit/tree/network-runtime/media/native
                 Cargo.lock identifies exact upstream crate versions and registry checksums.
                 licenses/dependencies.json lists build/runtime dependencies and source download locations.
-                The modified MPL-2.0 symphonia-core source and license are included under source/.
+                Modified MPL-2.0 Symphonia crates, their source and licenses are included under source/.
                 licenses/rust contains the Rust 1.93.1 standard-library attribution inventory.
                 That upstream inventory includes platform-specific components not used by wasm32-unknown-unknown.
             """.trimIndent()+"\n")

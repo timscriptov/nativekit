@@ -4,9 +4,11 @@ The common Kotlin API opens stable `io.RandomAccessSource` inputs and decodes
 normalized, interleaved Float32 audio. Applications do not implement a decoder
 adapter. Kotlin/Native loads the SDK driver; Kotlin/Wasm uses the SDK module worker.
 The current engine supports WAV, FLAC, MP3, AAC/ALAC in MP4, Vorbis in Ogg,
-AIFF, CAF, WebM audio and MPEG audio. See [the engine contract](native/README.md)
-for codec, timestamp and seek limitations. Opus, video, recording and hardware
-decoding are not implemented by this module yet.
+AIFF, CAF, WebM audio and MPEG audio. Opus is decoded in Ogg, WebM/Matroska
+and MP4 with encoder delay, end padding, header gain and canonical surround
+channel order. See [the engine contract](native/README.md) for codec, timestamp
+and seek limitations. Video decoding, recording and hardware decoding are not
+implemented by this module yet.
 
 ```kotlin
 val media = openMediaRuntime()
@@ -45,7 +47,8 @@ serialized, with at most 16 queued callers.
 `positionAccuracyFrames` reports container timestamp precision; it is not always
 one. EOF is explicit and seeking can restart after EOF. No physical speaker clock,
 MP4 edit-list gapless behavior, speaker layout remapping or AV synchronization is
-implied.
+implied. Opus seeks currently replay from the beginning for deterministic PCM;
+long seeks can reach the configured per-operation IO or packet limit.
 
 Runtime limits reserve SDK IO/PCM storage before accepting resources. Codec
 internal allocations, caller buffers and worker module memory are outside that

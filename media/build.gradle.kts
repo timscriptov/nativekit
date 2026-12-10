@@ -24,6 +24,13 @@ kotlin {
             providers.environmentVariable("LD_LIBRARY_PATH").orNull?.let { environment("LD_LIBRARY_PATH", it) }
         }
     }
+    if (providers.gradleProperty("mediaOpusTests").orNull == "true") {
+        check(providers.gradleProperty("mediaNativeTests").orNull == "true") { "Opus integration tests require mediaNativeTests" }
+        sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/nativeOpusTest/kotlin")
+        tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
+            providers.environmentVariable("NATIVEKIT_OPUS_FIXTURES").orNull?.let { environment("NATIVEKIT_OPUS_FIXTURES",it) }
+        }
+    }
     if (providers.gradleProperty("mediaBrowserTests").orNull == "true") {
         sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/wasmBrowserTest/kotlin")
         wasmJs { browser { testTask {

@@ -7,12 +7,23 @@ use std::io::{Seek, SeekFrom};
 use symphonia::core::{
     audio::{AudioSpec, Channels},
     codecs::audio::{AudioDecoder as Decoder, AudioDecoderOptions},
-    common::Limit,
+    codecs::registry::CodecRegistry,
+    common::{Limit, Tier},
     formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType, probe::Hint},
     io::{MediaSourceStream, MediaSourceStreamOptions},
     meta::MetadataOptions,
     units::{TimeBase, Timestamp},
 };
+
+fn codecs() -> &'static CodecRegistry {
+    static CODECS: std::sync::OnceLock<CodecRegistry> = std::sync::OnceLock::new();
+    CODECS.get_or_init(|| {
+        let mut codecs = CodecRegistry::new();
+        symphonia::default::register_enabled_codecs(&mut codecs);
+        codecs.register_audio_decoder_at_tier::<symphonia_opus::OpusDecoder>(Tier::Fallback);
+        codecs
+    })
+}
 
 #[derive(Clone, Debug, Serialize)]
 pub struct AudioInfo {
@@ -49,6 +60,8 @@ pub struct AudioDecoder {
     info: AudioInfo,
     time_base: TimeBase,
     start_ts: Timestamp,
+    opus_delay: u64,
+    opus_vorbis_order: bool,
     pcm: Vec<f32>,
     read_at: usize,
     packet_position: u64,
@@ -115,9 +128,27 @@ impl AudioDecoder {
         let time_base = track.time_base.ok_or_else(|| {
             MediaError::new(ErrorKind::Unsupported, "Audio track has no time base")
         })?;
-        let decoder = symphonia::default::get_codecs()
+        let decoder = codecs()
             .make_audio_decoder(params, &AudioDecoderOptions::default())
             .map_err(|e| control.error(e))?;
+        // Ogg granules and MP4 sample tables include Opus encoder pre-skip.
+        // Matroska packets already carry sample-precise delay/padding trims.
+        let opus_delay = if decoder.codec_info().short_name == "opus"
+            && format.format_info().short_name != "matroska"
+        {
+            params
+                .extra_data
+                .as_deref()
+                .filter(|d| d.len() >= 19 && &d[..8] == b"OpusHead")
+                .map_or(0, |d| u64::from(u16::from_le_bytes([d[10], d[11]])))
+        } else {
+            0
+        };
+        let opus_vorbis_order = decoder.codec_info().short_name == "opus"
+            && params
+                .extra_data
+                .as_deref()
+                .is_some_and(|d| d.len() >= 19 && d[18] == 1);
         let info = AudioInfo {
             track_id: track.id,
             container: format.format_info().short_name.to_owned(),
@@ -126,8 +157,11 @@ impl AudioDecoder {
             sample_rate: 0,
             channels: 0,
             channel_layout: String::new(),
-            total_frames: track.num_frames,
-            duration_nanos: track.duration.and_then(|d| ticks_nanos(d.get(), time_base)),
+            total_frames: track.num_frames.map(|n| n.saturating_sub(opus_delay)),
+            duration_nanos: track
+                .duration
+                .and_then(|d| ticks_nanos(d.get(), time_base))
+                .map(|n| n.saturating_sub(opus_delay * 1_000_000_000 / 48000)),
             first_frame: 0,
             position_accuracy_frames: 1,
         };
@@ -144,6 +178,8 @@ impl AudioDecoder {
             info,
             time_base,
             start_ts,
+            opus_delay,
+            opus_vorbis_order,
             pcm: Vec::new(),
             read_at: 0,
             packet_position: 0,
@@ -265,17 +301,42 @@ impl AudioDecoder {
             // coarse container timestamps must not clip rounded-away audio frames.
             let sample_precise = u64::from(self.time_base.numer.get()) * u64::from(spec.rate())
                 == u64::from(self.time_base.denom.get());
-            let mut frames = if sample_precise {
-                decoded_frames.min(packet.dur.get().min(usize::MAX as u64) as usize)
-            } else {
-                decoded_frames
-            };
-            let candidate = timestamp_frames(
+            let raw_position = timestamp_frames(
                 packet.pts,
                 self.start_ts,
                 self.time_base,
                 self.info.sample_rate,
             )?;
+            let is_opus = self.info.codec == "opus";
+            let skip = if is_opus && sample_precise {
+                self.opus_delay
+                    .saturating_sub(raw_position)
+                    .max(packet.trim_start.get())
+                    .min(decoded_frames as u64) as usize
+            } else {
+                0
+            };
+            let mut frames = if sample_precise {
+                // Opus' decoder returns the complete packet; other codecs apply their
+                // packet trims internally. Never trim Vorbis/AAC a second time.
+                decoded_frames.saturating_sub(skip).min(
+                    (packet.dur.get().min(usize::MAX as u64) as usize)
+                        .saturating_sub(if self.opus_delay > 0 { skip } else { 0 }),
+                )
+            } else {
+                decoded_frames
+            };
+            let candidate = if is_opus {
+                let ts = if sample_precise && self.opus_delay == 0 {
+                    packet.pts.saturating_add(packet.trim_start)
+                } else {
+                    packet.pts
+                };
+                timestamp_frames(ts, self.start_ts, self.time_base, self.info.sample_rate)?
+                    .saturating_sub(self.opus_delay)
+            } else {
+                raw_position
+            };
             // Coarse timestamps are quantized independently for each packet. Keep the
             // sample clock continuous within one timebase tick, while preserving real gaps.
             let position = self
@@ -297,7 +358,13 @@ impl AudioDecoder {
             }
             self.pcm.resize(decoded_frames * channels, 0.0);
             audio.copy_to_slice_interleaved(&mut self.pcm);
+            if skip > 0 {
+                self.pcm.drain(..skip * channels);
+            }
             self.pcm.truncate(frames * channels);
+            if self.opus_vorbis_order {
+                canonical_opus_channels(&mut self.pcm, channels);
+            }
             if self.pcm.iter().any(|x| !x.is_finite()) {
                 return Err(MediaError::new(
                     ErrorKind::Decode,
@@ -406,9 +473,11 @@ impl AudioDecoder {
             self.end = true;
             return Ok(frame);
         }
-        // MP4/MKV cursors can lose their container traversal state at EOF. Re-probe the
-        // same owned stream before rewinding, without a file copy or new host handle.
-        if self.end {
+        // MP4/MKV cursors can lose traversal state at EOF. Opus replay must also
+        // reset forward-only WebM demuxers without cues before every seek, even
+        // when a prefix of the current decoded packet is still pending.
+        // Re-probe the same owned stream; no file copy or new host handle.
+        if self.end || self.info.codec == "opus" {
             let mut stream = self.format.take().expect("live demuxer").into_inner();
             stream
                 .seek(SeekFrom::Start(0))
@@ -445,7 +514,15 @@ impl AudioDecoder {
             self.format = Some(format);
         }
         // Stateful transform codecs require packets before the target for overlap/bit reservoirs.
-        let preroll = frame.saturating_sub(8192);
+        // Opus entropy/predictor/noise state is not reconstructible from an arbitrary
+        // packet with bit-identical PCM. Replay from the beginning until decoder
+        // checkpoints are available; normal per-operation IO/packet limits still apply.
+        let preroll = if self.info.codec == "opus" {
+            0
+        } else {
+            frame.saturating_sub(8192)
+        }
+        .saturating_add(self.opus_delay);
         let ticks = u128::from(preroll) * u128::from(self.time_base.denom.get())
             / (u128::from(self.info.sample_rate) * u128::from(self.time_base.numer.get()));
         let timestamp = i128::from(self.start_ts.get())
@@ -466,7 +543,7 @@ impl AudioDecoder {
             .map_err(|e| self.control.error(e))?;
         // Recreate codec state as well: AAC reset does not reset its PNS generator.
         // At nonzero seeks, valid synthesized noise may still differ from decoding from zero.
-        self.decoder = symphonia::default::get_codecs()
+        self.decoder = codecs()
             .make_audio_decoder(self.decoder.codec_params(), &AudioDecoderOptions::default())
             .map_err(|e| self.control.error(e))?;
         self.end = false;
@@ -544,5 +621,25 @@ mod tests {
             timestamp_frames(Timestamp::new(-1), Timestamp::ZERO, samples, 48000).unwrap(),
             0
         );
+    }
+}
+
+// symphonia-opus 0.1.3 exposes family-1 planes in Vorbis order. The Media API
+// promises the canonical ascending Position bit order, like its other codecs.
+fn canonical_opus_channels(pcm: &mut [f32], channels: usize) {
+    let order: &[usize] = match channels {
+        3 => &[0, 2, 1],
+        5 => &[0, 2, 1, 3, 4],
+        6 => &[0, 2, 1, 5, 3, 4],
+        7 => &[0, 2, 1, 6, 5, 3, 4],
+        8 => &[0, 2, 1, 7, 5, 6, 3, 4],
+        _ => return,
+    };
+    for frame in pcm.chunks_exact_mut(channels) {
+        let mut original = [0.0; 8];
+        original[..channels].copy_from_slice(frame);
+        for (destination, &source) in frame.iter_mut().zip(order) {
+            *destination = original[source];
+        }
     }
 }

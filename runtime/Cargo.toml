@@ -21,9 +21,12 @@ nativekit-audio = { path = "../audio/native" }
 nativekit-media = { path = "../media/native" }
 
 # Cargo applies dependency patches only from the top-level workspace. Keep the
-# media source's 64-bit seek/history fix when it is embedded in this runtime.
+# media source's bounded IO and precise Opus container fixes in this runtime.
 [patch.crates-io]
 symphonia-core = { path = "../media/native/vendor/symphonia-core" }
+symphonia-format-isomp4 = { path = "../media/native/vendor/symphonia-format-isomp4" }
+symphonia-format-mkv = { path = "../media/native/vendor/symphonia-format-mkv" }
+symphonia-format-ogg = { path = "../media/native/vendor/symphonia-format-ogg" }
 
 [profile.release]
 lto = "thin"
