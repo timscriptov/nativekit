@@ -35,6 +35,7 @@ public final class NativeKitActivity extends NativeActivity {
     private final NativeKitEditSession session = new NativeKitEditSession();
     private MirrorEditor editor;
     private NativeKitCapturePermissions capturePermissions;
+    private NativeKitDocumentPicker documentPicker;
     private Connection connection;
     private long owner;
     private boolean mutating, sensitive, singleLine, readOnly;
@@ -44,6 +45,29 @@ public final class NativeKitActivity extends NativeActivity {
             int anchor, int caret, int from, int to);
     private static native void nativeSubmitted(long owner, long epoch);
     private static native void nativeCapturePermissionResult(long owner, long token, int granted, int blocked, int error);
+    private static native void nativeKitPickerFile(long owner, long token, String path, String name, String mime);
+    private static native void nativeKitPickerDone(long owner, long token, int result);
+    private static native void nativeKitPickerClosed(long owner);
+
+    public void nativeKitBindPicker(long owner) {
+        mainThread();
+        if (documentPicker != null || owner == 0) throw new IllegalStateException("Picker already has an owner");
+        documentPicker = new NativeKitDocumentPicker(this, new NativeKitDocumentPicker.Result() {
+            public void file(long token, String path, String name, String mime) { nativeKitPickerFile(owner, token, path, name, mime); }
+            public void complete(long token, int result) { nativeKitPickerDone(owner, token, result); }
+            public void closed() { nativeKitPickerClosed(owner); }
+        });
+    }
+    public void nativeKitPickFiles(long token, boolean multiple, String types) {
+        mainThread();
+        documentPicker.request(token, multiple, types.isEmpty() ? new String[0] : types.split(","));
+    }
+    public void nativeKitCancelPicker(long token) { mainThread(); if (documentPicker != null) documentPicker.cancel(token); }
+    public void nativeKitDisposePicker() { mainThread(); if (documentPicker != null) { documentPicker.close(); documentPicker = null; } }
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (documentPicker == null || !documentPicker.result(requestCode, resultCode, data))
+            super.onActivityResult(requestCode, resultCode, data);
+    }
 
     public boolean nativeKitOpenUrl(String url) {
         mainThread();

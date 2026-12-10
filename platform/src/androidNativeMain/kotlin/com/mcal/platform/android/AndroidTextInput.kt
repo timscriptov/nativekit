@@ -183,21 +183,21 @@ private object AndroidTextOwners {
     fun allocate(): Long { check(next < Long.MAX_VALUE); return ++next }
 }
 
-private fun androidJniCheck(env: CPointer<JNIEnvVar>) {
+internal fun androidJniCheck(env: CPointer<JNIEnvVar>) {
     val api = checkNotNull(env.pointed.value).pointed
     if (api.ExceptionCheck!!(env) != 0.toUByte()) {
         api.ExceptionClear!!(env)
         error("Android system text operation failed")
     }
 }
-private fun androidJniString(env: CPointer<JNIEnvVar>, text: String): jstring = memScoped {
+internal fun androidJniString(env: CPointer<JNIEnvVar>, text: String): jstring = memScoped {
     val api = checkNotNull(env.pointed.value).pointed
     val chars = allocArray<UShortVar>(maxOf(1, text.length))
     text.forEachIndexed { index, c -> chars[index] = c.code.toUShort() }
     val result = api.NewString!!(env, chars, text.length)
     androidJniCheck(env); checkNotNull(result)
 }
-private fun androidJniText(env: CPointer<JNIEnvVar>, text: jstring): String {
+internal fun androidJniText(env: CPointer<JNIEnvVar>, text: jstring): String {
     val api = checkNotNull(env.pointed.value).pointed
     val length = api.GetStringLength!!(env, text); androidJniCheck(env)
     val chars = api.GetStringChars!!(env, text, null); androidJniCheck(env)

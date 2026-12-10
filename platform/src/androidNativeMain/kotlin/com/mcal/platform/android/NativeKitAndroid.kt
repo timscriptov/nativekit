@@ -95,7 +95,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
                 forceDraw = true; schedule()
             }
             capture = devices
-            val system = AndroidSystemServices(activity); services = system
+            val system = AndroidSystemServices(activity, dispatcher); services = system
             val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle, devices,
                 system = system,
                 prepareAudio = { AndroidAudio.initialize(activity) },
@@ -238,7 +238,8 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
         destroyed = true; resumed = false
         fun release(block: () -> Unit) { try { block() } catch (error: Throwable) { androidLog(error.stackTraceToString()) } }
         release { lifecycle.moveTo(LifecycleState.Destroyed) }
-        release { services?.close() }; services = null
+        val system = services; services = null
+        release { system?.close() }
         release { scope?.cancel() }
         release { capture?.dispose() }; capture = null
         release { scene?.focus(null) }
@@ -252,6 +253,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
         // suspend, so retain the CPU/font owner until its children finish on the process looper.
         CoroutineScope(AndroidUiDispatcher.main()).launch {
             tasks?.coroutineContext?.get(Job)?.join()
+            try { system?.awaitClosed() } catch (error: Throwable) { androidLog(error.stackTraceToString()) }
             release { fonts?.close() }
             release { if (created) application.closed() }
         }

@@ -6,8 +6,9 @@ development. Several system services are also incomplete.
 
 `ApplicationWindow.system` exposes a common service boundary. Browser hosts
 can request notification permission, show notifications, open links, select files
-and receive dropped files; Linux and Windows desktop hosts can open links through
-SDL. Other host services are incomplete; unavailable operations report that
+and receive dropped files. Android hosts open links and select documents, copying
+up to 16 files and 256 MiB in total into owned private cache files; Linux and
+Windows desktop hosts can open links through SDL. Other host services are incomplete; unavailable operations report that
 condition instead of reporting success. Browser prompts and link opening are
 subject to browser permission and user-activation rules. Each selected or
 delivered file is an owned random-access source and must be closed. Dropped

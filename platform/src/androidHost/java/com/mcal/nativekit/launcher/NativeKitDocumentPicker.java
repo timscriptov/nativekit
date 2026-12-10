@@ -1,0 +1,138 @@
+package com.mcal.nativekit.launcher;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.OpenableColumns;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Copies provider streams to private cache files before transferring ownership to native code. */
+final class NativeKitDocumentPicker {
+    interface Result {
+        void file(long token, String path, String name, String mime);
+        void complete(long token, int result);
+        void closed();
+    }
+    private static final int REQUEST = 0x4b01;
+    private static final int MAX_FILES = 16;
+    private static final long MAX_BYTES = 256L * 1024 * 1024;
+    private final Activity activity;
+    private final Result result;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private Request current;
+    private boolean closed;
+    private static final class Request {
+        final long token;
+        volatile boolean cancelled;
+        boolean copying;
+        volatile InputStream stream;
+        Request(long token) { this.token = token; }
+        void cancel() {
+            cancelled = true;
+            InputStream value = stream;
+            if (value != null) try { value.close(); } catch (Exception ignored) { }
+        }
+    }
+    private static final class Item {
+        final File file;
+        final String name, mime;
+        Item(File file, String name, String mime) { this.file = file; this.name = name; this.mime = mime; }
+    }
+    NativeKitDocumentPicker(Activity activity, Result result) { this.activity = activity; this.result = result; }
+    void request(long token, boolean multiple, String[] types) {
+        if (closed || current != null || token <= 0) throw new IllegalStateException("Picker is unavailable or busy");
+        Request request = new Request(token); current = request;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(types.length == 1 ? types[0] : "*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
+        if (types.length > 1) intent.putExtra(Intent.EXTRA_MIME_TYPES, types);
+        try { activity.startActivityForResult(intent, REQUEST); }
+        catch (RuntimeException error) { current = null; throw error; }
+    }
+    boolean result(int code, int outcome, Intent data) {
+        if (code != REQUEST) return false;
+        Request request = current;
+        if (request == null || closed) return true;
+        if (request.cancelled) { current = null; return true; }
+        if (outcome != Activity.RESULT_OK || data == null) { current = null; result.complete(request.token, 0); return true; }
+        List<Uri> uris = new ArrayList<>();
+        ClipData clip = data.getClipData();
+        if (clip != null) for (int i = 0; i < clip.getItemCount(); i++) uris.add(clip.getItemAt(i).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        if (uris.isEmpty() || uris.size() > MAX_FILES || uris.contains(null)) {
+            current = null; result.complete(request.token, 2); return true;
+        }
+        request.copying = true;
+        worker.execute(() -> copy(request, uris));
+        return true;
+    }
+    private void copy(Request request, List<Uri> uris) {
+        List<Item> items = new ArrayList<>();
+        int status = 0;
+        long total = 0;
+        try {
+            byte[] buffer = new byte[64 * 1024];
+            for (Uri uri : uris) {
+                if (request.cancelled) throw new InterruptedException();
+                String name = "file", mime = activity.getContentResolver().getType(uri);
+                try (Cursor cursor = activity.getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) name = cursor.getString(0);
+                }
+                File file = File.createTempFile("nativekit-picker-", ".tmp", activity.getCacheDir());
+                items.add(new Item(file, name, mime));
+                try (InputStream input = activity.getContentResolver().openInputStream(uri);
+                     FileOutputStream output = new FileOutputStream(file)) {
+                    if (input == null) throw new IllegalStateException("Provider did not open the document");
+                    request.stream = input;
+                    if (request.cancelled) throw new InterruptedException();
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        if (request.cancelled) throw new InterruptedException();
+                        total += count;
+                        if (total > MAX_BYTES) throw new IllegalStateException("Selected documents exceed their byte limit");
+                        output.write(buffer, 0, count);
+                    }
+                } finally { request.stream = null; }
+            }
+        } catch (Exception error) { status = 2; }
+        final int outcome = status;
+        main.post(() -> {
+            if (closed || current != request || request.cancelled || outcome != 0) {
+                for (Item item : items) item.file.delete();
+                if (!closed && current == request) {
+                    current = null;
+                    if (!request.cancelled) result.complete(request.token, outcome);
+                }
+                return;
+            }
+            current = null;
+            for (Item item : items) result.file(request.token, item.file.getAbsolutePath(), item.name, item.mime);
+            result.complete(request.token, 0);
+        });
+    }
+    void cancel(long token) {
+        if (current != null && current.token == token) {
+            current.cancel();
+        }
+    }
+    void close() {
+        if (closed) return;
+        closed = true;
+        if (current != null) current.cancel();
+        current = null;
+        // The sentinel follows the copy task, including its posted cleanup callback.
+        worker.execute(() -> main.post(result::closed));
+        worker.shutdown();
+    }
+}
