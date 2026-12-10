@@ -11,7 +11,8 @@ import platform.posix.*
 /** Uses the desktop notification service directly; no shell or application adapter is required. */
 internal actual fun desktopNotificationPermission(): PermissionStatus = PermissionStatus.NotDetermined
 internal actual fun desktopCloseNotifications(sdl: Sdl, window: COpaquePointer) {}
-internal actual suspend fun desktopNotify(sdl: Sdl, window: COpaquePointer, title: String, body: String, installed: Boolean): Unit = withContext(Dispatchers.IO) {
+internal actual suspend fun desktopNotify(sdl: Sdl, window: COpaquePointer, title: String, body: String, installed: Boolean): Unit = linuxNotify(title, body)
+internal suspend fun linuxNotify(title: String, body: String): Unit = withContext(Dispatchers.IO) {
     require('\u0000' !in title && '\u0000' !in body)
     val library = dlopen("libdbus-1.so.3", RTLD_NOW or RTLD_LOCAL)
         ?: throw SystemServiceUnavailableException("D-Bus is unavailable")

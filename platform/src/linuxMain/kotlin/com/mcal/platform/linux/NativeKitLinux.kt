@@ -22,6 +22,8 @@ public data class LinuxWindowOptions(
 public object NativeKitLinux {
     /** Runs the SDK-owned window/event loop and awaits application cleanup on close. */
     public fun run(application: NativeKitApplication, options: LinuxWindowOptions = LinuxWindowOptions()) {
+        require(options.width in 1..8192 && options.height in 1..8192)
+        require('\u0000' !in options.title)
         DesktopRunner.exclusive {
             when (options.hostBackend) {
                 LinuxHostBackend.SDL -> DesktopWindowHost(application, options.desktop()).run()

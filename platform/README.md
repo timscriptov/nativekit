@@ -82,6 +82,13 @@ descriptors, input/IME/clipboard handling and visibility/focus lifecycle. SDL2 i
 a dynamically loaded system runtime (2.26 or newer); applications need no SDL
 headers, native launcher or platform-specific application source.
 
+An optional GTK-enabled SDK build also supplies a GTK host with separate native
+renderer and WebKit overlay children. `LinuxWindowOptions.hostBackend` selects
+SDL, GTK, or capability-probed Auto; SDL remains the default. Auto may fall back
+only before a scene or renderer is created. GTK source and capability probing do
+not establish that Wayland, input, IME, accessibility or WebKit execution has
+passed host validation; those gates remain pending.
+
 Coroutines resume on the window/GPU owner. Closing destroys the lifecycle,
 cancels application work and pumps its finalizers before releasing GPU/font
 resources, the window, dispatcher and system libraries. A failed initialization
