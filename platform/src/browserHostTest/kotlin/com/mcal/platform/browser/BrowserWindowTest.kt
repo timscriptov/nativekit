@@ -14,13 +14,13 @@ import kotlin.js.*
 import kotlin.test.*
 
 private var mountSequence = 0
-private fun mount(): String = "nativekit-host-test-${++mountSequence}".also { id ->
+internal fun mount(): String = "nativekit-host-test-${++mountSequence}".also { id ->
     document.createElement("div").also {
         it.id = id; it.setAttribute("style", "position:fixed;left:0;top:0;width:390px;height:640px")
         document.body!!.appendChild(it)
     }
 }
-private fun removeMount(id: String) { document.getElementById(id)?.let { it.parentNode?.removeChild(it) } }
+internal fun removeMount(id: String) { document.getElementById(id)?.let { it.parentNode?.removeChild(it) } }
 private fun pause(): Promise<JsBoolean> = js("new Promise(resolve=>setTimeout(()=>resolve(true),20))")
 private fun tap(id: String, x: Float, y: Float): Unit = js("""{
     const canvas=document.getElementById(id).querySelector('canvas'),r=canvas.getBoundingClientRect();
@@ -70,9 +70,9 @@ private fun viewportFixture(): ViewportFixture = js("""{
     return {resize(){Object.assign(view,{height:360,offsetTop:24});view.dispatchEvent(new Event('resize'));},
         restore(){if(descriptor)Object.defineProperty(window,'visualViewport',descriptor);else delete window.visualViewport;}};
 }""")
-private external interface FocusFixture : JsAny { fun restore() }
+internal external interface FocusFixture : JsAny { fun restore() }
 // Synthetic key events do not activate an OS window. Keep actual DOM focus while modelling an active test window.
-private fun foregroundFixture(): FocusFixture = js("""{
+internal fun foregroundFixture(): FocusFixture = js("""{
     const descriptor=Object.getOwnPropertyDescriptor(document,'hasFocus'),simulated=!document.hasFocus();
     if(simulated)Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>true});
     return {restore(){if(simulated){if(descriptor)Object.defineProperty(document,'hasFocus',descriptor);else delete document.hasFocus;}}};
