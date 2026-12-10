@@ -56,7 +56,16 @@ abstract class BuildNativeWasmResources : DefaultTask() {
         val provenance=File(supplied,"provenance.json")
         check(provenance.isFile){"Missing dependency license: $name-$version"}
         val proof=JsonSlurper().parse(provenance) as Map<*,*>
-        val checksum=(JsonSlurper().parse(File(root,".cargo-checksum.json")) as Map<*,*>)["package"]
+        // Recent Cargo versions no longer leave .cargo-checksum.json in extracted crates.
+        // Cargo --locked verified the archive; bind attribution to that same lock entry.
+        val lockEntries=File(nativeDirectory.get().asFile,"Cargo.lock").readText()
+            .split(Regex("(?m)^\\[\\[package]]\\r?$" )).drop(1).map { block ->
+                block.lineSequence().mapNotNull { line ->
+                    Regex("^([a-z_]+) = \"([^\"]*)\"$").matchEntire(line)?.destructured?.let { (key,value) -> key to value }
+                }.toMap()
+            }
+        val locked=lockEntries.single { it["name"]==name && it["version"]==version && it["source"]==pkg["source"] }
+        val checksum=locked["checksum"]
         val vcs=JsonSlurper().parse(File(root,".cargo_vcs_info.json")) as Map<*,*>
         val commit=(vcs["git"] as Map<*,*>)["sha1"]
         check(proof["crate"]==name && proof["version"]==version && proof["licenseExpression"]==pkg["license"] &&
