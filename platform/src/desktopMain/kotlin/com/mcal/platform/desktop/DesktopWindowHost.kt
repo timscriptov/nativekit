@@ -226,6 +226,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         dispose { input.close() }
         dispose { if (created) application.closed() }
         dispose { closeGraphics() }
+        dispose { ui?.close() }
         dispose { text?.close() }; text = null
         nativeWindow?.let { native -> dispose { sdl.destroy(native) } }; nativeWindow = null
         dispose { dispatcher?.close() }; dispatcher = null

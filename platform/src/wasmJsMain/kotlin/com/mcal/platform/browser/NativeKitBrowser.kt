@@ -14,7 +14,10 @@ import com.mcal.ui.input.UiInputController
 import com.mcal.ui.render.TextEngineUiTextMeasurer
 import com.mcal.ui.renderer.GraphicsCanvas
 import com.mcal.ui.runtime.UiScene
+import com.mcal.ui.semantics.BrowserUiAccessibilityBridge
+import kotlinx.browser.document
 import kotlinx.coroutines.*
+import org.w3c.dom.HTMLElement
 import kotlin.math.sqrt
 
 public data class BrowserWindowOptions(
@@ -91,6 +94,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
     private val services = BrowserServices(dom.rootId)
     private var fonts: TextEngine? = null
     private var scene: UiScene? = null
+    private var accessibility: BrowserUiAccessibilityBridge? = null
     private var window: ApplicationWindow? = null
     private var textInput: BrowserTextInput? = null
     private var capture: BrowserCaptureFactory? = null
@@ -134,6 +138,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         textInput = editing
         val ui = UiScene(TextEngineUiTextMeasurer(text) { viewport.third.takeIf { it > 0f } ?: 1f }, editing)
         scene = ui
+        accessibility = BrowserUiAccessibilityBridge(checkNotNull(document.getElementById(dom.rootId)) as HTMLElement)
         val devices = BrowserCaptureFactory(dom.rootId, scope) { layout ->
             if (layout) { window?.clearImageCache(); ui.invalidate() }
             forceDraw = true; requestFrame()
@@ -212,6 +217,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         dispose { bindings?.close() }; bindings = null
         dispose { scene?.focus(null) }
         dispose { controller?.close() }; controller = null
+        dispose { accessibility?.close() }; accessibility = null
         dispose { textInput?.dispose() }; textInput = null
         dispose { window?.clearImageCache() }
         dispose { releaseGraphics() }
@@ -220,6 +226,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         CoroutineScope(Dispatchers.Main).launch {
             scope.coroutineContext[Job]?.join()
             dispose { if (created) application.closed() }
+            dispose { scene?.close() }; scene = null
             dispose { fonts?.close() }; fonts = null
             failure?.let {
                 if (!failureReported) { failureReported = true; report(it) }
@@ -326,6 +333,9 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         val changed = controller?.update(seconds) == true
         ui.prepare(width / scale, height / scale, UiInsets(dom.insetLeft.toFloat(), dom.insetTop.toFloat(),
             dom.insetRight.toFloat(), dom.insetBottom.toFloat()))
+        accessibility?.update(ui.semantics()) { request ->
+            ui.performAccessibilityAction(request).also { handled -> if (handled) { forceDraw = true; requestFrame() } }
+        }
         if (forceDraw || animated || changed || composition != ui.compositionCount || layout != ui.layoutCount) {
             ui.draw(GraphicsCanvas(graphics.beginFrame(ui.theme.colors.surface), { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), seconds)
             graphics.present(); forceDraw = graphics.lastFrame != WgpuFrame.Presented
