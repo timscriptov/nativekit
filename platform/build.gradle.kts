@@ -17,9 +17,15 @@ plugins { alias(libs.plugins.kotlin.multiplatform) }
 val usePrebuiltSdlInterop = providers.gradleProperty("usePrebuiltSdlInterop").orNull == "true"
 val sdkKotlinCompilerVersion = libs.versions.kotlin.get()
 val sdlPins = Properties().apply { rootProject.file("runtime/native-artifacts.properties").inputStream().use(::load) }
+val unavailableDesktopPublications = mutableSetOf<String>()
 val verifyDesktopPublications = tasks.register("verifyDesktopPublications") {
     group = "verification"
     description = "Checks that desktop host publications carry their transitive SDL ABI without classifier collisions"
+    doFirst {
+        check(unavailableDesktopPublications.isEmpty()) {
+            "Desktop publication verification requires a supported host for: ${unavailableDesktopPublications.sorted().joinToString()}; these targets were not verified"
+        }
+    }
 }
 tasks.register("verifyLinuxPublications") { dependsOn(verifyDesktopPublications) }
 kotlin {
@@ -157,7 +163,14 @@ kotlin {
             configurations.named("${targetName}ApiElements") {
                 extendsFrom(abiDependencies)
             }
-            val metadata = tasks.named<GenerateModuleMetadata>("generateMetadataFileFor${capital}Publication")
+            val metadataName = "generateMetadataFileFor${capital}Publication"
+            // KGP omits publications for native targets disabled on this host. Their absence
+            // must not prevent compiling other targets; the publication verifier stays strict.
+            if (metadataName !in tasks.names) {
+                unavailableDesktopPublications += targetName
+                return@afterEvaluate
+            }
+            val metadata = tasks.named<GenerateModuleMetadata>(metadataName)
             metadata.configure {
                 inputs.property("nativeKitTransitiveSdlAbi", abiModule)
                 doLast {
@@ -196,7 +209,10 @@ kotlin {
                         check(manifest.getProperty("native_targets") == when (targetName) {
                             "mingwX64" -> "mingw_x64"
                             "linuxArm64" -> "linux_arm64"
-                            else -> "linux_x64"
+                            "linuxX64" -> "linux_x64"
+                            "macosArm64" -> "macos_arm64"
+                            "macosX64" -> "macos_x64"
+                            else -> error("Unknown desktop target: $targetName")
                         })
                     }
                     logger.lifecycle("Verified desktop publication and transitive SDL ABI for $targetName")
