@@ -35,6 +35,7 @@ internal class AndroidSystemServices(activity: COpaquePointer, dispatcher: Corou
         } finally { type?.let { api.DeleteLocalRef!!(env, it) } }
     }
     override suspend fun pickFiles(options: FilePickerOptions): List<PickedFile> = picker.pick(options)
+    override val droppedFiles get() = picker.droppedFiles
     override suspend fun requestPermission(permission: SystemPermission): PermissionStatus = notifications.request()
     override suspend fun notify(notification: SystemNotification) { notifications.notify(notification) }
     override fun openUrl(url: String) {

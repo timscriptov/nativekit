@@ -7,6 +7,9 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.DragAndDropPermissions;
+import android.view.DragEvent;
+import android.view.View;
 import android.provider.OpenableColumns;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -37,6 +40,7 @@ final class NativeKitDocumentPicker {
         volatile boolean cancelled;
         boolean copying;
         volatile InputStream stream;
+        DragAndDropPermissions dragPermissions;
         Request(long token) { this.token = token; }
         void cancel() {
             cancelled = true;
@@ -49,7 +53,32 @@ final class NativeKitDocumentPicker {
         final String name, mime;
         Item(File file, String name, String mime) { this.file = file; this.name = name; this.mime = mime; }
     }
-    NativeKitDocumentPicker(Activity activity, Result result) { this.activity = activity; this.result = result; }
+    NativeKitDocumentPicker(Activity activity, Result result) {
+        this.activity = activity; this.result = result;
+        activity.getWindow().getDecorView().setOnDragListener(this::drag);
+    }
+    private boolean drag(View view, DragEvent event) {
+        switch (event.getAction()) {
+            case DragEvent.ACTION_DRAG_STARTED:
+                return event.getClipDescription() != null;
+            case DragEvent.ACTION_DROP:
+                if (closed || current != null || event.getClipData() == null) return false;
+                List<Uri> uris = new ArrayList<>();
+                ClipData clip = event.getClipData();
+                if (clip.getItemCount() > MAX_FILES) return false;
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    Uri uri = clip.getItemAt(i).getUri();
+                    if (uri == null) return false;
+                    uris.add(uri);
+                }
+                if (uris.isEmpty()) return false;
+                Request request = new Request(0); request.copying = true;
+                try { request.dragPermissions = activity.requestDragAndDropPermissions(event); }
+                catch (RuntimeException error) { return false; }
+                current = request; worker.execute(() -> copy(request, uris)); return true;
+            default: return true;
+        }
+    }
     void request(long token, boolean multiple, String[] types) {
         if (closed || current != null || token <= 0) throw new IllegalStateException("Picker is unavailable or busy");
         Request request = new Request(token); current = request;
@@ -108,6 +137,7 @@ final class NativeKitDocumentPicker {
         } catch (Exception error) { status = 2; }
         final int outcome = status;
         main.post(() -> {
+            if (request.dragPermissions != null) request.dragPermissions.release();
             if (closed || current != request || request.cancelled || outcome != 0) {
                 for (Item item : items) item.file.delete();
                 if (!closed && current == request) {
@@ -129,6 +159,7 @@ final class NativeKitDocumentPicker {
     void close() {
         if (closed) return;
         closed = true;
+        activity.getWindow().getDecorView().setOnDragListener(null);
         if (current != null) current.cancel();
         current = null;
         // The sentinel follows the copy task, including its posted cleanup callback.

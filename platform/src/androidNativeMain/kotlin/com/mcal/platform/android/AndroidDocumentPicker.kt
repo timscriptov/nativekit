@@ -6,6 +6,10 @@ import com.mcal.io.RandomAccessSource
 import com.mcal.platform.*
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import platform.android.*
 import platform.posix.remove
 import kotlin.coroutines.EmptyCoroutineContext
@@ -27,6 +31,8 @@ internal class AndroidDocumentPicker(activity: COpaquePointer, private val dispa
     private data class Item(val path: String, val name: String, val mime: String?)
     private class Pending(val continuation: CancellableContinuation<Unit>) { val items = mutableListOf<Item>() }
     private val requests = mutableMapOf<Long, Pending>()
+    private val drops = Channel<PickedFile>(32, onUndeliveredElement = { (it as AndroidDroppedFile).disposeUndelivered() })
+    val droppedFiles = drops.receiveAsFlow()
 
     init {
         var type: jclass? = null
@@ -109,6 +115,11 @@ internal class AndroidDocumentPicker(activity: COpaquePointer, private val dispa
         }
     }
     fun file(token: Long, path: String, name: String, mime: String?) {
+        if (token == 0L) {
+            val dropped = AndroidDroppedFile(path, name, mime)
+            if (closed || drops.trySend(dropped).isFailure) dropped.disposeUndelivered()
+            return
+        }
         val pending = requests[token]
         if (closed || pending == null || !pending.continuation.isActive) remove(path)
         else pending.items.add(Item(path, name, mime))
@@ -122,6 +133,7 @@ internal class AndroidDocumentPicker(activity: COpaquePointer, private val dispa
     fun close() {
         if (closed) return
         alive(); closed = true
+        drops.cancel()
         try { call("nativeKitDisposePicker", null) }
         catch (error: Throwable) { finished(); throw error }
         finally {
@@ -138,6 +150,30 @@ internal class AndroidDocumentPicker(activity: COpaquePointer, private val dispa
     companion object {
         private val signatures = mapOf("nativeKitBindPicker" to "(J)V", "nativeKitPickFiles" to "(JZLjava/lang/String;)V",
             "nativeKitCancelPicker" to "(J)V", "nativeKitDisposePicker" to "()V")
+    }
+}
+
+private class AndroidDroppedFile(private val path: String, override val name: String,
+    override val mediaType: String?) : PickedFile {
+    private val mutex = Mutex()
+    private var source: RandomAccessSource? = null
+    private var closed = false
+    // Called only for a channel element that was never transferred to a consumer.
+    fun disposeUndelivered() { closed = true; remove(path) }
+    private suspend fun source(): RandomAccessSource {
+        check(!closed) { "File is closed" }
+        return source ?: NativeFiles.openRead(path).also { source = it }
+    }
+    override suspend fun size(): Long = mutex.withLock { source().size() }
+    override suspend fun readAt(position: Long, destination: ByteArray, offset: Int, length: Int): Int =
+        mutex.withLock { source().readAt(position, destination, offset, length) }
+    override suspend fun close() = withContext(NonCancellable) {
+        mutex.withLock {
+            if (!closed) {
+                closed = true
+                try { source?.closeAndJoin() } finally { source = null; remove(path) }
+            }
+        }
     }
 }
 
