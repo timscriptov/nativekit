@@ -1,5 +1,5 @@
 {
-  "reason": "Registry archive omitted license files and recorded upstream revision did not expose corresponding files",
+  "reason": "Registry archive omitted full license/notice files; recorded upstream revision did not expose corresponding files. No current-branch license or invented attribution substituted.",
   "licenseDeclaration": "MIT/Apache-2.0",
   "authors": [
     "Santiago Carot-Nemesio <sancane@gmail.com"
@@ -12,5 +12,9 @@
     "path_in_vcs": "precis-profiles"
   },
   "source": "https://crates.io/api/v1/crates/precis-profiles/0.1.13/download",
-  "checksum": "31e2768890a47af73a032af9f0cedbddce3c9d06cf8de201d5b8f2436ded7674"
+  "checksum": "31e2768890a47af73a032af9f0cedbddce3c9d06cf8de201d5b8f2436ded7674",
+  "readmeEvidence": {
+    "archivePath": "README.md",
+    "sha256": "dbb939cf323d8ced65c1d14a99452c74cfa8cbf9cc7b3a1b0e8259a51cc70013"
+  }
 }

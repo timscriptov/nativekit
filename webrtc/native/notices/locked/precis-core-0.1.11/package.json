@@ -5,5 +5,6 @@
   "license": "MIT/Apache-2.0",
   "source": "https://crates.io/api/v1/crates/precis-core/0.1.11/download",
   "notices": [],
-  "noticeStatus": "unresolved"
+  "noticeStatus": "unresolved",
+  "noticeSha256": {}
 }

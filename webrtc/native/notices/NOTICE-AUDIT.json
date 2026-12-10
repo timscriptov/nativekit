@@ -1,0 +1,79 @@
+{
+  "lockedRegistryDependencies": 285,
+  "collectedNoticeSets": 283,
+  "unresolvedNoticeSets": 2,
+  "scope": "Six previously unresolved entries only; existing complete notice files/metadata retained",
+  "resolved": [
+    {
+      "name": "r-efi",
+      "version": "5.3.0",
+      "checksum": "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f",
+      "status": "collected",
+      "provenance": "locked/r-efi-5.3.0/SOURCE.json",
+      "notices": [
+        "AUTHORS"
+      ]
+    },
+    {
+      "name": "r-efi",
+      "version": "7.2.0",
+      "checksum": "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4",
+      "status": "collected",
+      "provenance": "locked/r-efi-7.2.0/SOURCE.json",
+      "notices": [
+        "AUTHORS"
+      ]
+    },
+    {
+      "name": "winapi-i686-pc-windows-gnu",
+      "version": "0.4.0",
+      "checksum": "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6",
+      "status": "collected",
+      "provenance": "locked/winapi-i686-pc-windows-gnu-0.4.0/SOURCE.json",
+      "notices": [
+        "LICENSE-APACHE",
+        "LICENSE-MIT"
+      ]
+    },
+    {
+      "name": "winapi-x86_64-pc-windows-gnu",
+      "version": "0.4.0",
+      "checksum": "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f",
+      "status": "collected",
+      "provenance": "locked/winapi-x86_64-pc-windows-gnu-0.4.0/SOURCE.json",
+      "notices": [
+        "LICENSE-APACHE",
+        "LICENSE-MIT"
+      ]
+    }
+  ],
+  "unresolved": [
+    {
+      "name": "precis-core",
+      "version": "0.1.11",
+      "checksum": "9c2e7b31f132e0c6f8682cfb7bf4a5340dbe925b7986618d0826a56dfe0c8e56",
+      "status": "unresolved",
+      "reason": "Recorded source revision unavailable from upstream GitHub tree (HTTP 422); exact archive contains only license declaration, not full notice text. Current main license was not substituted.",
+      "currentSourceCandidate": {
+        "revision": "3e0ebeeeccbb576d328a57882dde873c2b5d2573",
+        "matchedFiles": 11,
+        "mismatchedFiles": 8,
+        "result": "Rejected as source-equivalent notice provenance"
+      }
+    },
+    {
+      "name": "precis-profiles",
+      "version": "0.1.13",
+      "checksum": "31e2768890a47af73a032af9f0cedbddce3c9d06cf8de201d5b8f2436ded7674",
+      "status": "unresolved",
+      "reason": "Recorded source revision unavailable from upstream GitHub tree (HTTP 422); exact archive contains only license declaration, not full notice text. Current main license was not substituted.",
+      "currentSourceCandidate": {
+        "revision": "3e0ebeeeccbb576d328a57882dde873c2b5d2573",
+        "matchedFiles": 2,
+        "mismatchedFiles": 12,
+        "result": "Rejected as source-equivalent notice provenance"
+      }
+    }
+  ],
+  "functionalCheck": "Collector exited 1 for two genuine unresolved entries; isolated network-disabled check verified retry of unresolved/corrupt notices and reuse of complete legacy entries"
+}

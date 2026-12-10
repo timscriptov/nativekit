@@ -1560,7 +1560,8 @@
     "license": "MIT/Apache-2.0",
     "source": "https://crates.io/api/v1/crates/precis-core/0.1.11/download",
     "notices": [],
-    "noticeStatus": "unresolved"
+    "noticeStatus": "unresolved",
+    "noticeSha256": {}
   },
   {
     "name": "precis-profiles",
@@ -1569,7 +1570,8 @@
     "license": "MIT/Apache-2.0",
     "source": "https://crates.io/api/v1/crates/precis-profiles/0.1.13/download",
     "notices": [],
-    "noticeStatus": "unresolved"
+    "noticeStatus": "unresolved",
+    "noticeSha256": {}
   },
   {
     "name": "precis-tools",
@@ -1658,8 +1660,13 @@
     "checksum": "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f",
     "license": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
     "source": "https://crates.io/api/v1/crates/r-efi/5.3.0/download",
-    "notices": [],
-    "noticeStatus": "unresolved"
+    "notices": [
+      "AUTHORS"
+    ],
+    "noticeStatus": "collected",
+    "noticeSha256": {
+      "AUTHORS": "ff92bed461f50338dd703a9ba9aee496a425957873df1d91192776e4bdf5dda7"
+    }
   },
   {
     "name": "r-efi",
@@ -1667,8 +1674,13 @@
     "checksum": "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4",
     "license": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
     "source": "https://crates.io/api/v1/crates/r-efi/7.2.0/download",
-    "notices": [],
-    "noticeStatus": "unresolved"
+    "notices": [
+      "AUTHORS"
+    ],
+    "noticeStatus": "collected",
+    "noticeSha256": {
+      "AUTHORS": "cfb1806058da831762bbfd08d2f44da0f4cba49339e0782d8985ed84d42de75e"
+    }
   },
   {
     "name": "rancor",
@@ -2850,8 +2862,15 @@
     "checksum": "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6",
     "license": "MIT/Apache-2.0",
     "source": "https://crates.io/api/v1/crates/winapi-i686-pc-windows-gnu/0.4.0/download",
-    "notices": [],
-    "noticeStatus": "unresolved"
+    "notices": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ],
+    "noticeStatus": "collected",
+    "noticeSha256": {
+      "LICENSE-APACHE": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+      "LICENSE-MIT": "5b19674a1db628a475850a131956ed49521b744e3dda8f5a94141f9aba681219"
+    }
   },
   {
     "name": "winapi-util",
@@ -2871,8 +2890,15 @@
     "checksum": "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f",
     "license": "MIT/Apache-2.0",
     "source": "https://crates.io/api/v1/crates/winapi-x86_64-pc-windows-gnu/0.4.0/download",
-    "notices": [],
-    "noticeStatus": "unresolved"
+    "notices": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ],
+    "noticeStatus": "collected",
+    "noticeSha256": {
+      "LICENSE-APACHE": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+      "LICENSE-MIT": "5b19674a1db628a475850a131956ed49521b744e3dda8f5a94141f9aba681219"
+    }
   },
   {
     "name": "windows-link",

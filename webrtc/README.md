@@ -68,10 +68,29 @@ Integration hooks owned by the root integrator:
 
 OpenH264 is compiled from BSD-2-Clause source; Cisco's separate coverage for downloaded
 Cisco binary modules does not apply to this self-built codec. Exact archive hashes and
-license notices are in `native/notices`. The full graph inventory contains 279 collected
-notice sets and six explicit unresolved upstream-file gaps listed in
+license notices are in `native/notices`. The full graph inventory contains 283 collected
+notice sets and two explicit unresolved upstream-file gaps (precis-core 0.1.11 and
+precis-profiles 0.1.13) listed in
 `native/notices/locked/unresolved-notices.json`. The collector returns failure for these
 gaps; distribution must resolve them first. This is not a patent-clearance/release claim.
+
+`native/notices/NOTICE-AUDIT.json` records the six-gap review. Both r-efi versions include
+an `AUTHORS` file with the full MIT grant/copyright inventory in the exact checksum-verified
+registry archive; the collector now recognizes that notice. The two winapi GNU archives omit
+VCS metadata and license files. Their entire non-generated payloads (1,390 i686 and 1,419 x64
+files, including import libraries) match upstream revision
+`9497609ef44cc9bcd16cd2411c0ee6ccaf5483aa`; the corresponding MIT/Apache notices were copied
+from that pinned revision. `SOURCE.json` records source URLs, notice SHA-256 values and proof.
+The two PRECIS archives contain dual-license declarations, while their recorded revisions are
+unavailable upstream. Current main source does not match these archives; its license was not
+substituted and no attribution was invented.
+
+The existing collector retries unresolved/incomplete entries, preserves complete legacy caches,
+checks newly recorded notice hashes, and accepts additional exact `.crate` cache directories
+through repeatable `--archive-cache`. A bounded collection returned exit 1 for the two remaining
+gaps. The network-disabled functional check verified unresolved retry, complete-cache reuse,
+and retry after notice corruption. No compiler, Rust/Kotlin build, publication, or runtime test
+was invoked for the notice review.
 
 Verification status: source authored and dependency lock resolved only. No Kotlin compile,
 native link, codec execution, browser loopback, STUN/TURN fixture or device/OS run has been
