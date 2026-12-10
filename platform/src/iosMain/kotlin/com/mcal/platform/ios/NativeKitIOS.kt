@@ -154,7 +154,8 @@ public class IOSWindowController(private val application: NativeKitApplication) 
         val originInWindow = content.convertPoint(CGPointMake(0.0, 0.0), toView = null)
         val originOnScreen = content.window?.convertPoint(originInWindow, toWindow = null) ?: originInWindow
         originOnScreen.useContents {
-            accessibility?.setWindowMetrics(UiRect(x.toFloat(), y.toFloat(), w / density, h / density), 1f, active && visible)
+            accessibility?.setWindowMetrics(UiRect(x.toFloat(), y.toFloat(), w / density, h / density), 1f, active && visible,
+                screenOriginKnown = content.window != null)
         }
         accessibility?.update(ui.semantics(), ui::performAccessibilityAction)
         ui.draw(GraphicsCanvas(device.beginFrame(ui.theme.colors.surface), { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), seconds)

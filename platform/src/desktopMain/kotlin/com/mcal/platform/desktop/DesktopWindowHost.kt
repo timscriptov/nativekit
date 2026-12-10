@@ -64,6 +64,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
     private var services: DesktopServices? = null
     private var webViewHost: PlatformWebViewHost? = null
     private var accessibility: NativeUiAccessibilityBridge? = null
+    private var screenOriginKnown = true
     private var gpu: NativeWgpuContext? = null
     private var device: WgpuGraphicsDevice? = null
     private var failure: Throwable? = null
@@ -104,6 +105,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         ui = scene
         val system = DesktopServices(api, ownerScope, native); services = system
         val surface = api.surface(native)
+        screenOriginKnown = surface.kind != WgpuSurface.Kind.Wayland
         val kind = when (surface.kind) {
             WgpuSurface.Kind.Xlib -> WebViewHostKind.LinuxX11Window
             WgpuSurface.Kind.Wayland -> WebViewHostKind.LinuxWaylandSurface
@@ -229,7 +231,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
             val coordinateScale = if (checkNotNull(gpu).capabilities.backend == WgpuBackend.Metal) 1f else size.third
             accessibility?.setWindowMetrics(UiRect((x.value + left.value).toFloat(), (y.value + top.value).toFloat(),
                 logical.first.toFloat(), logical.second.toFloat()), coordinateScale,
-                lifecycle.state.value == LifecycleState.Resumed)
+                lifecycle.state.value == LifecycleState.Resumed, screenOriginKnown = screenOriginKnown)
         }
         accessibility?.update(scene.semantics()) { request ->
             scene.performAccessibilityAction(request).also { if (it) forceDraw = true }
