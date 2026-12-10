@@ -60,6 +60,35 @@ internal class BrowserFileSystem(private val root: OpfsDirectory, private val lo
         }
         return result
     }
+    override suspend fun exclusiveLease(path: String): IoResource = storageOperation("Acquire namespace lease") {
+        storageSegments(path, false)
+        val lease = acquireBrowserFileLease(lockPrefix + "namespace/" + path)
+        object : IoResource {
+            private var closed = false
+            override suspend fun close() { withContext(NonCancellable) {
+                if (!closed) { closed = true; lease.release().await() }
+            } }
+        }
+    }
+    override suspend fun atomicWrite(path: String, bytes: ByteArray): Unit = storageOperation("Publish atomic file") {
+        require(bytes.size <= 64 * 1024 * 1024)
+        val owned = bytes.copyOf()
+        val segments = storageSegments(path, false)
+        val lease = fileLease(path)
+        var writer: BrowserSink? = null
+        try {
+            val parent = directory(segments.dropLast(1)) ?: throw IoException("Parent directory does not exist")
+            val handle = parent.getFileHandle(segments.last(), options(true)).await()
+            val active = BrowserFiles.openWrite(handle) as BrowserSink
+            writer = active
+            active.writeAt(0, owned)
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) { active.close() }
+        } catch (error: Throwable) {
+            withContext(NonCancellable) { try { writer?.abort() } catch (closing: Throwable) { if (closing !== error) error.addSuppressed(closing) } }
+            throw error
+        } finally { withContext(NonCancellable) { lease.release().await() } }
+    }
     override suspend fun openRead(path: String): RandomAccessSource {
         val segments = storageSegments(path, false)
         return storageOperation("Open file") {

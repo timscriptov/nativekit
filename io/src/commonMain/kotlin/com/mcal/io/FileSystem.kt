@@ -19,6 +19,7 @@ public class StorageUnavailableException(message: String, cause: Throwable? = nu
  * Open files and directory cursors belong to their caller, independently of this immutable service.
  */
 public abstract class FileSystem internal constructor() {
+    internal open fun resolveStoragePath(path: String): Pair<FileSystem,String> = this to path
     public abstract suspend fun openRead(path: String): RandomAccessSource
     /** Parent directories must already exist. OpenExisting never creates a missing file. */
     public abstract suspend fun openWrite(path: String, mode: FileWriteMode = FileWriteMode.CreateOrTruncate): RandomAccessSink
@@ -28,6 +29,24 @@ public abstract class FileSystem internal constructor() {
     public abstract suspend fun openDirectory(path: String = ""): DirectoryReader
     /** Deletes a file/link or an empty directory. Missing paths return false. Root deletion is rejected. */
     public abstract suspend fun delete(path: String): Boolean
+
+    /** Atomically publishes bounded bytes at one path. Cancellation before publication leaves the
+     * previous file unchanged; cancellation/error after the commit point can report an uncertain
+     * outcome. Native drivers sync the file and containing directory (Windows write-through move).
+     * Browser OPFS commits its transactional writer; creating a previously missing handle can
+     * leave an empty entry after process death. Durable protocols must validate generations.
+     * Browser durability/eviction policy still applies.
+     */
+    public open suspend fun atomicWrite(path: String, bytes: ByteArray) {
+        throw StorageUnavailableException("Atomic writes are unavailable for this file system")
+    }
+    /** Cross-process/tab exclusive ownership of a stable lock-file path. Never delete or replace
+     * that path while participants use it. Closing releases ownership; process death releases it.
+     * Prefer withExclusiveLease for scoped ownership and typed reentry rejection.
+     */
+    public open suspend fun exclusiveLease(path: String): IoResource {
+        throw StorageUnavailableException("Exclusive leases are unavailable for this file system")
+    }
 
     public companion object {
         /**

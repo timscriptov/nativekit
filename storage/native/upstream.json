@@ -1,0 +1,14 @@
+{
+  "keyring": {
+    "version": "3.6.3",
+    "url": "https://static.crates.io/crates/keyring/keyring-3.6.3.crate",
+    "sha256": "eebcc3aff044e5944a8fbaf69eb277d11986064cba30c468730e8b9909fb551c",
+    "license": "MIT OR Apache-2.0"
+  },
+  "zeroize": {
+    "version": "1.8.2",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://static.crates.io/crates/zeroize/zeroize-1.8.2.crate",
+    "sha256": "b97154e67e32c85465826e8bcc1c59429aaaf107c1e4a9e53c8d8ccd5eff88d0"
+  }
+}

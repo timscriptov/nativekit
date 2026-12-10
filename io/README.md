@@ -115,3 +115,27 @@ integer range are rejected. No whole-file buffer or TeleMesh bridge is involved.
 `ByteArraySource` owns its input, and `ByteArraySink` requires a memory limit.
 `readByteArray(maximumBytes)` is for bounded small payloads. Media and archives
 should use streaming copy, whose byte limit rejects unexpectedly large sources.
+
+
+## Transactions and namespace views
+
+`atomicWrite(path, bytes)` bounds materialization to 64 MiB. Native drivers sync
+the owned temporary file, replace the destination atomically, and sync its parent
+(Windows uses a write-through move after FlushFileBuffers). Cancellation before
+publication preserves the prior committed bytes; an error after publication has
+an uncertain outcome. Browser OPFS commits its transactional writer. A newly
+created OPFS handle can remain empty after tab/process death, so durable protocols
+must validate retained generations; `storage` implements that protocol.
+
+`withExclusiveLease("namespace.lock") { ... }` scopes and joins an OS/origin-wide
+lease. All participants must keep its lock path stable: never delete or replace it.
+Acquisition polls native nonblocking locks with cancellation rather than blocking
+an owner UI dispatcher. Nested/cross-namespace scoped acquisition is rejected with
+IoReentryException. These names are a cooperative protocol, not a sandbox against
+raw native or origin code which bypasses it.
+
+`files.subtree("prefix")` borrows a service below a portable path;
+`MountedFileSystem(mapOf("data" to files, "media" to media))` composes immutable
+mounts with longest segment-boundary matching and synthetic parent directories.
+Mount services stay borrowed; opened cursors/files retain independent ownership.
+Native and browser system-driver path resolution follows those namespace views.

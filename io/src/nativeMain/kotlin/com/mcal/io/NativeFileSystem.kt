@@ -13,6 +13,11 @@ internal actual suspend fun applicationFileSystem(applicationId: String): FileSy
 internal class NativeFileSystem(private val root: String) : FileSystem() {
     internal fun path(value: String, allowRoot: Boolean = true): String =
         storageSegments(value, allowRoot).let { if (it.isEmpty()) root else "$root/${it.joinToString("/")}" }
+    override suspend fun atomicWrite(path: String, bytes: ByteArray) {
+        require(bytes.size <= 64 * 1024 * 1024) { "Atomic write exceeds 64 MiB" }
+        nativeAtomicWrite(path(path, false), bytes.copyOf())
+    }
+    override suspend fun exclusiveLease(path: String): IoResource = nativeExclusiveLease(path(path, false))
     override suspend fun openRead(path: String): RandomAccessSource = NativeFiles.openRead(path(path, false))
     override suspend fun openWrite(path: String, mode: FileWriteMode): RandomAccessSink = NativeFiles.openWrite(path(path, false), mode)
     override suspend fun info(path: String): FileInfo? {
@@ -56,9 +61,11 @@ internal class NativeFileSystem(private val root: String) : FileSystem() {
 public annotation class NativeStorageHostApi
 
 @NativeStorageHostApi
-public fun FileSystem.nativeFilePath(path: String): String =
-    (this as? NativeFileSystem)?.path(path, allowRoot = false)
+public fun FileSystem.nativeFilePath(path: String): String {
+    val (files,resolved)=resolveStorageView(this,path)
+    return (files as? NativeFileSystem)?.path(resolved, allowRoot = false)
         ?: throw StorageUnavailableException("This storage has no native file location")
+}
 
 private class NativeDirectoryReader(cursor: NativeDirectoryCursor) : DirectoryReader {
     private val lock = Mutex()
@@ -90,3 +97,6 @@ internal expect fun nativeCreateDirectory(path: String)
 internal expect fun nativePathInfo(path: String): FileInfo?
 internal expect fun nativeDeletePath(path: String): Boolean
 internal expect fun nativeDirectory(path: String): NativeDirectoryCursor
+
+internal expect suspend fun nativeAtomicWrite(path: String, bytes: ByteArray)
+internal expect suspend fun nativeExclusiveLease(path: String): IoResource

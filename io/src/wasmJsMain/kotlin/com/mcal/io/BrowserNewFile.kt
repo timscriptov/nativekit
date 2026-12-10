@@ -87,8 +87,9 @@ public class BrowserNewFile internal constructor(
 
 @BrowserStorageHostApi
 public suspend fun FileSystem.browserNewFile(path: String): BrowserNewFile = storageOperation("Create new file") {
-    val files = this as? BrowserFileSystem ?: throw StorageUnavailableException("File system is not OPFS application storage")
-    files.newFile(path)
+    val (service,resolved)=resolveStorageView(this,path)
+    val files = service as? BrowserFileSystem ?: throw StorageUnavailableException("File system is not OPFS application storage")
+    files.newFile(resolved)
 }
 private fun sameEntry(directory: OpfsDirectory, name: String, handle: BrowserFileHandle): Promise<JsBoolean> = js("""(async()=>{
     try{return await (await directory.getFileHandle(name)).isSameEntry(handle);}
