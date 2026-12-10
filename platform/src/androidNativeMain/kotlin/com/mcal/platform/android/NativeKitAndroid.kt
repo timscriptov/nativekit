@@ -56,6 +56,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
     private var capture: AndroidCaptureFactory? = null
     private var services: AndroidSystemServices? = null
     private var audioFocus: AndroidAudioFocus? = null
+    private var accessibility: AndroidAccessibility? = null
     private var device: WgpuGraphicsDevice? = null
     private var surface: COpaquePointer? = null
     private var resumed = false
@@ -87,6 +88,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
             editing.setActive(false)
             val ui = UiScene(TextEngineUiTextMeasurer(fontEngine) { size.third.takeIf { it > 0f } ?: 1f }, editing)
             scene = ui
+            accessibility = AndroidAccessibility(activity, ui) { forceDraw = true; schedule() }
             val devices = AndroidCaptureFactory(activity, ownerScope, dispatcher) { layout ->
                 if (layout) { window?.clearImageCache(); ui.invalidate() }
                 forceDraw = true; schedule()
@@ -222,6 +224,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
                         out[2].coerceIn(0, width) / density, out[3].coerceIn(0, height) / density)
                 }
                 ui.prepare(width / density, height / density, insets)
+                accessibility?.update(density)
                 if (forceDraw || animated || changed || previousComposition != ui.compositionCount || previousLayout != ui.layoutCount) {
                     ui.draw(GraphicsCanvas(graphics.beginFrame(ui.theme.colors.surface),
                         { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), dt)
@@ -236,6 +239,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
         destroyed = true; resumed = false
         fun release(block: () -> Unit) { try { block() } catch (error: Throwable) { androidLog(error.stackTraceToString()) } }
         release { lifecycle.moveTo(LifecycleState.Destroyed) }
+        release { accessibility?.close() }; accessibility = null
         release { audioFocus?.close() }; audioFocus = null
         val system = services; services = null
         release { system?.close() }

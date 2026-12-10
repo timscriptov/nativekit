@@ -41,6 +41,7 @@ public final class NativeKitActivity extends NativeActivity {
     private NativeKitCapturePermissions capturePermissions;
     private NativeKitDocumentPicker documentPicker;
     private NativeKitAudioFocus audioFocus;
+    private NativeKitAccessibility accessibility;
     private long notificationOwner;
     private int notificationSequence;
     private static final long NOTIFICATION_TOKEN = 1L << 62;
@@ -58,6 +59,22 @@ public final class NativeKitActivity extends NativeActivity {
     private static native void nativeKitPickerClosed(long owner);
     private static native void nativeKitAudioFocusChanged(long owner, long token, int change);
     private static native void nativeKitNotificationResult(long owner, long token, int granted, int error);
+    private static native boolean nativeKitAccessibilityAction(long owner, String key, String action, String text,
+            int anchor, int caret, float value);
+
+    public void nativeKitBindAccessibility(long owner) {
+        mainThread();
+        if (accessibility != null || owner == 0) throw new IllegalStateException("Accessibility already has an owner");
+        View content = findViewById(android.R.id.content);
+        accessibility = new NativeKitAccessibility(content, (key, action, text, anchor, caret, value) ->
+                nativeKitAccessibilityAction(owner, key, action, text, anchor, caret, value));
+    }
+    public void nativeKitUpdateAccessibility(String snapshot, float density) {
+        mainThread(); if (accessibility != null) accessibility.update(snapshot, density);
+    }
+    public void nativeKitDisposeAccessibility() {
+        mainThread(); if (accessibility != null) { accessibility.close(); accessibility = null; }
+    }
 
     public void nativeKitBindNotifications(long owner) { mainThread(); notificationOwner = owner; }
     public int nativeKitNotificationStatus() {
