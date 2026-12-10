@@ -157,15 +157,12 @@ impl Input {
         let api = gst::api()?;
         Self::build(video, audio, |camera| {
             let description = if camera {
-                format!(
-                    "videotestsrc is-live=true pattern=solid-color foreground-color=0xff112233 timestamp-offset={video_delay} ! capsfilter caps=video/x-raw,format=RGBA,width=640,height=480,framerate=30/1"
-                )
+                "videotestsrc is-live=true pattern=solid-color foreground-color=0xff112233 ! capsfilter caps=video/x-raw,format=RGBA,width=640,height=480,framerate=30/1"
             } else {
-                format!(
-                    "audiotestsrc is-live=true wave=sine freq=440 samplesperbuffer=480 timestamp-offset={audio_delay}"
-                )
+                "audiotestsrc is-live=true wave=sine freq=440 samplesperbuffer=480"
             };
-            let object = api.graph(&description, true)?;
+            let object = api.graph(description, true)?;
+            api.offset_source(object.pointer, if camera { video_delay } else { audio_delay })?;
             let pointer = object.pointer;
             std::mem::forget(object);
             Ok(pointer)

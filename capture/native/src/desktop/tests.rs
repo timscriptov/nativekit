@@ -126,7 +126,7 @@ fn synthetic_pixels_and_track_timestamps_use_one_running_clock() {
     let a = api.sample_us(audio.pointer).unwrap();
     assert!(
         a - v >= 150_000,
-        "the deliberate 200ms microphone start offset was lost"
+        "the deliberate 200ms microphone start offset was lost: audio={a}us video={v}us"
     );
     let timeline = Timeline::new(0);
     assert_eq!(

@@ -122,6 +122,8 @@ pub(super) struct Api {
     pub add: unsafe extern "C" fn(P, P) -> c_int,
     pub link: unsafe extern "C" fn(P, P) -> c_int,
     static_pad: unsafe extern "C" fn(P, *const c_char) -> P,
+    #[cfg(test)]
+    source_offset: unsafe extern "C" fn(P, i64),
     ghost_pad: unsafe extern "C" fn(*const c_char, P) -> P,
     add_pad: unsafe extern "C" fn(P, P) -> c_int,
     pub by_name: unsafe extern "C" fn(P, *const c_char) -> P,
@@ -210,6 +212,8 @@ impl Api {
             add: s!(gst, c"gst_bin_add"),
             link: s!(gst, c"gst_element_link"),
             static_pad: s!(gst, c"gst_element_get_static_pad"),
+            #[cfg(test)]
+            source_offset: s!(gst, c"gst_pad_set_offset"),
             ghost_pad: s!(gst, c"gst_ghost_pad_new"),
             add_pad: s!(gst, c"gst_element_add_pad"),
             by_name: s!(gst, c"gst_bin_get_by_name"),
@@ -312,6 +316,17 @@ impl Api {
             return Err(self.error(error, "Build capture graph"));
         }
         Object::new(self, value)
+    }
+    #[cfg(test)]
+    pub fn offset_source(&self, element: P, offset: u64) -> Result<()> {
+        let offset=i64::try_from(offset).map_err(|_| "Synthetic source offset overflow")?;
+        let pad=unsafe { (self.static_pad)(element,c"src".as_ptr()) };
+        if pad.is_null() { return Err("Synthetic source has no output pad".into()); }
+        // A pad offset shifts the SEGMENT running time. A live test source's
+        // timestamp-offset can be rebased away by GstBaseSrc's first-buffer sync.
+        // https://gstreamer.freedesktop.org/documentation/gstreamer/gstpad.html#gst_pad_set_offset
+        unsafe { (self.source_offset)(pad,offset); (self.object_unref)(pad); }
+        Ok(())
     }
     pub fn input_bin(&'static self, description: &str, first: &CStr) -> Result<Object> {
         let text = CString::new(description).map_err(|_| "Invalid capture graph")?;
