@@ -1,6 +1,7 @@
 @file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
 
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+import java.io.File
 import java.security.MessageDigest
 plugins { alias(libs.plugins.kotlin.multiplatform) }
 kotlin {
@@ -22,7 +23,7 @@ kotlin {
             doFirst {
                 check(expectedBackend.orNull=="LinuxSecretService") { "Set -PstorageSecretExpectedBackend=LinuxSecretService for the isolated Linux vault" }
                 val supplied=runtimePath.orNull ?: error("Set -PstorageSecretRuntimePath to the fresh runtime library")
-                val file=java.io.File(supplied)
+                val file=File(supplied)
                 check(file.isAbsolute && file.isFile && file.name=="libnativekit_runtime.so") { "Expected an absolute path to the fresh libnativekit_runtime.so" }
                 val hash=expectedHash.orNull ?: error("Set -PstorageSecretRuntimeSha256 to the fresh runtime SHA-256")
                 check(hash.matches(Regex("[0-9a-f]{64}"))) { "Runtime SHA-256 must be lowercase hexadecimal" }

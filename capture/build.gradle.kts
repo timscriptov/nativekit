@@ -23,7 +23,7 @@ kotlin {
             dependsOn(sourceSets.getByName("nativeMain"))
         }
         sourceSets.matching { it.name == "linuxMain" }.configureEach { dependsOn(desktop) }
-        desktopTargets.forEach { it.compilations.getByName("main").defaultSourceSet.dependsOn(desktop) }
+        desktopTargets.filter { it.name == "mingwX64" }.forEach { it.compilations.getByName("main").defaultSourceSet.dependsOn(desktop) }
     }
 }
 if (providers.gradleProperty("captureBrowserTests").orNull == "true") {
