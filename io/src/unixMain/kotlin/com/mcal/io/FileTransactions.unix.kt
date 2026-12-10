@@ -8,6 +8,10 @@ import kotlinx.coroutines.sync.withLock
 import platform.posix.*
 import kotlin.random.Random
 
+// ino_t is not a common-width type across all Apple targets. Only leaf-target
+// code reads it; this boundary exposes a stable Kotlin value to shared code.
+internal expect fun unixInode(info: COpaquePointer): ULong
+
 // Kotlin/Native's POSIX bindings expose struct flock, but omit the function on
 // some Unix targets. Resolve the system ABI without adding a consumer CInterop.
 private val unixFlock: CPointer<CFunction<(Int, Int) -> Int>> by lazy {
@@ -65,7 +69,7 @@ internal actual suspend fun nativeAtomicWrite(path: String, bytes: ByteArray) {
                 }
                 if(descriptor<0)throw IoException("Unable to reserve atomic temporary file")
                 val info = alloc<stat>(); if (fstat(descriptor, info.ptr) != 0) throw fileError("Identify atomic temporary file")
-                device = info.st_dev.toULong(); inode = info.st_ino.toULong()
+                device = info.st_dev.toULong(); inode = unixInode(info.ptr.reinterpret())
             }
             var done = 0
             while (done < bytes.size) {
@@ -81,7 +85,7 @@ internal actual suspend fun nativeAtomicWrite(path: String, bytes: ByteArray) {
         withContext(NonCancellable + Dispatchers.IO) {
             memScoped {
                 val current = alloc<stat>(); val name = checkNotNull(temporary)
-                if (lstat(name, current.ptr) != 0 || current.st_dev.toULong() != device || current.st_ino.toULong() != inode) throw IoException("Atomic temporary file was replaced")
+                if (lstat(name, current.ptr) != 0 || current.st_dev.toULong() != device || unixInode(current.ptr.reinterpret()) != inode) throw IoException("Atomic temporary file was replaced")
                 if (rename(name, path) != 0) throw fileError("Publish atomic file")
                 temporary = null
                 val directory = open(path.substringBeforeLast('/', "."), O_RDONLY or O_CLOEXEC)
@@ -93,7 +97,7 @@ internal actual suspend fun nativeAtomicWrite(path: String, bytes: ByteArray) {
     } finally { withContext(NonCancellable + Dispatchers.IO) {
         if (descriptor >= 0) close(descriptor)
         temporary?.let { name -> memScoped { val current = alloc<stat>();
-            if (lstat(name, current.ptr) == 0 && current.st_dev.toULong() == device && current.st_ino.toULong() == inode) unlink(name)
+            if (lstat(name, current.ptr) == 0 && current.st_dev.toULong() == device && unixInode(current.ptr.reinterpret()) == inode) unlink(name)
         } }
     } }
 }
