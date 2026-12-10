@@ -142,7 +142,7 @@ private class GtkWindowHost(private val application: NativeKitApplication, priva
             val lib = checkNotNull(dlopen("libX11.so.6", RTLD_NOW or RTLD_LOCAL))
             try {
                 val screen = checkNotNull(dlsym(lib, "XDefaultScreen")).reinterpret<CFunction<(COpaquePointer) -> Int>>()
-                val display = checkNotNull(interpretCPointer<ByteVar>(native.surface.display.toLong()))
+                val display = checkNotNull(native.surface.display.toLong().toCPointer<ByteVar>())
                 WgpuSurface(WgpuSurface.Kind.Xlib, native.surface.display, native.surface.window, screen(display))
             } finally { dlclose(lib) }
         }
