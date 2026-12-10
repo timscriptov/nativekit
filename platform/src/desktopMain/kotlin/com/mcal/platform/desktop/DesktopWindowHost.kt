@@ -94,7 +94,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
                 weight = if (style.emphasized) 700 else 400, italic = style.italic)).use { it.metrics.width }
         }, ime)
         ui = scene
-        val system = DesktopServices(api); services = system
+        val system = DesktopServices(api, ownerScope); services = system
         val appWindow = ApplicationWindow(scene, input, ownerScope, lifecycle, system = system, requestClose = {
             // Avoid reentrant destruction from a pointer/composition callback.
             if (closeRequested.compareAndSet(0, 1))
@@ -104,7 +104,7 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         controller = UiInputController(scene, input, onBack = {
             if (!scene.dismissModal() && !appWindow.onBack()) appWindow.close()
         })
-        bindings = SdlInput(api, input, scene)
+        bindings = SdlInput(api, input, scene, system::drop)
         openGraphics()
         lifecycle.moveTo(LifecycleState.Created)
         created = true; application.create(appWindow)
