@@ -1,5 +1,6 @@
 @file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+import java.io.File
 import java.security.MessageDigest
 plugins { alias(libs.plugins.kotlin.multiplatform) }
 kotlin {
@@ -30,7 +31,7 @@ kotlin {
     if (providers.gradleProperty("netNativeTests").orNull == "true") {
         sourceSets.matching { it.name == "linuxX64Test" }.configureEach { kotlin.srcDir("src/nativeConformanceTest/kotlin") }
         val supplied=providers.gradleProperty("netTestRuntime").orNull ?: error("netNativeTests requires -PnetTestRuntime=/absolute/path/to/fresh/libnativekit_runtime.so")
-        val runtime=java.io.File(supplied)
+        val runtime=File(supplied)
         require(runtime.isAbsolute && runtime.name=="libnativekit_runtime.so") { "netTestRuntime must be an absolute path to the fresh combined runtime" }
         val expected=providers.gradleProperty("netTestRuntimeSha256").orNull ?: error("netNativeTests requires -PnetTestRuntimeSha256=<fresh-runtime-sha256>")
         require(expected.matches(Regex("[0-9a-f]{64}"))) { "netTestRuntimeSha256 must be lowercase SHA-256" }
