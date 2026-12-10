@@ -52,7 +52,9 @@ private class AndroidSecretBridge(private val vm:CPointer<JavaVMVar>,private val
         val invoke=checkNotNull(vm.pointed.value).pointed;val output=alloc<COpaquePointerVar>();output.value=null
         val state=invoke.GetEnv!!(vm,output.ptr,JNI_VERSION_1_6)
         val attached=state==JNI_EDETACHED
-        if(attached && invoke.AttachCurrentThread!!(vm,output.ptr,null)!=JNI_OK || !attached && state!=JNI_OK)throw SecretStoreException(SecretErrorCode.Unavailable,"Cannot attach Android secure storage worker")
+        // GetEnv exposes void**, whereas Android's AttachCurrentThread binding
+        // exposes JNIEnv**; both write the same pointer-sized output slot.
+        if(attached && invoke.AttachCurrentThread!!(vm,output.ptr.reinterpret(),null)!=JNI_OK || !attached && state!=JNI_OK)throw SecretStoreException(SecretErrorCode.Unavailable,"Cannot attach Android secure storage worker")
         val env=checkNotNull(output.value).reinterpret<JNIEnvVar>();val api=checkNotNull(env.pointed.value).pointed
         fun checked(){if(api.ExceptionCheck!!(env)!=0.toUByte()){api.ExceptionClear!!(env);throw SecretStoreException(SecretErrorCode.Platform,"Android secure storage system operation failed")}}
         var frame=false
