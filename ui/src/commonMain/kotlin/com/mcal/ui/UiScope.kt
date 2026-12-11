@@ -1,3 +1,5 @@
+@file:OptIn(com.mcal.ui.InternalUiApi::class)
+
 package com.mcal.ui
 
 import com.mcal.ui.layout.UiHorizontalArrangement
@@ -1552,7 +1554,7 @@ internal constructor(
         val token = com.mcal.ui.runtime.stableUiKeyToken(identity) ?: registry.identities.getOrPut(identity) { registry.serial++ }.toString()
         val scope =
             UiScope(scene, theme, "$path@key:$token/", textStyle, textColor, centeredText, tabWidth)
-        val result = scope.block()
+        val result = com.mcal.ui.runtime.internal.CompositionBridge.withScope(scope) { scope.block() }
         scope.finish()
         children.addAll(scope.children)
         return result
@@ -1571,15 +1573,71 @@ internal constructor(
     private var keyRegistry: KeyGroups? = null
     private val groupKeys = HashSet<List<Any?>>()
 
+    private val compilerCallCounts = HashMap<Long, Int>()
+    private var compilerKeyRegistry: KeyGroups? = null
+    private val compilerKeys = HashSet<List<Any?>>()
+
+    private class CompilerRememberSlot(var keys: List<Any?>, var value: Any?)
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun <T> compilerRemember(keys: List<Any?>, calculation: () -> T): T {
+        val slot = scene.remember("$path:remember:${position++}") { CompilerRememberSlot(keys.toList(), calculation()) }.value
+        if (slot.keys != keys) {
+            val value = calculation()
+            slot.keys = keys.toList()
+            slot.value = value
+        }
+        return slot.value as T
+    }
+
+    internal fun compilerEffect(keys: List<Any?>, effect: () -> AutoCloseable) {
+        scene.effect("$path:effect:${position++}", keys, effect)
+    }
+
+    internal fun compilerLaunch(keys: List<Any?>, block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) {
+        scene.launchedEffect("$path:launch:${position++}", keys, com.mcal.lifecycle.LifecycleState.Created, block)
+    }
+
+    internal fun compilerCallScope(callsiteId: Long): UiScope {
+        val occurrence = compilerCallCounts[callsiteId] ?: 0
+        check(occurrence < Int.MAX_VALUE) { "Too many occurrences of one composable call" }
+        compilerCallCounts[callsiteId] = occurrence + 1
+        return compilerChild("call:${callsiteId.toULong().toString(16)}:$occurrence")
+    }
+
+    internal fun compilerKeyScope(callsiteId: Long, keys: List<Any?>): UiScope {
+        val identity = listOf(callsiteId) + keys
+        require(compilerKeys.add(identity)) { "Duplicate keys at one composable call site: $keys" }
+        val registry = compilerKeyRegistry ?: scene.remember("$path:compiler-key-identities") { KeyGroups() }
+            .value.also { compilerKeyRegistry = it }
+        val token = com.mcal.ui.runtime.stableUiKeyToken(identity)
+            ?: registry.identities.getOrPut(identity) { registry.serial++ }.toString()
+        return compilerChild("movable:$token")
+    }
+
+    private fun compilerChild(token: String): UiScope =
+        UiScope(scene, theme, "$path@compose:$token/", textStyle, textColor, centeredText, tabWidth)
+
+    internal fun finishCompilerScope(scope: UiScope, success: Boolean) {
+        if (success) {
+            scope.finish()
+            if (scope.theme != scene.theme) scope.children.forEach { if (it.localTheme == null) it.localTheme = scope.theme }
+            children.addAll(scope.children)
+        } else scope.children.clear()
+    }
+
     internal fun compose(content: UiScope.() -> Unit): UiScope {
-        content()
-        finish()
-        if (theme != scene.theme) children.forEach { if (it.localTheme == null) it.localTheme = theme }
-        return this
+        return com.mcal.ui.runtime.internal.CompositionBridge.withScope(this) {
+            content()
+            finish()
+            if (theme != scene.theme) children.forEach { if (it.localTheme == null) it.localTheme = theme }
+            this
+        }
     }
 
     private fun finish() {
         keyRegistry?.identities?.keys?.retainAll(groupKeys)
+        compilerKeyRegistry?.identities?.keys?.retainAll(compilerKeys)
     }
 
     public fun Column(
