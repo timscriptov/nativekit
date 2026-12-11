@@ -160,7 +160,6 @@ object NativeRuntimeBuild {
         val gcc=Regex("^(.*)gcc(-posix|-win32|-[0-9]+(?:\\.[0-9]+)*)?$").matchEntire(stem)
         if(gcc!=null) {
             val prefix=gcc.groupValues[1];val variant=gcc.groupValues[2]
-            check(prefix.isNotEmpty()){ "Cannot derive target-prefixed MinGW tools from $cc; set explicit cxx and ar" }
             return (if(needCxx)sibling(cc,prefix+"g++"+variant+suffix) else null) to (if(needAr)sibling(cc,prefix+"ar"+suffix) else null)
         }
         val clang=Regex("^(.*)clang(-[0-9]+(?:\\.[0-9]+)*)?$").matchEntire(stem)
@@ -212,12 +211,13 @@ NativeRuntimeBuild.targets.forEach { target ->
                 environment[if(target.kind=="ios")"IPHONEOS_DEPLOYMENT_TARGET" else "MACOSX_DEPLOYMENT_TARGET"]=if(target.kind=="ios")"13.0" else "11.0"
             } else if(target.name=="mingwX64") {
                 val cc=NativeRuntimeBuild.executable(configured ?: "x86_64-w64-mingw32-gcc")
+                val ccInfo=NativeRuntimeBuild.toolInfo(project,cc,true)
                 val cxxProperty=providers.gradleProperty("nativekit.runtime.mingwX64.cxx").orNull
                 val arProperty=providers.gradleProperty("nativekit.runtime.mingwX64.ar").orNull
                 val defaults=if(cxxProperty==null || arProperty==null) NativeRuntimeBuild.mingwDefaults(cc,cxxProperty==null,arProperty==null) else null
                 val cxx=cxxProperty?.let(NativeRuntimeBuild::executable) ?: checkNotNull(checkNotNull(defaults).first)
                 val ar=arProperty?.let(NativeRuntimeBuild::executable) ?: checkNotNull(checkNotNull(defaults).second)
-                val ccInfo=NativeRuntimeBuild.toolInfo(project,cc,true);val cxxInfo=NativeRuntimeBuild.toolInfo(project,cxx,true)
+                val cxxInfo=NativeRuntimeBuild.toolInfo(project,cxx,true)
                 check(ccInfo["target"]==cxxInfo["target"]){"MinGW C and C++ compilers target different triples"}
                 val arInfo=NativeRuntimeBuild.toolInfo(project,ar,false)
                 windowsTools=mapOf("cc" to ccInfo,"cxx" to cxxInfo,"ar" to arInfo)
