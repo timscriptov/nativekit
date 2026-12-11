@@ -64,3 +64,42 @@ and compiler target in `build.json`, and verifies the hashes again after Cargo.
 These checks do not prove that independently supplied tool binaries or their
 runtime libraries are compatible. Windows runtime DLL packaging remains a
 separate dependency-closure validation task.
+
+Windows packaging inspects the fresh Root and each non-system import as x64
+PE32+ DLLs, recursively to a bounded depth and count. Normal imports are
+recorded in `licenses/validation.json`; nonzero delay-import directories fail
+closed. Windows system DLLs and API-set contracts use an explicit baseline;
+unknown non-system names fail rather than being copied from PATH. Supported GNU
+runtime imports are resolved by the exact build CC/CXX `-print-file-name`,
+inside the matching toolchain prefixes, and re-inspected and hashed before stage.
+The resulting closure is staged alongside Root and included in the package file
+hash inventory. This does not establish execution on Windows; new legitimate
+system or toolchain imports may need an evidence-based baseline update.
+
+When the validated closure is nonempty, set
+`-Pnativekit.runtime.mingwX64.runtimeNotices=/absolute/private/notice-dir`.
+The directory must contain complete actual upstream license texts, runtime
+exception texts and attribution documents for the matching toolchain, together
+with `provenance.json` in this form (hashes are lowercase SHA256):
+
+```json
+{
+  "ccSha256": "<build cc hash>", "cxxSha256": "<build cxx hash>",
+  "upstreamUrl": "https://example.invalid/toolchain-release",
+  "packageVersion": "<verified toolchain version>",
+  "dlls": {"libstdc++-6.dll": "<actual DLL hash>"},
+  "files": {"LICENSE.txt": "<license hash>", "EXCEPTION.txt": "<exception hash>", "COPYRIGHT.txt": "<attribution hash>"},
+  "licenseFiles": ["LICENSE.txt"], "runtimeExceptionFiles": ["EXCEPTION.txt"],
+  "attributionFiles": ["COPYRIGHT.txt"]
+}
+```
+
+Include every DLL in the actual closure in `dlls`, and identify all required
+full texts and notices under safe relative paths. These fields bind supplied
+attribution evidence to the exact binary hashes; a copyright summary alone is
+not a full license. Obtain the documents and their source provenance from the
+specific verified toolchain distribution. Missing evidence is a packaging error;
+there is no requirement to provide this directory for an empty closure.
+
+`:runtime:verifyMingwPeParserFixtures` exercises synthetic parser and notice
+security fixtures; it does not compile or execute a Windows binary.
