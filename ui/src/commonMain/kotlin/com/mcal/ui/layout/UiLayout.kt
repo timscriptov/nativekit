@@ -1,5 +1,6 @@
 package com.mcal.ui.layout
 
+import com.mcal.ui.Modifier
 import com.mcal.ui.geometry.UiRect
 import com.mcal.ui.render.UiTextMeasurer
 import com.mcal.ui.theme.UiTheme
@@ -39,7 +40,7 @@ internal class UiLayout(
             val wrapper =
                 UiNode.Group(
                     "@ui:viewport-scroll",
-                    UiModifier(),
+                    Modifier,
                     UiNode.Axis.Vertical,
                     0f,
                     listOf(root),

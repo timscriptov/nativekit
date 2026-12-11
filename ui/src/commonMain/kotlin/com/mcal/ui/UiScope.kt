@@ -2,7 +2,6 @@ package com.mcal.ui
 
 import com.mcal.ui.layout.UiHorizontalArrangement
 import com.mcal.ui.layout.UiHorizontalAlignment
-import com.mcal.ui.layout.UiModifier
 import com.mcal.ui.layout.UiVerticalAlignment
 import com.mcal.ui.lazy.LazyListScope
 import com.mcal.ui.lazy.LazyListState
@@ -153,13 +152,13 @@ internal constructor(
     }
 
     public fun Column(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         verticalArrangement: com.mcal.ui.layout.SpacedArrangement,
         content: UiScope.() -> Unit,
     ): Unit = Column(modifier, verticalArrangement.spacing.value, content)
 
     public fun Column(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         verticalArrangement: com.mcal.ui.layout.SpacedArrangement =
             com.mcal.ui.layout.Arrangement.spacedBy(com.mcal.ui.unit.Dp(12f)),
         horizontalAlignment: com.mcal.ui.layout.UiHorizontalAlignment,
@@ -175,7 +174,7 @@ internal constructor(
         )
 
     public fun Row(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         horizontalArrangement: com.mcal.ui.layout.SpacedArrangement,
         verticalAlignment: UiVerticalAlignment = UiVerticalAlignment.Top,
         content: UiScope.() -> Unit,
@@ -185,7 +184,7 @@ internal constructor(
     public fun Switch(
         checked: Boolean,
         onCheckedChange: (Boolean) -> Unit,
-        modifier: UiModifier = UiModifier().width(52f).height(48f),
+        modifier: Modifier = Modifier.width(52f).height(48f),
         enabled: Boolean = true,
     ) {
         val fitted =
@@ -205,14 +204,14 @@ internal constructor(
         )
     }
 
-    public fun CircularSlider(value:Float,onValueChange:(Float)->Unit,modifier:UiModifier=UiModifier().size(240f),enabled:Boolean=true,showThumb:Boolean=true):Unit {
+    public fun CircularSlider(value:Float,onValueChange:(Float)->Unit,modifier:Modifier=Modifier.size(240f),enabled:Boolean=true,showThumb:Boolean=true):Unit {
         children.add(UiNode.Slider(modifier.testTag ?: autoKey(),modifier,modifier.contentDescription.orEmpty(),value.coerceIn(0f,1f),0f..1f,0,enabled,onValueChange,showLabel=false,circular=true,showThumb=showThumb))
     }
 
     public fun Slider(
         value: Float,
         onValueChange: (Float) -> Unit,
-        modifier: UiModifier = UiModifier().fillMaxWidth(),
+        modifier: Modifier = Modifier.fillMaxWidth(),
         enabled: Boolean = true,
         valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
         steps: Int = 0,
@@ -247,7 +246,7 @@ internal constructor(
     public fun TextField(
         value: String,
         onValueChange: (String) -> Unit,
-        modifier: UiModifier = UiModifier().fillMaxWidth(),
+        modifier: Modifier = Modifier.fillMaxWidth(),
         enabled: Boolean = true,
         readOnly: Boolean = false,
         label: (UiScope.() -> Unit)? = null,
@@ -282,7 +281,7 @@ internal constructor(
     public fun OutlinedTextField(
         value: String,
         onValueChange: (String) -> Unit,
-        modifier: UiModifier = UiModifier().fillMaxWidth(),
+        modifier: Modifier = Modifier.fillMaxWidth(),
         enabled: Boolean = true,
         readOnly: Boolean = false,
         label: (UiScope.() -> Unit)? = null,
@@ -317,7 +316,7 @@ internal constructor(
     public fun BasicTextField(
         value: String,
         onValueChange: (String) -> Unit,
-        modifier: UiModifier = UiModifier().fillMaxWidth(),
+        modifier: Modifier = Modifier.fillMaxWidth(),
         enabled: Boolean = true,
         readOnly: Boolean = false,
         singleLine: Boolean = true,
@@ -345,7 +344,7 @@ internal constructor(
     public fun BasicTextField(
         value: com.mcal.ui.text.input.TextFieldValue,
         onValueChange: (com.mcal.ui.text.input.TextFieldValue) -> Unit,
-        modifier: UiModifier = UiModifier().fillMaxWidth(),
+        modifier: Modifier = Modifier.fillMaxWidth(),
         enabled: Boolean = true,
         readOnly: Boolean = false,
         singleLine: Boolean = true,
@@ -375,7 +374,7 @@ internal constructor(
     public fun OutlinedTextField(
         value: com.mcal.ui.text.input.TextFieldValue,
         onValueChange: (com.mcal.ui.text.input.TextFieldValue) -> Unit,
-        modifier: UiModifier = UiModifier().fillMaxWidth(),
+        modifier: Modifier = Modifier.fillMaxWidth(),
         enabled: Boolean = true,
         readOnly: Boolean = false,
         label: (UiScope.() -> Unit)? = null,
@@ -408,7 +407,7 @@ internal constructor(
     public fun TextField(
         value: com.mcal.ui.text.input.TextFieldValue,
         onValueChange: (com.mcal.ui.text.input.TextFieldValue) -> Unit,
-        modifier: UiModifier = UiModifier().fillMaxWidth(),
+        modifier: Modifier = Modifier.fillMaxWidth(),
         enabled: Boolean = true,
         readOnly: Boolean = false,
         label: (UiScope.() -> Unit)? = null,
@@ -441,7 +440,7 @@ internal constructor(
     private fun emitTextField(
         value: String,
         onValueChange: (String) -> Unit,
-        modifier: UiModifier,
+        modifier: Modifier,
         enabled: Boolean,
         label: String,
         placeholder: String,
@@ -483,21 +482,21 @@ internal constructor(
     }
 
     public fun LazyColumn(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         state: LazyListState? = null,
         verticalArrangement: com.mcal.ui.layout.SpacedArrangement,
         content: LazyListScope.() -> Unit,
     ): Unit = LazyColumn(modifier, state, verticalArrangement.spacing.value, content = content)
 
     public fun LazyRow(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         state: LazyListState? = null,
         horizontalArrangement: com.mcal.ui.layout.SpacedArrangement,
         content: LazyListScope.() -> Unit,
     ): Unit = LazyRow(modifier, state, horizontalArrangement.spacing.value, content = content)
 
     public fun LazyColumn(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         state: LazyListState? = null,
         gap: Float = 12f,
         key: String? = null,
@@ -519,7 +518,7 @@ internal constructor(
     }
 
     public fun LazyRow(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         state: LazyListState? = null,
         gap: Float = 12f,
         key: String? = null,
@@ -545,7 +544,7 @@ internal constructor(
         expanded:Boolean,
         onDismissRequest:()->Unit,
         anchorTag:String,
-        modifier:UiModifier=UiModifier().width(288f).height(320f),
+        modifier:Modifier=Modifier.width(288f).height(320f),
         content:UiScope.()->Unit,
     ){
         if(!expanded)return
@@ -558,7 +557,7 @@ internal constructor(
         val above=(anchor?.y ?: 8f)-height-6f
         val y=(if(below+height<=scene.viewportHeight-8f)below else if(above>=8f)above else below).coerceIn(8f,maxOf(8f,scene.viewportHeight-height-8f))
         val root=UiScope(scene,theme,childPath(identity))
-        root.ScrollColumn(UiModifier().fillWidth().weight(),gap=0f,content=content)
+        root.ScrollColumn(Modifier.fillWidth().weight(),gap=0f,content=content)
         addModal(UiNode.Dialog(identity,modifier.width(width).height(height).offset(x,y).padding(8f).liquidGlass(),root.children.toList(),"",onDismissRequest,height,0))
     }
 
@@ -568,7 +567,7 @@ internal constructor(
         anchorTag:String,
         itemCount:Int,
         label:String,
-        modifier:UiModifier=UiModifier().width(304f),
+        modifier:Modifier=Modifier.width(304f),
         header:(UiScope.()->Unit)?=null,
         content:UiScope.()->Unit,
     ) {
@@ -582,8 +581,8 @@ internal constructor(
         val above=(anchor?.y ?: 16f)-height-8f
         val y=(if(anchor==null)(scene.viewportHeight-height)/2 else if(below+height<=scene.viewportHeight-16f)below else if(above>=16f)above else anchor.y).coerceIn(16f,maxOf(16f,scene.viewportHeight-height-16f))
         val root=UiScope(scene,theme,childPath(identity))
-        if(header!=null)root.Surface(UiModifier().fillWidth().height(56f).liquidGlass(),radius=28f){Box(UiModifier().fillMaxSize().padding(4f),contentAlignment=com.mcal.ui.layout.Alignment.Center,content=header)}
-        root.Surface(UiModifier().fillWidth().weight().liquidGlass(),radius=24f){ScrollColumn(UiModifier().fillMaxSize().padding(8f),gap=0f,content=content)}
+        if(header!=null)root.Surface(Modifier.fillWidth().height(56f).liquidGlass(),radius=28f){Box(Modifier.fillMaxSize().padding(4f),contentAlignment=com.mcal.ui.layout.Alignment.Center,content=header)}
+        root.Surface(Modifier.fillWidth().weight().liquidGlass(),radius=24f){ScrollColumn(Modifier.fillMaxSize().padding(8f),gap=0f,content=content)}
         addModal(UiNode.Dialog(identity,modifier.width(width).height(height).offset(x,y),root.children.toList(),label,onDismissRequest,height,0x33000000,card=false,gap=8f))
     }
 
@@ -591,26 +590,26 @@ internal constructor(
     public fun BottomSheet(
         onDismissRequest:()->Unit,
         height:Float,
-        modifier:UiModifier=UiModifier(),
+        modifier:Modifier=Modifier,
         content:UiScope.()->Unit,
     ) {
         val identity=modifier.testTag ?: autoKey()
         val width=minOf(scene.windowSize.width,520f)
         val h=minOf(height.coerceAtLeast(160f),scene.viewportHeight-12f).coerceAtLeast(0f)
         val root=UiScope(scene,theme,childPath(identity))
-        root.Surface(UiModifier().fillMaxSize().liquidGlass(),color=theme.colors.surface,radius=28f){
-            Column(UiModifier().fillMaxSize(),gap=0f){
-                Spacer(UiModifier().height(13f))
-                Box(UiModifier().fillWidth().height(4f),contentAlignment=com.mcal.ui.layout.Alignment.TopCenter){
-                    Surface(UiModifier().width(36f).height(4f),color=theme.colors.onSurfaceVariant,radius=2f){}
+        root.Surface(Modifier.fillMaxSize().liquidGlass(),color=theme.colors.surface,radius=28f){
+            Column(Modifier.fillMaxSize(),gap=0f){
+                Spacer(Modifier.height(13f))
+                Box(Modifier.fillWidth().height(4f),contentAlignment=com.mcal.ui.layout.Alignment.TopCenter){
+                    Surface(Modifier.width(36f).height(4f),color=theme.colors.onSurfaceVariant,radius=2f){}
                 }
-                Spacer(UiModifier().height(22f))
-                Row(UiModifier().fillWidth().weight(),gap=0f){
-                    Spacer(UiModifier().width(20f))
-                    ScrollColumn("$identity/content",UiModifier().weight().fillMaxHeight(),gap=0f){content()}
-                    Spacer(UiModifier().width(20f))
+                Spacer(Modifier.height(22f))
+                Row(Modifier.fillWidth().weight(),gap=0f){
+                    Spacer(Modifier.width(20f))
+                    ScrollColumn("$identity/content",Modifier.weight().fillMaxHeight(),gap=0f){content()}
+                    Spacer(Modifier.width(20f))
                 }
-                Spacer(UiModifier().height(62f))
+                Spacer(Modifier.height(62f))
             }
         }
         // The extra 28 px places the lower corner radii beyond the viewport.
@@ -620,7 +619,7 @@ internal constructor(
     public fun AlertDialog(
         onDismissRequest: () -> Unit,
         confirmButton: UiScope.() -> Unit,
-        modifier: UiModifier = UiModifier().fillWidth().maxWidth(680f).centered(),
+        modifier: Modifier = Modifier.fillWidth().maxWidth(680f).centered(),
         dismissButton: (UiScope.() -> Unit)? = null,
         title: UiScope.() -> Unit,
         text: UiScope.() -> Unit,
@@ -633,12 +632,12 @@ internal constructor(
             UiScope(scene, theme, "${childPath(key)}title/", theme.typography.title).compose(title)
         root.ScrollColumn(
             "${childPath(key)}body",
-            UiModifier().fillWidth().weight(),
+            Modifier.fillWidth().weight(),
         ) {
             children.add(
                 UiNode.Group(
                     "${childPath(key)}title",
-                    UiModifier().fillWidth(),
+                    Modifier.fillWidth(),
                     UiNode.Axis.Vertical,
                     4f,
                     heading.children.toList(),
@@ -647,8 +646,8 @@ internal constructor(
             text()
         }
         root.Row {
-            if (dismissButton != null) Column(UiModifier().weight()) { dismissButton() }
-            Column(UiModifier().weight()) { confirmButton() }
+            if (dismissButton != null) Column(Modifier.weight()) { dismissButton() }
+            Column(Modifier.weight()) { confirmButton() }
         }
         fun label(nodes: List<UiNode>): String =
             nodes
@@ -675,20 +674,20 @@ internal constructor(
     }
 
     public fun Column(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         gap: Float = 12f,
         content: UiScope.() -> Unit,
     ): Unit = Column(modifier.testTag ?: autoKey(), modifier, gap, content)
 
     public fun Column(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         gap: Float = 12f,
         horizontalAlignment: com.mcal.ui.layout.UiHorizontalAlignment,
         content: UiScope.() -> Unit,
     ): Unit = Column(modifier, com.mcal.ui.layout.Arrangement.spacedBy(com.mcal.ui.unit.Dp(gap)), horizontalAlignment, content)
 
     public fun Row(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         gap: Float = 12f,
         verticalAlignment: UiVerticalAlignment = UiVerticalAlignment.Top,
         horizontalArrangement: UiHorizontalArrangement = UiHorizontalArrangement.Start,
@@ -703,11 +702,11 @@ internal constructor(
             content,
         )
 
-    public fun Box(modifier: UiModifier = UiModifier(), content: UiScope.() -> Unit): Unit =
+    public fun Box(modifier: Modifier = Modifier, content: UiScope.() -> Unit): Unit =
         Box(modifier.testTag ?: autoKey(), modifier, content)
 
     public fun Box(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         contentAlignment: com.mcal.ui.layout.UiAlignment,
         content: UiScope.() -> Unit,
     ): Unit =
@@ -722,14 +721,14 @@ internal constructor(
         )
 
     public fun Card(
-        modifier: UiModifier = UiModifier().padding(24f),
+        modifier: Modifier = Modifier.padding(24f),
         gap: Float = 12f,
         content: UiScope.() -> Unit,
     ): Unit = Card(modifier.testTag ?: autoKey(), modifier, gap, content)
 
     public fun Text(
         text: String,
-        modifier: UiModifier = if (centeredText) UiModifier().centered() else UiModifier(),
+        modifier: Modifier = if (centeredText) Modifier.centered() else Modifier,
         style: UiTextStyle = textStyle,
         color: Int? = textColor,
         maxLines: Int = Int.MAX_VALUE,
@@ -742,13 +741,13 @@ internal constructor(
         scene.effect(identity, listOf(surface)) { scene.attachNativeSurface(identity, surface) }
     }
 
-    public fun Spacer(modifier: UiModifier = UiModifier()) {
+    public fun Spacer(modifier: Modifier = Modifier) {
         children.add(UiNode.Space(modifier.testTag ?: autoKey(), modifier))
     }
 
     public fun Text(
         text:com.mcal.ui.text.AnnotatedString,
-        modifier:UiModifier=UiModifier(),
+        modifier:Modifier=Modifier,
         style:UiTextStyle=textStyle,
         color:Int?=textColor,
         maxLines:Int=Int.MAX_VALUE,
@@ -764,7 +763,7 @@ internal constructor(
      * Use the final content's dimensions to keep loading transitions stable.
      */
     public fun Skeleton(
-        modifier: UiModifier = UiModifier().fillWidth().height(16f),
+        modifier: Modifier = Modifier.fillWidth().height(16f),
         radius: Float = 8f,
         color: Int? = null,
         highlightColor: Int? = null,
@@ -774,14 +773,14 @@ internal constructor(
     }
 
     public fun Canvas(
-        modifier: UiModifier,
+        modifier: Modifier,
         onDraw: com.mcal.ui.graphics.drawscope.DrawScope.() -> Unit,
     ) {
         children.add(UiNode.Drawing(modifier.testTag ?: autoKey(), modifier, onDraw))
     }
 
     public fun HorizontalDivider(
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         thickness: Float = 1f,
         color: Int? = null,
     ) {
@@ -790,7 +789,7 @@ internal constructor(
     }
 
     public fun VerticalDivider(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         thickness: Float = 1f,
         color: Int? = null,
     ) {
@@ -799,7 +798,7 @@ internal constructor(
     }
 
     public fun Surface(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         color: Int = theme.colors.surfaceContainer,
         radius: Float = theme.shapes.large,
         content: UiScope.() -> Unit,
@@ -825,7 +824,7 @@ internal constructor(
     /** A description shown by the host on hover, including for disabled children. */
     public fun Tooltip(
         text: String,
-        modifier: UiModifier = UiModifier().fillMaxWidth(),
+        modifier: Modifier = Modifier.fillMaxWidth(),
         content: UiScope.() -> Unit,
     ) {
         val key = modifier.testTag ?: autoKey()
@@ -847,7 +846,7 @@ internal constructor(
     public fun Icon(
         image: UiIcon,
         contentDescription: String? = null,
-        modifier: UiModifier = UiModifier().width(24f).height(24f),
+        modifier: Modifier = Modifier.width(24f).height(24f),
         tint: Int? = textColor,
     ) {
         children.add(
@@ -864,7 +863,7 @@ internal constructor(
     public fun Checkbox(
         checked: Boolean,
         onCheckedChange: (Boolean) -> Unit,
-        modifier: UiModifier = UiModifier().width(48f).height(48f),
+        modifier: Modifier = Modifier.width(48f).height(48f),
         enabled: Boolean = true,
         label: String = "",
     ) {
@@ -878,7 +877,7 @@ internal constructor(
     public fun RadioButton(
         selected: Boolean,
         onClick: () -> Unit,
-        modifier: UiModifier = UiModifier().width(48f).height(48f),
+        modifier: Modifier = Modifier.width(48f).height(48f),
         enabled: Boolean = true,
         label: String = "",
     ) {
@@ -897,7 +896,7 @@ internal constructor(
 
     public fun Button(
         onClick: () -> Unit,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         key: String? = null,
         content: UiScope.() -> Unit,
@@ -913,7 +912,7 @@ internal constructor(
 
     public fun FilledTonalButton(
         onClick: () -> Unit,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         contentPadding: com.mcal.ui.layout.PaddingValues,
         content: UiScope.() -> Unit,
@@ -930,7 +929,7 @@ internal constructor(
 
     public fun FilledTonalButton(
         onClick: () -> Unit,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         key: String? = null,
         content: UiScope.() -> Unit,
@@ -946,7 +945,7 @@ internal constructor(
 
     public fun TextButton(
         onClick: () -> Unit,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         contentPadding: com.mcal.ui.layout.PaddingValues,
         content: UiScope.() -> Unit,
@@ -963,7 +962,7 @@ internal constructor(
 
     public fun TextButton(
         onClick: () -> Unit,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         key: String? = null,
         content: UiScope.() -> Unit,
@@ -979,7 +978,7 @@ internal constructor(
 
     public fun OutlinedButton(
         onClick: () -> Unit,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         contentPadding: com.mcal.ui.layout.PaddingValues,
         content: UiScope.() -> Unit,
@@ -996,7 +995,7 @@ internal constructor(
 
     public fun OutlinedButton(
         onClick: () -> Unit,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         key: String? = null,
         content: UiScope.() -> Unit,
@@ -1012,7 +1011,7 @@ internal constructor(
 
     public fun ElevatedButton(
         onClick: () -> Unit,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         key: String? = null,
         content: UiScope.() -> Unit,
@@ -1027,7 +1026,7 @@ internal constructor(
         )
 
     public fun TabRow(
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         content: UiScope.() -> Unit,
     ) {
         val key = modifier.testTag ?: autoKey()
@@ -1045,7 +1044,7 @@ internal constructor(
     }
 
     public fun ScrollableTabRow(
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         tabWidth: Float = 144f,
         content: UiScope.() -> Unit,
     ) {
@@ -1068,7 +1067,7 @@ internal constructor(
     public fun Tab(
         selected: Boolean,
         onClick: () -> Unit,
-        modifier: UiModifier = tabWidth?.let { UiModifier().width(it) } ?: UiModifier().weight(),
+        modifier: Modifier = tabWidth?.let { Modifier.width(it) } ?: Modifier.weight(),
         enabled: Boolean = true,
         key: String? = null,
         content: UiScope.() -> Unit,
@@ -1092,7 +1091,7 @@ internal constructor(
 
     public fun IconButton(
         onClick: () -> Unit,
-        modifier: UiModifier = UiModifier().width(48f).height(48f),
+        modifier: Modifier = Modifier.width(48f).height(48f),
         enabled: Boolean = true,
         contentDescription: String = "",
         content: UiScope.() -> Unit,
@@ -1116,11 +1115,11 @@ internal constructor(
         onClick:()->Unit,
         icon:UiScope.()->Unit,
         label:UiScope.()->Unit,
-        modifier:UiModifier=UiModifier().weight().height(56f),
+        modifier:Modifier=Modifier.weight().height(56f),
         enabled:Boolean=true,
     ) {
         button(modifier.testTag ?: autoKey(),modifier,enabled,if(selected)UiButtonStyle.Tonal else UiButtonStyle.Text,onClick,{
-            Column(UiModifier().fillMaxWidth(),gap=3f,horizontalAlignment=UiHorizontalAlignment.CenterHorizontally){icon();label()}
+            Column(Modifier.fillMaxWidth(),gap=3f,horizontalAlignment=UiHorizontalAlignment.CenterHorizontally){icon();label()}
         },selected=selected,tabIndicator=false,contentPadding=4f,radius=24f)
     }
 
@@ -1128,7 +1127,7 @@ internal constructor(
         label: UiScope.() -> Unit,
         selected: Boolean,
         onClick: () -> Unit,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         key: String? = null,
     ) {
@@ -1147,7 +1146,7 @@ internal constructor(
     public fun FilledTonalIconButton(
         onClick: () -> Unit,
         contentDescription: String = "",
-        modifier: UiModifier = UiModifier().size(48f),
+        modifier: Modifier = Modifier.size(48f),
         enabled: Boolean = true,
         key: String? = null,
         content: UiScope.() -> Unit,
@@ -1166,14 +1165,14 @@ internal constructor(
         )
     }
 
-    private fun iconContentPadding(modifier: UiModifier): Float {
+    private fun iconContentPadding(modifier: Modifier): Float {
         val size = minOf(modifier.width ?: 48f, modifier.height ?: 48f)
         return (size - minOf(24f, size * .75f)) / 2
     }
 
     private fun button(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         enabled: Boolean,
         kind: UiButtonStyle,
         onClick: () -> Unit,
@@ -1271,7 +1270,7 @@ internal constructor(
                 onClick,
                 UiNode.Group(
                     "${childPath(key)}slot",
-                    UiModifier(),
+                    Modifier,
                     UiNode.Axis.Horizontal,
                     8f,
                     if (compact) scope.children.map(::fit) else scope.children.toList(),
@@ -1292,7 +1291,7 @@ internal constructor(
     public fun Switch(
         label: String,
         checked: Boolean,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         onCheckedChange: (Boolean) -> Unit,
     ): Unit =
@@ -1302,7 +1301,7 @@ internal constructor(
         label: String,
         value: Float,
         range: ClosedFloatingPointRange<Float>,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         steps: Int = 0,
         enabled: Boolean = true,
         key: String? = null,
@@ -1324,7 +1323,7 @@ internal constructor(
     public fun TextField(
         label: String,
         value: String,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         isError: Boolean = false,
         hint: String = label,
@@ -1356,7 +1355,7 @@ internal constructor(
         headline: String,
         supportingText: String,
         onClick: () -> Unit,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         leadingImage: UiImage? = null,
         selected: Boolean = false,
         key: String? = null,
@@ -1371,28 +1370,28 @@ internal constructor(
             onClick,
             {
                 Row(
-                    UiModifier().height(rowHeight),
+                    Modifier.height(rowHeight),
                     gap = 0f,
                     verticalAlignment = UiVerticalAlignment.CenterVertically,
                 ) {
                     if (leadingImage != null)
                         Image(
                             leadingImage,
-                            modifier = UiModifier().width(rowHeight * 4f / 3f).height(rowHeight),
+                            modifier = Modifier.width(rowHeight * 4f / 3f).height(rowHeight),
                             contentScale = com.mcal.ui.widget.UiContentScale.Crop,
                             cornerRadius = (theme.shapes.medium - 1f).coerceAtLeast(0f),
                         )
-                    Column(UiModifier().weight().padding(12f), gap = 4f) {
+                    Column(Modifier.weight().padding(12f), gap = 4f) {
                         Text(
                             headline,
-                            modifier = UiModifier().fillWidth(),
+                            modifier = Modifier.fillWidth(),
                             style = theme.typography.body.copy(emphasized = true),
                             color = theme.colors.onSurface,
                             maxLines = 2,
                         )
                         Text(
                             supportingText,
-                            modifier = UiModifier().fillWidth(),
+                            modifier = Modifier.fillWidth(),
                             style = theme.typography.caption,
                             color = theme.colors.onSurfaceVariant,
                             maxLines = 2,
@@ -1408,7 +1407,7 @@ internal constructor(
     public fun SearchField(
         value: String,
         onValueChange: (String) -> Unit,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         hint: String = com.mcal.localization.StringResources.text("text.search",theme.locale),
         key: String? = null,
         clearLabel: String = com.mcal.localization.StringResources.text("action.clear_search",theme.locale),
@@ -1423,19 +1422,19 @@ internal constructor(
             radius = theme.shapes.medium,
         ) {
             Row(
-                UiModifier().fillWidth().fillMaxHeight(),
+                Modifier.fillWidth().fillMaxHeight(),
                 gap = 4f,
                 verticalAlignment = UiVerticalAlignment.CenterVertically,
             ) {
                 Icon(
                     com.mcal.ui.widget.UiIcons.Search,
-                    modifier = UiModifier().width(24f).height(24f),
+                    modifier = Modifier.width(24f).height(24f),
                     tint = theme.colors.onSurfaceVariant,
                 )
                 children.add(
                     UiNode.TextField(
                         identity,
-                        UiModifier().weight().height(fieldHeight),
+                        Modifier.weight().height(fieldHeight),
                         hint,
                         value,
                         enabled,
@@ -1449,7 +1448,7 @@ internal constructor(
                 if (value.isNotEmpty())
                     button(
                         autoKey(),
-                        UiModifier().size(clearSize),
+                        Modifier.size(clearSize),
                         enabled,
                         UiButtonStyle.Text,
                         {
@@ -1460,19 +1459,19 @@ internal constructor(
                         description = clearLabel,
                         keepPointerFocus = true,
                     )
-                else Spacer(UiModifier().size(clearSize))
+                else Spacer(Modifier.size(clearSize))
             }
         }
     }
 
     public fun LinearProgressIndicator(
         progress: Float,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
     ): Unit = LinearProgress(modifier.testTag ?: autoKey(), progress, modifier)
 
     public fun LinearProgressIndicator(
         progress: Float,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         color: Int,
         trackColor: Int = theme.colors.primaryContainer,
     ) {
@@ -1490,7 +1489,7 @@ internal constructor(
 
     public fun CircularProgressIndicator(
         progress: Float? = null,
-        modifier: UiModifier = UiModifier().width(40f).height(40f),
+        modifier: Modifier = Modifier.width(40f).height(40f),
     ) {
         require(progress == null || progress.isFinite() && progress in 0f..1f)
         children.add(UiNode.CircularProgress(autoKey(), modifier, progress))
@@ -1499,8 +1498,8 @@ internal constructor(
     public fun Image(
         image: UiImage,
         contentDescription: String? = null,
-        modifier: UiModifier =
-            UiModifier().width(image.width.toFloat()).height(image.height.toFloat()),
+        modifier: Modifier =
+            Modifier.width(image.width.toFloat()).height(image.height.toFloat()),
         tint: Int = -1,
         contentScale: com.mcal.ui.widget.UiContentScale = com.mcal.ui.widget.UiContentScale.Fit,
         cornerRadius: Float = 0f,
@@ -1518,8 +1517,8 @@ internal constructor(
     public fun Image(
         image: UiImage,
         contentDescription: String? = null,
-        modifier: UiModifier =
-            UiModifier().width(image.width.toFloat()).height(image.height.toFloat()),
+        modifier: Modifier =
+            Modifier.width(image.width.toFloat()).height(image.height.toFloat()),
         tint: Int = -1,
         contentScale: com.mcal.ui.widget.UiContentScale = com.mcal.ui.widget.UiContentScale.Fit,
         cornerRadius: Float = 0f,
@@ -1561,7 +1560,7 @@ internal constructor(
 
     /** A stable, independently observed vertical content group with no spacing. */
     public fun RecomposeScope(key: String, content: UiScope.() -> Unit) {
-        group(key, UiModifier(), UiNode.Axis.Vertical, 0f, content = content)
+        group(key, Modifier, UiNode.Axis.Vertical, 0f, content = content)
     }
 
     private class KeyGroups {
@@ -1585,14 +1584,14 @@ internal constructor(
 
     public fun Column(
         key: String,
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         gap: Float = 12f,
         content: UiScope.() -> Unit,
     ): Unit = group(key, modifier, UiNode.Axis.Vertical, gap, content = content)
 
     public fun Row(
         key: String,
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         gap: Float = 12f,
         verticalAlignment: UiVerticalAlignment = UiVerticalAlignment.Top,
         horizontalArrangement: UiHorizontalArrangement = UiHorizontalArrangement.Start,
@@ -1610,33 +1609,33 @@ internal constructor(
 
     public fun Box(
         key: String,
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         content: UiScope.() -> Unit,
     ): Unit = group(key, modifier, UiNode.Axis.Overlay, 0f, content = content)
 
     public fun Card(
         key: String,
-        modifier: UiModifier = UiModifier().padding(24f),
+        modifier: Modifier = Modifier.padding(24f),
         gap: Float = 12f,
         content: UiScope.() -> Unit,
     ): Unit = group(key, modifier, UiNode.Axis.Vertical, gap, card = true, content = content)
 
     public fun ScrollColumn(
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         gap: Float = 12f,
         content: UiScope.() -> Unit,
     ): Unit = group(modifier.testTag ?: autoKey(), modifier, UiNode.Axis.Vertical, gap, scroll = true, content = content)
 
     public fun ScrollColumn(
         key: String,
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         gap: Float = 12f,
         content: UiScope.() -> Unit,
     ): Unit = group(key, modifier, UiNode.Axis.Vertical, gap, scroll = true, content = content)
 
     private fun group(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         axis: UiNode.Axis,
         gap: Float,
         card: Boolean = false,
@@ -1680,7 +1679,7 @@ internal constructor(
     public fun Text(
         key: String,
         text: String,
-        modifier: UiModifier = UiModifier(),
+        modifier: Modifier = Modifier,
         style: UiTextStyle = theme.typography.body,
         color: Int? = null,
         maxLines: Int = Int.MAX_VALUE,
@@ -1692,7 +1691,7 @@ internal constructor(
     public fun Button(
         key: String,
         text: String,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         kind: UiButtonStyle = UiButtonStyle.Filled,
         onClick: () -> Unit,
@@ -1704,7 +1703,7 @@ internal constructor(
         key: String,
         label: String,
         checked: Boolean,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         onChange: (Boolean) -> Unit,
     ) {
@@ -1716,7 +1715,7 @@ internal constructor(
         label: String,
         value: Float,
         range: ClosedFloatingPointRange<Float>,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         steps: Int = 0,
         enabled: Boolean = true,
         onStep: ((Boolean) -> Unit)? = null,
@@ -1740,7 +1739,7 @@ internal constructor(
         label: String,
         value: Float,
         range: ClosedFloatingPointRange<Float>,
-        modifier: UiModifier,
+        modifier: Modifier,
         steps: Int,
         enabled: Boolean,
         onStep: ((Boolean) -> Unit)?,
@@ -1776,7 +1775,7 @@ internal constructor(
         key: String,
         label: String,
         value: String,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
         enabled: Boolean = true,
         isError: Boolean = false,
         hint: String = label,
@@ -1811,7 +1810,7 @@ internal constructor(
     public fun LinearProgress(
         key: String,
         value: Float,
-        modifier: UiModifier = UiModifier().fillWidth(),
+        modifier: Modifier = Modifier.fillWidth(),
     ) {
         require(value.isFinite())
         children.add(UiNode.Progress(key, modifier, value.coerceIn(0f, 1f)))
