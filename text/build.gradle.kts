@@ -154,4 +154,3 @@ tasks.register("verifyTextBrowserRuntime") {
         check(found == expected) { "Text browser gate omitted required cases; stale, empty or filtered reports are not success: ${expected - found}" }
     }
 }
-

@@ -8,5 +8,5 @@ internal actual fun useBorrowedApplicationAudioSession(session:AVCaptureSession)
     session.automaticallyConfiguresApplicationAudioSession=false
 }
 internal actual fun orientCaptureConnection(connection:AVCaptureConnection) {
-    if(connection.isVideoOrientationSupported)connection.videoOrientation=AVCaptureVideoOrientationPortrait
+    if(connection.isVideoOrientationSupported())connection.videoOrientation=AVCaptureVideoOrientationPortrait
 }
