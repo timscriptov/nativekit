@@ -10,4 +10,7 @@ _Static_assert(sizeof(GstMapInfo) == 104, "GstMapInfo layout");
 _Static_assert(offsetof(GstMapInfo, data) == 16, "GstMapInfo data");
 _Static_assert(GST_BUFFER_FLAG_DELTA_UNIT == (1 << 13), "Delta-unit flag");
 _Static_assert(sizeof(GstVideoColorimetry) == 16, "Colorimetry layout");
+_Static_assert(sizeof(GValueArray) == 24, "GValueArray layout");
+_Static_assert(offsetof(GValueArray, values) == 8, "GValueArray values");
+_Static_assert(offsetof(GValueArray, n_prealloced) == 16, "GValueArray allocation count");
 int main(void) { return 0; }
