@@ -2,7 +2,7 @@ package com.mcal.sample
 
 import com.mcal.platform.ApplicationWindow
 import com.mcal.platform.NativeKitApplication
-import com.mcal.ui.layout.UiModifier
+import com.mcal.ui.Modifier
 import com.mcal.ui.text.PasswordVisualTransformation
 
 /** Entire application. Native window, fonts, renderer, input and lifecycle come from NativeKit. */
@@ -13,7 +13,7 @@ class HelloApplication : NativeKitApplication {
             val name = remember("name") { "" }
             val note = remember("note") { "" }
             val password = remember("password") { "" }
-            Column(UiModifier().fillMaxSize().padding(24f), gap = 20f) {
+            Column(Modifier.fillMaxSize().padding(24f), gap = 20f) {
                 Text("NativeKit")
                 Text("Один API · Android · wgpu")
                 Text("Нажатий: ${count.value}")

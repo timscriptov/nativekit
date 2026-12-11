@@ -1,8 +1,8 @@
 package com.mcal.image.ui
 
 import com.mcal.assets.*
+import com.mcal.ui.Modifier
 import com.mcal.ui.UiScope
-import com.mcal.ui.layout.UiModifier
 import com.mcal.ui.widget.UiContentScale
 import kotlinx.coroutines.CancellationException
 
@@ -13,7 +13,7 @@ private class WidgetRender(val generation:Long,val update:ImageUiUpdate)
  * [visible] is the host/app visibility signal for offscreen retained content. Disposal stops work.
  */
 public fun UiScope.AsyncImage(
-    source:AssetSource,key:String,modifier:UiModifier=UiModifier().width(64f).height(64f),
+    source:AssetSource,key:String,modifier:Modifier=Modifier.width(64f).height(64f),
     contentDescription:String?=null,policy:AssetPolicy?=null,visible:Boolean=true,animate:Boolean=true,
     playback:ImagePlayback=ImagePlayback.Once,contentScale:UiContentScale=UiContentScale.Fit,
     cornerRadius:Float=0f,tint:Int=-1,skeleton:AsyncImageSkeleton=AsyncImageSkeleton(),

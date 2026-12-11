@@ -7,7 +7,7 @@ import com.mcal.platform.*
 import com.mcal.platform.sdl.*
 import com.mcal.rhi.WgpuBackend
 import com.mcal.rhi.WgpuResourceLimitException
-import com.mcal.ui.layout.UiModifier as Modifier
+import com.mcal.ui.Modifier
 import com.mcal.ui.platform.testTag
 import com.mcal.ui.runtime.mutableStateOf
 import com.mcal.ui.runtime.UiHostFrameObservation

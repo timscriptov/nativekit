@@ -2,7 +2,7 @@
 package com.mcal.image.ui
 import com.mcal.assets.*
 import com.mcal.lifecycle.*
-import com.mcal.ui.layout.UiModifier
+import com.mcal.ui.Modifier
 import com.mcal.ui.render.UiTextMeasurer
 import com.mcal.ui.renderer.GraphicsCanvas
 import com.mcal.ui.runtime.*
@@ -17,7 +17,7 @@ class AsyncImageCompositionTest {
         val composition=UiCompositionOwner(lifecycle,coroutineContext+images)
         val scene=UiScene(UiTextMeasurer{text,_->text.length*8f});scene.attachOwner(composition)
         val source=mutableStateOf<AssetSource>(AssetSource.File("first"));var siblings=0
-        scene.setContent {Column("image"){AsyncImage(source.value,"private-url?token=never-in-diagnostics",UiModifier().size(20f))};Column("sibling"){siblings++;Text("unaffected")}}
+        scene.setContent {Column("image"){AsyncImage(source.value,"private-url?token=never-in-diagnostics",Modifier.size(20f))};Column("sibling"){siblings++;Text("unaffected")}}
         scene.prepare(100f,100f);runCurrent();scene.prepare(100f,100f)
         val first=ImageCommands();scene.draw(GraphicsCanvas(first,images::resolve));val previous=first.pixels.single().source
         clock.tick(20);runCurrent();scene.prepare(100f,100f)
@@ -53,7 +53,7 @@ class AsyncImageCompositionTest {
         val lifecycle=Lifecycle(LifecycleState.Started);val backend=FakeImageBackend(false);val images=ImageUiOwner(this,lifecycle,backend,smallLimits,2,ManualImageClock())
         val scene=UiScene(UiTextMeasurer{_,_->8f});scene.attachOwner(UiCompositionOwner(lifecycle,coroutineContext+images))
         val order=mutableStateOf(listOf("first","second"))
-        scene.setContent {Column("images"){for(key in order.value)AsyncImage(AssetSource.File(key),key,UiModifier().size(20f))}}
+        scene.setContent {Column("images"){for(key in order.value)AsyncImage(AssetSource.File(key),key,Modifier.size(20f))}}
         scene.prepare(100f,100f);runCurrent();scene.prepare(100f,100f)
         val before=ImageCommands();scene.draw(GraphicsCanvas(before,images::resolve));val identities=before.pixels.associate{it.rgba[0] to it.source}
         order.value=listOf("second","first");scene.prepare(100f,100f);runCurrent();scene.prepare(100f,100f)

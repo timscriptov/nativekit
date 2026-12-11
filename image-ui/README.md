@@ -24,7 +24,7 @@ dispatcher. No application platform adapter is required.
 AsyncImage(
     source = AssetSource.Network(url, partition = accountCredentialVersion),
     key = "avatar",
-    modifier = UiModifier().width(64f).height(64f),
+    modifier = Modifier.width(64f).height(64f),
     contentDescription = "Profile picture",
     playback = ImagePlayback.Once,
 )
