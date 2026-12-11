@@ -47,3 +47,19 @@ normal configuration and unrelated KLIB compilation remain lazy. Release owners
 must build and validate on each target, review notices, publish and pin the actual
 archive digest before downstream consumers can use it. No build, test, signing,
 target execution or publication is claimed by this recipe alone.
+
+For `mingwX64`, the producer resolves the configured linker without a shell and
+uses its executable name and directory to find the matching C++ compiler and
+archiver. GNU `gcc`, `gcc-posix`, `gcc-win32`, and version-suffixed drivers use
+the corresponding `g++` variant and target-prefixed `ar`; Clang drivers use the
+matching `clang++` and sibling `llvm-ar`. Private symlink invocation paths are
+preserved, including target-prefixed Clang driver names. Missing siblings fail
+before Cargo starts. Set `-Pnativekit.runtime.mingwX64.cxx=/absolute/cxx` and/or
+`-Pnativekit.runtime.mingwX64.ar=/absolute/ar` for a nonstandard toolchain; a
+nonstandard linker name requires both overrides. PATH names and `.exe` tools
+are supported. The compiler targets must match and identify Windows GNU x86-64.
+The producer records each tool's invocation/canonical paths, SHA256, version,
+and compiler target in `build.json`, and verifies the hashes again after Cargo.
+These checks do not prove that independently supplied tool binaries or their
+runtime libraries are compatible. Windows runtime DLL packaging remains a
+separate dependency-closure validation task.

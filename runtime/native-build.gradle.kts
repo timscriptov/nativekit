@@ -138,6 +138,43 @@ object NativeRuntimeBuild {
         }
         return mapOf("name" to name,"version" to version,"license" to license,"licenseFile" to licenseFile?.name,"authors" to pkg["authors"],"source" to (source?:"SDK source"),"registryChecksum" to checksum,"supplement" to (supplied!=null))
     }
+    /** Locate an executable without invoking a shell or falling back to another toolchain. */
+    fun executable(value:String):File {
+        check(value.isNotBlank()){ "Missing MinGW tool path" }
+        val input=File(value)
+        val paths=if(input.isAbsolute || value.contains('/') || value.contains('\\')) listOf(input) else
+            (System.getenv("PATH") ?: "").split(File.pathSeparatorChar).filter(String::isNotEmpty).map{File(it,value)}
+        val candidates=paths.flatMap { file -> if(file.name.endsWith(".exe",ignoreCase=true)) listOf(file) else listOf(file,File(file.path+".exe")) }
+        return candidates.firstOrNull{it.isFile&&it.canExecute()}?.absoluteFile?.normalize()
+            ?: error("MinGW prerequisite executable not found: $value")
+    }
+    fun sibling(tool:File, name:String):File {
+        val file=File(tool.parentFile,name)
+        val candidates=if(name.endsWith(".exe",ignoreCase=true)) listOf(file) else listOf(file,File(file.path+".exe"))
+        return candidates.firstOrNull{it.isFile&&it.canExecute()}?.absoluteFile?.normalize()
+            ?: error("MinGW prerequisite sibling executable not found: $file; set the corresponding tool property")
+    }
+    fun mingwDefaults(cc:File, needCxx:Boolean, needAr:Boolean):Pair<File?,File?> {
+        val original=cc.name;val suffix=if(original.endsWith(".exe",ignoreCase=true)) original.takeLast(4) else ""
+        val stem=if(suffix.isEmpty())original else original.dropLast(4)
+        val gcc=Regex("^(.*)gcc(-posix|-win32|-[0-9]+(?:\\.[0-9]+)*)?$").matchEntire(stem)
+        if(gcc!=null) {
+            val prefix=gcc.groupValues[1];val variant=gcc.groupValues[2]
+            check(prefix.isNotEmpty()){ "Cannot derive target-prefixed MinGW tools from $cc; set explicit cxx and ar" }
+            return (if(needCxx)sibling(cc,prefix+"g++"+variant+suffix) else null) to (if(needAr)sibling(cc,prefix+"ar"+suffix) else null)
+        }
+        val clang=Regex("^(.*)clang(-[0-9]+(?:\\.[0-9]+)*)?$").matchEntire(stem)
+        check(clang!=null){ "Cannot derive MinGW tools from linker $cc; set explicit cxx and ar" }
+        return (if(needCxx)sibling(cc,clang.groupValues[1]+"clang++"+clang.groupValues[2]+suffix) else null) to (if(needAr)sibling(cc,"llvm-ar"+suffix) else null)
+    }
+    fun mingwTarget(value:String)=value.startsWith("x86_64-") && (value.contains("mingw32") || value.contains("windows-gnu")) && !value.contains("msvc")
+    fun toolInfo(project:org.gradle.api.Project, file:File, targetRequired:Boolean):Map<String,String> {
+        val version=command(project,listOf(file.absolutePath,"--version")).lineSequence().firstOrNull().orEmpty()
+        check(version.isNotBlank()){ "MinGW prerequisite tool has no version: $file" }
+        val target=if(targetRequired)command(project,listOf(file.absolutePath,"-dumpmachine")) else ""
+        check(!targetRequired || mingwTarget(target)){ "MinGW compiler is not Windows GNU x86-64: $file ($target)" }
+        return mapOf("path" to file.canonicalPath,"invocationPath" to file.absolutePath,"sha256" to hash(file),"version" to version,"target" to target)
+    }
     fun fileNames(t:Target)=when(t.kind){"ios"->listOf("libnativekit_runtime.a");"macos"->listOf("libnativekit_runtime.a","libnativekit_runtime.dylib");"windows"->listOf("nativekit_runtime.dll");else->listOf("libnativekit_runtime.so")}
 }
 
@@ -155,6 +192,7 @@ NativeRuntimeBuild.targets.forEach { target ->
             val prop="nativekit.runtime.${target.name}.linker"
             val configured=providers.gradleProperty(prop).orNull
             var ndk:File?=null
+            var windowsTools:Map<String,Map<String,String>>?=null
             if(target.android) {
                 ndk=File(System.getenv("ANDROID_NDK_HOME") ?: error("ANDROID_NDK_HOME must name the installed Android NDK"))
                 val host=when {system.startsWith("mac")->"darwin-x86_64";system.startsWith("linux")->"linux-x86_64";else->error("Android NDK host unsupported")}
@@ -172,8 +210,22 @@ NativeRuntimeBuild.targets.forEach { target ->
                 environment["SDKROOT"]=NativeRuntimeBuild.command(project,listOf("xcrun","--sdk",sdk,"--show-sdk-path"))
                 NativeRuntimeBuild.command(project,listOf("xcodebuild","-version"))
                 environment[if(target.kind=="ios")"IPHONEOS_DEPLOYMENT_TARGET" else "MACOSX_DEPLOYMENT_TARGET"]=if(target.kind=="ios")"13.0" else "11.0"
+            } else if(target.name=="mingwX64") {
+                val cc=NativeRuntimeBuild.executable(configured ?: "x86_64-w64-mingw32-gcc")
+                val cxxProperty=providers.gradleProperty("nativekit.runtime.mingwX64.cxx").orNull
+                val arProperty=providers.gradleProperty("nativekit.runtime.mingwX64.ar").orNull
+                val defaults=if(cxxProperty==null || arProperty==null) NativeRuntimeBuild.mingwDefaults(cc,cxxProperty==null,arProperty==null) else null
+                val cxx=cxxProperty?.let(NativeRuntimeBuild::executable) ?: checkNotNull(checkNotNull(defaults).first)
+                val ar=arProperty?.let(NativeRuntimeBuild::executable) ?: checkNotNull(checkNotNull(defaults).second)
+                val ccInfo=NativeRuntimeBuild.toolInfo(project,cc,true);val cxxInfo=NativeRuntimeBuild.toolInfo(project,cxx,true)
+                check(ccInfo["target"]==cxxInfo["target"]){"MinGW C and C++ compilers target different triples"}
+                val arInfo=NativeRuntimeBuild.toolInfo(project,ar,false)
+                windowsTools=mapOf("cc" to ccInfo,"cxx" to cxxInfo,"ar" to arInfo)
+                val key=target.triple.replace('-','_')
+                environment["CARGO_TARGET_${target.triple.uppercase().replace('-','_')}_LINKER"]=cc.absolutePath
+                environment["CC_$key"]=cc.absolutePath;environment["CXX_$key"]=cxx.absolutePath;environment["AR_$key"]=ar.absolutePath
             } else {
-                val linker=configured ?: when(target.name){"linuxArm64"->"aarch64-linux-gnu-gcc";"mingwX64"->"x86_64-w64-mingw32-gcc";else->"cc"}
+                val linker=configured ?: when(target.name){"linuxArm64"->"aarch64-linux-gnu-gcc";else->"cc"}
                 NativeRuntimeBuild.command(project,listOf(linker,"--version"))
                 environment["CARGO_TARGET_${target.triple.uppercase().replace('-','_')}_LINKER"]=linker
                 environment["CC_${target.triple.replace('-','_')}"]=linker
@@ -187,6 +239,10 @@ NativeRuntimeBuild.targets.forEach { target ->
             val args=listOf("cargo","+1.93.1","rustc","--offline","--locked","--manifest-path",manifest.absolutePath,"--lib","--crate-type=$types","--target",target.triple,"--release","--jobs","1","--message-format=json")
             val log=NativeRuntimeBuild.command(project,args,environment,manifest.parentFile)
             check(sources==NativeRuntimeBuild.sources(root)){"Sources changed during runtime build"}
+            windowsTools?.forEach { (name,info) ->
+                val tool=File(checkNotNull(info["invocationPath"]))
+                check(tool.isFile && tool.canonicalPath==info["path"] && NativeRuntimeBuild.hash(tool)==info["sha256"]){"MinGW $name changed during runtime build"}
+            }
             val compiled=log.lineSequence().filter{it.isNotBlank()}.map{JsonSlurper().parseText(it) as Map<*,*>}.filter{it["reason"]=="compiler-artifact"}.map{it["package_id"] as String}.toSortedSet()
             check(compiled.isNotEmpty()){ "Cargo produced no artifact metadata" }
             val metadata=NativeRuntimeBuild.command(project,listOf("cargo","+1.93.1","metadata","--offline","--locked","--format-version","1","--manifest-path",manifest.absolutePath,"--filter-platform",target.triple),environment,manifest.parentFile)
@@ -201,7 +257,7 @@ NativeRuntimeBuild.targets.forEach { target ->
             }
             val hashes=NativeRuntimeBuild.fileNames(target).associateWith { name -> NativeRuntimeBuild.hash(dir.resolve(name)) }
             dir.resolve("cargo-metadata.json").writeText(metadata)
-            NativeRuntimeBuild.write(dir.resolve("build.json"),mapOf("target" to target.name,"triple" to target.triple,"rustc" to rustc,"cargoArgs" to args.drop(2),"buildEnvironment" to environment.filterKeys{it!="CARGO_TARGET_DIR"},"sources" to sources,"files" to hashes,"compiled" to compiled,"ndk" to ndk?.canonicalPath,"ndkVersion" to ndkVersion))
+            NativeRuntimeBuild.write(dir.resolve("build.json"),mapOf("target" to target.name,"triple" to target.triple,"rustc" to rustc,"cargoArgs" to args.drop(2),"buildEnvironment" to environment.filterKeys{it!="CARGO_TARGET_DIR"},"sources" to sources,"files" to hashes,"compiled" to compiled,"ndk" to ndk?.canonicalPath,"ndkVersion" to ndkVersion,"windowsTools" to windowsTools))
         }
     }
     val validate=tasks.register("validate${target.capital}Runtime") {
