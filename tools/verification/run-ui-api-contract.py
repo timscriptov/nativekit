@@ -6,11 +6,13 @@ Run only under the canonical nativekit-kmp/scripts/build.py service, for example
   nativekit-task python3 /home/desktop/.codex/skills/nativekit-kmp/scripts/build.py \
     --repo /path/to/nativekit --label ui-api-contract -- \
     python3 tools/verification/run-ui-api-contract.py \
+    --init-script /tmp/nativekit-integration.init.gradle \
     --targets linuxX64,wasmJs --cases positive,privacy,context
 
 For all-nine-Native positive KLIB coverage, use --targets with the nine native target
 names and --cases positive. This driver invokes the system Gradle command sequentially,
-offline, with one worker; it does not use a wrapper or acquire its own build lock.
+offline, with one worker. It defaults to the SDK's absolute ./gradlew, accepts an explicit
+absolute --gradle override, and does not acquire its own build lock.
 """
 
 import argparse
@@ -20,7 +22,6 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import subprocess
 import sys
 
@@ -134,7 +135,8 @@ def main():
     parser.add_argument("--repo", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parents[2])
     parser.add_argument("--targets", default="linuxX64,wasmJs")
     parser.add_argument("--cases", default="positive,privacy,context")
-    parser.add_argument("--gradle", default="gradle", help="system Gradle executable; wrapper is not used")
+    parser.add_argument("--gradle", type=pathlib.Path, help="optional absolute Gradle executable override; defaults to <repo>/gradlew")
+    parser.add_argument("--init-script", type=pathlib.Path, required=True, help="absolute existing pinned Gradle init script")
     parser.add_argument("--timeout-seconds", type=int, default=3600)
     args = parser.parse_args()
 
@@ -149,9 +151,18 @@ def main():
         build_script = project_dir / "build.gradle.kts"
         if not (repo / "settings.gradle.kts").is_file() or not build_script.is_file():
             raise RuntimeError("SDK root or ui-api-contract project mapping is missing")
-        gradle = shutil.which(args.gradle)
-        if gradle is None:
-            raise RuntimeError("System Gradle executable is unavailable on PATH")
+        gradle_path = args.gradle if args.gradle is not None else repo / "gradlew"
+        if not gradle_path.is_absolute():
+            raise ValueError("Gradle executable path must be absolute")
+        gradle_path = gradle_path.resolve(strict=True)
+        if not gradle_path.is_file() or not os.access(gradle_path, os.X_OK):
+            raise RuntimeError(f"Gradle executable is not an executable file: {gradle_path}")
+        init_script = args.init_script
+        if not init_script.is_absolute():
+            raise ValueError("Init script path must be absolute")
+        init_script = init_script.resolve(strict=True)
+        if not init_script.is_file():
+            raise RuntimeError(f"Pinned Gradle init script does not exist: {init_script}")
 
         run_id = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{os.getpid()}"
         report_dir = repo / "build" / "verification" / "ui-api-contract" / run_id
@@ -164,8 +175,10 @@ def main():
             "repo": str(repo),
             "targets": targets,
             "cases": cases,
-            "gradle_command": gradle,
-            "gradle_flags": ["--offline", "--no-daemon", "--no-configuration-cache", "--no-build-cache", "--max-workers=1", "--console=plain"],
+            "gradle_command": str(gradle_path),
+            "gradle_flags": ["-I", str(init_script), "--offline", "--no-daemon", "--no-configuration-cache", "--no-build-cache", "--max-workers=1", "-Pkotlin.compiler.execution.strategy=in-process", "--console=plain"],
+            "init_script": str(init_script),
+            "init_script_sha256": sha256(init_script),
             "fixture_build_gradle_sha256": sha256(build_script),
             "results": [],
             "status": "running",
@@ -178,12 +191,15 @@ def main():
                 task_name = "compileKotlin" + target[0].upper() + target[1:]
                 log_path = report_dir / f"{case}-{target}.log"
                 command = [
-                    gradle,
+                    str(gradle_path),
+                    "-I",
+                    str(init_script),
                     "--offline",
                     "--no-daemon",
                     "--no-configuration-cache",
                     "--no-build-cache",
                     "--max-workers=1",
+                    "-Pkotlin.compiler.execution.strategy=in-process",
                     "--console=plain",
                     f"-PdevTarget={target}",
                     f"-PuiContractCase={case}",
