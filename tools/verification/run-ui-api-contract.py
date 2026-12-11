@@ -10,9 +10,9 @@ Run only under the canonical nativekit-kmp/scripts/build.py service, for example
     --targets linuxX64,wasmJs --cases positive,privacy,context
 
 For all-nine-Native positive KLIB coverage, use --targets with the nine native target
-names and --cases positive. This driver invokes the system Gradle command sequentially,
-offline, with one worker. It defaults to the SDK's absolute ./gradlew, accepts an explicit
-absolute --gradle override, and does not acquire its own build lock.
+names and --cases positive. This driver invokes the SDK's absolute ./gradlew sequentially,
+offline, with one worker. It accepts an explicit absolute --gradle override and does not
+acquire its own build lock.
 """
 
 import argparse
@@ -176,7 +176,7 @@ def main():
             "targets": targets,
             "cases": cases,
             "gradle_command": str(gradle_path),
-            "gradle_flags": ["-I", str(init_script), "--offline", "--no-daemon", "--no-configuration-cache", "--no-build-cache", "--max-workers=1", "-Pkotlin.compiler.execution.strategy=in-process", "--console=plain"],
+            "gradle_flags": ["-I", str(init_script), "--offline", "--no-daemon", "--no-configuration-cache", "--no-build-cache", "--max-workers=1", "-Dorg.gradle.jvmargs=-Xmx1100m -XX:MaxMetaspaceSize=384m -Dfile.encoding=UTF-8", "-Pkotlin.native.jvmArgs=-Xmx768m", "-Pkotlin.compiler.execution.strategy=in-process", "--console=plain"],
             "init_script": str(init_script),
             "init_script_sha256": sha256(init_script),
             "fixture_build_gradle_sha256": sha256(build_script),
@@ -199,6 +199,8 @@ def main():
                     "--no-configuration-cache",
                     "--no-build-cache",
                     "--max-workers=1",
+                    "-Dorg.gradle.jvmargs=-Xmx1100m -XX:MaxMetaspaceSize=384m -Dfile.encoding=UTF-8",
+                    "-Pkotlin.native.jvmArgs=-Xmx768m",
                     "-Pkotlin.compiler.execution.strategy=in-process",
                     "--console=plain",
                     f"-PdevTarget={target}",
