@@ -118,19 +118,23 @@ class BrowserWindowTest {
         val foreground = foregroundFixture(); val mount = mount(); val application = Demo()
         val running = NativeKitBrowser.open(application, BrowserWindowOptions(mount))
         val frames = mutableListOf<MutableList<String>>()
+        val failures = mutableListOf<Throwable>()
+        val layoutDeltas = mutableListOf<Long>(); val drawDeltas = mutableListOf<Long>()
         val observer = running.window.scene.observeHostFrames(object : UiHostFrameObserver {
             override fun beginFrame(scene: UiScene): UiHostFrameObservation {
+                assertSame(running.window.scene, scene)
                 val events = mutableListOf<String>(); frames += events
+                var layoutBefore = 0L; var drawBefore = 0L
                 return object : UiHostFrameObservation {
-                    override fun onPrepareStart() { events += "prepareStart" }
-                    override fun onPrepareEnd() { events += "prepareEnd" }
-                    override fun onDrawStart() { events += "drawStart" }
-                    override fun onDrawEnd() { events += "drawEnd" }
+                    override fun onPrepareStart() { layoutBefore = scene.layoutCount; events += "prepareStart" }
+                    override fun onPrepareEnd() { layoutDeltas += scene.layoutCount - layoutBefore; events += "prepareEnd" }
+                    override fun onDrawStart() { drawBefore = scene.drawCount; events += "drawStart" }
+                    override fun onDrawEnd() { drawDeltas += scene.drawCount - drawBefore; events += "drawEnd" }
                     override fun onFrameFinished() { events += "finished" }
                     override fun close() { events += "closed" }
                 }
             }
-        })
+        }, failures::add)
         try {
             val button = assertNotNull(running.window.scene.bounds("increase"))
             tap(mount, button.x + 20f, button.y + 20f)
@@ -141,6 +145,9 @@ class BrowserWindowTest {
                 pause().await()
             }
             assertEquals(1, application.count.value)
+            assertTrue(failures.isEmpty(), failures.toString())
+            assertTrue(layoutDeltas.all { it in 0L..1L }, layoutDeltas.toString())
+            assertTrue(drawDeltas.isNotEmpty() && drawDeltas.all { it == 1L }, drawDeltas.toString())
         } finally {
             observer.close(); running.close(); running.awaitClosed(); removeMount(mount); foreground.restore()
         }
