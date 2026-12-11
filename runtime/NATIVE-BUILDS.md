@@ -51,7 +51,8 @@ target execution or publication is claimed by this recipe alone.
 For `mingwX64`, the producer resolves the configured linker without a shell and
 uses its executable name and directory to find the matching C++ compiler and
 archiver. GNU `gcc`, `gcc-posix`, `gcc-win32`, and version-suffixed drivers use
-the corresponding `g++` variant and target-prefixed `ar`; Clang drivers use the
+the corresponding `g++` variant and matching `ar` (with the same target prefix,
+if present); Clang drivers use the
 matching `clang++` and sibling `llvm-ar`. Private symlink invocation paths are
 preserved, including target-prefixed Clang driver names. Missing siblings fail
 before Cargo starts. Set `-Pnativekit.runtime.mingwX64.cxx=/absolute/cxx` and/or
