@@ -102,7 +102,9 @@ class LinuxWindowTest {
         assertFailsWith<IllegalStateException> { NativeKitLinux.run(object : NativeKitApplication {
             override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
             override fun create(window: ApplicationWindow) {
-        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner]) fail("Startup must fail before application.create") }
+                kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
+                fail("Startup must fail before application.create")
+            }
         }, broken) }
         var closed = false
         NativeKitLinux.run(object : NativeKitApplication {
