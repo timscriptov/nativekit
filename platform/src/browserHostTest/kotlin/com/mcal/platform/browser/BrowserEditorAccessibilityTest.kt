@@ -213,8 +213,14 @@ class BrowserEditorAccessibilityTest {
         try {
             val running = openEditingHost(root, app, errors); host = running
             running.readSnapshot(); val scene = running.window.scene
-            scene.focus("editor"); assertTrue(scene.requestKeyboard(), "requestKeyboard rejected editor; focused=" + scene.semantics().filter { it.focused }.map { it.key } + "; " + browserFocusState(root)); running.readSnapshot()
-            val editor = editorNode(root); assertTrue(editor.focused, "Native editor lost DOM focus after snapshot; " + browserFocusState(root))
+            scene.focus("editor"); assertTrue(scene.requestKeyboard(), "requestKeyboard rejected editor; focused=" + scene.semantics().filter { it.focused }.map { it.key } + "; " + browserFocusState(root))
+            val editor = editorNode(root)
+            assertTrue(editor.focused, "requestKeyboard must focus the actual native editor before any snapshot; " + browserFocusState(root))
+            repeat(3) { frame ->
+                running.readSnapshot()
+                assertTrue(editor.focused, "Native editor lost DOM focus after snapshot $frame; " + browserFocusState(root))
+                assertTrue(scene.semantics().single { it.key == "editor" }.focused, "Background accessibility selection changed scene focus at snapshot $frame; " + browserFocusState(root))
+            }
             editor.select(1, 1); running.readSnapshot()
             assertEquals(TextRange(0), scene.textSelection()); assertEquals("0:0", editor.selection)
             assertTrue(scene.selectText(2, 13), "Scene rejected family grapheme selection; " + browserFocusState(root)); running.readSnapshot()
@@ -262,8 +268,18 @@ class BrowserEditorAccessibilityTest {
             assertEquals("false", toggle.checked); assertEquals(40.0, slider.rangeValue)
             assertEquals("true", locked.readOnly); assertEquals("true", blocked.disabled)
             assertEquals("", secret.value); assertNull(scene.semantics().single { it.key == "secret" }.value)
-            field.focus(); running.readSnapshot()
-            assertTrue(field.focused, "Accessibility textbox lost DOM focus after snapshot; " + browserFocusState(root)); assertTrue(scene.semantics().single { it.key == "editor" }.focused, "Accessibility Focus action did not focus scene editor; " + browserFocusState(root))
+            field.focus()
+            assertTrue(field.focused, "Accessibility textbox must receive DOM focus before any snapshot; " + browserFocusState(root))
+            repeat(3) { frame ->
+                running.readSnapshot()
+                assertTrue(field.focused, "Accessibility textbox lost DOM focus after snapshot $frame; " + browserFocusState(root))
+                assertTrue(scene.semantics().single { it.key == "editor" }.focused, "Accessibility Focus action did not retain scene editor focus at snapshot $frame; " + browserFocusState(root))
+            }
+            // Model publication can queue select after the update guard clears. An event carrying
+            // that already-published selection must not behave like a new user selection action.
+            locked.select(0, 0); running.readSnapshot()
+            assertTrue(field.focused, "Background readonly textarea selection stole DOM focus; " + browserFocusState(root))
+            assertTrue(scene.semantics().single { it.key == "editor" }.focused, "Background readonly textarea selection stole scene focus; " + browserFocusState(root))
             field.select(1, 2); running.readSnapshot()
             assertEquals(TextRange(0, 2), scene.textSelection()); assertEquals("0:2", field.selection)
             field.input("x👨‍👩‍👧‍👦y سلام", 2, 2); running.readSnapshot()

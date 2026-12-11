@@ -42,12 +42,20 @@ private fun accessibilityTree(parent: HTMLElement, action: (String, String, Stri
         });
         if(node.role==='TextField'){
             element.addEventListener('input',()=>request(node.key,'SetText',element.value,element.selectionStart||0,element.selectionEnd||0));
-            element.addEventListener('select',()=>request(node.key,'SetSelection',null,element.selectionStart||0,element.selectionEnd||0));
+            element.addEventListener('select',()=>{
+                // setSelectionRange queues select after update's mutating guard has cleared.
+                // Publishing another field's model must never act like a user's focus/selection.
+                const entry=nodes.get(node.key);
+                if(entry?.element!==element)return;
+                const start=element.selectionStart||0,end=element.selectionEnd||0,direction=element.selectionDirection;
+                if(start===entry.start&&end===entry.end&&direction===entry.direction)return;
+                request(node.key,'SetSelection',null,direction==='backward'?end:start,direction==='backward'?start:end);
+            });
         }
         root.appendChild(element);return {element,role:node.role,password:node.password};
     }
     return {
-        update(snapshot){if(closed)return;const next=JSON.parse(snapshot),keep=new Set();mutating=true;
+        update(snapshot){if(closed)return;const next=JSON.parse(snapshot),keep=new Set(),ordered=[];let focusedElement=null;mutating=true;
             try{for(const node of next){keep.add(node.key);let entry=nodes.get(node.key);
                 if(entry&&(entry.role!==node.role||entry.password!==node.password)){entry.element.remove();nodes.delete(node.key);entry=null;}
                 if(!entry){entry=create(node);nodes.set(node.key,entry);}const element=entry.element;
@@ -59,12 +67,25 @@ private fun accessibilityTree(parent: HTMLElement, action: (String, String, Stri
                 if(node.range){element.setAttribute('aria-valuenow',String(node.range.value));element.setAttribute('aria-valuemin',String(node.range.minimum));element.setAttribute('aria-valuemax',String(node.range.maximum));}
                 if(node.role==='TextField'){element.readOnly=node.readOnly;element.disabled=!node.enabled;
                     if(!node.password&&element.value!==(node.value||''))element.value=node.value||'';
-                    if(!node.password&&node.anchor!==undefined)element.setSelectionRange(Math.min(node.anchor,node.caret),Math.max(node.anchor,node.caret),node.anchor>node.caret?'backward':'forward');
+                    if(!node.password&&node.anchor!==undefined){
+                        entry.start=Math.min(node.anchor,node.caret);entry.end=Math.max(node.anchor,node.caret);
+                        entry.direction=node.anchor>node.caret?'backward':'forward';
+                        if(element.selectionStart!==entry.start||element.selectionEnd!==entry.end||element.selectionDirection!==entry.direction)
+                            element.setSelectionRange(entry.start,entry.end,entry.direction);
+                    }
                 }else element.textContent=node.role==='Text'?node.label:(node.value||'');
                 element.style.left=node.x+'px';element.style.top=node.y+'px';element.style.width=Math.max(1,node.width)+'px';element.style.height=Math.max(1,node.height)+'px';
-                root.appendChild(element);
-                if(node.focused&&document.activeElement!==element&&!parent.querySelector('[data-nativekit-editor]:focus'))element.focus({preventScroll:true});
-            }for(const [key,entry]of nodes)if(!keep.has(key)){entry.element.remove();nodes.delete(key);}}
+                ordered.push(element);if(node.focused)focusedElement=element;
+            }for(const [key,entry]of nodes)if(!keep.has(key)){entry.element.remove();nodes.delete(key);}
+                // appendChild even in an unchanged order detaches focused controls and loses focus.
+                // Only move nodes when their actual order changes, then resolve focus once.
+                let cursor=root.firstElementChild;
+                for(const element of ordered){if(element!==cursor)root.insertBefore(element,cursor);cursor=element.nextElementSibling;}
+                const active=document.activeElement;
+                const nativeEditor=active?.hasAttribute('data-nativekit-editor')&&parent.contains(active);
+                if(focusedElement&&active!==focusedElement&&!nativeEditor&&!parent.querySelector('[data-nativekit-editor]:focus'))
+                    focusedElement.focus({preventScroll:true});
+            }
             finally{mutating=false;}
         },
         close(){if(closed)return;closed=true;nodes.clear();root.remove();}
