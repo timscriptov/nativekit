@@ -51,6 +51,7 @@ private class CameraApplication : NativeKitApplication {
 
 class BrowserCaptureWindowTest {
     @Test fun windowSuppliesCapturePixelsAndWaitsForDeviceShutdown() = runTest {
+        verifyBrowserHostSourceAssets()
         withContext(Dispatchers.Default) {
             val mount = cameraMount()
             val app = CameraApplication()

@@ -28,6 +28,112 @@ val verifyDesktopPublications = tasks.register("verifyDesktopPublications") {
     }
 }
 tasks.register("verifyLinuxPublications") { dependsOn(verifyDesktopPublications) }
+// Browser host verification consumes only current SDK source producers and their JARs.
+data class BrowserHostComponent(val module: String, val prefix: String, val task: String, val jar: String, val output: String)
+val browserHostComponents = listOf(
+    BrowserHostComponent("rhi", "nativekit/renderer/0.1.0-alpha.1/", "buildRendererBrowserResources", "wasmResourcesJar", "renderer-browser-resources"),
+    BrowserHostComponent("text", "nativekit/text/", "buildTextBrowserResources", "wasmResourcesJar", "wasm-resources"),
+    BrowserHostComponent("image", "nativekit/image/", "buildImageBrowserResources", "imageResourcesJar", "browser-resources"))
+fun browserHostSha(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().buffered().use { input -> val bytes = ByteArray(65536)
+        while (true) { val count = input.read(bytes); if (count < 0) break; digest.update(bytes, 0, count) }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+fun browserHostSourceInventory(spec: BrowserHostComponent): Map<String, String> {
+    val owner = rootProject.project(":${spec.module}")
+    val renderer = spec.module == "rhi"
+    val source = if (renderer) rootProject.file("renderer") else owner.file("native")
+    val patterns = if (renderer) arrayOf("Cargo.toml", "Cargo.lock", "build.rs", "build-wasm.sh", "rust-toolchain", "rust-toolchain.toml", "src/**", "include/**", ".cargo/**")
+        else arrayOf("Cargo.toml", "Cargo.lock", "src/**", "include/**", "exports.txt", "wasm-exports.txt")
+    val result = owner.fileTree(source) { include(*patterns) }.files.filter(File::isFile).associate {
+        (if (renderer) "renderer/" else "native/") + it.relativeTo(source).invariantSeparatorsPath to browserHostSha(it)
+    }.toMutableMap()
+    fun inventory(root: File, prefix: String) {
+        owner.fileTree(root).files.filter(File::isFile).forEach { result[prefix + it.relativeTo(root).invariantSeparatorsPath] = browserHostSha(it) }
+    }
+    inventory(owner.file("src/wasmJsMain/resources/${spec.prefix}"), "modules/")
+    if (renderer) {
+        result["recipe/renderer-browser-resources.gradle.kts"] = browserHostSha(owner.file("renderer-browser-resources.gradle.kts"))
+        result["recipe/rhi-build.gradle.kts"] = browserHostSha(owner.file("build.gradle.kts"))
+    } else {
+        result["recipe/shared.gradle.kts"] = browserHostSha(rootProject.file("gradle/native-wasm-resources.gradle.kts"))
+        result["recipe/module.gradle.kts"] = browserHostSha(owner.file(if (spec.module == "text") "build.gradle.kts" else "browser-resources.gradle.kts"))
+    }
+    result["license/SDK"] = browserHostSha(rootProject.file("LICENSE"))
+    inventory(rootProject.file("media/native/wasm-notices/rust"), "license/rust/")
+    inventory(owner.file("native/wasm-notices/registry"), "license/registry/")
+    return result
+}
+fun browserHostJarInventory(jarFile: File, prefix: String, roots: List<File>): Map<String, String> {
+    val hashes = sortedMapOf<String, String>(); var total = 0L
+    ZipFile(jarFile).use { jar ->
+        for (entry in jar.entries().asSequence().filter { !it.isDirectory && !it.name.startsWith("META-INF/") }) {
+            check(entry.name.startsWith(prefix)) { "Unexpected browser host JAR resource path" }
+            val name = entry.name.removePrefix(prefix)
+            check(name.isNotEmpty() && !name.contains('\\') && name.split('/').none { it.isBlank() || it == "." || it == ".." }) { "Unsafe browser host resource path" }
+            check(hashes.size < 4096 && name !in hashes) { "Duplicate/oversized browser host JAR inventory" }
+            val maximum = if (name.endsWith(".ttf")) 32 * 1024 * 1024 else if (name == "build.json") 2 * 1024 * 1024 else 16 * 1024 * 1024
+            val bytes = jar.getInputStream(entry).use { it.readNBytes(maximum + 1) }
+            check(bytes.isNotEmpty() && bytes.size <= maximum && bytes.size.toLong() <= 128L * 1024 * 1024 - total) { "Browser host JAR exceeds byte budget: $name" }
+            total += bytes.size
+            val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            for (root in roots) {
+                val file = File(root, name)
+                check(file.isFile && !Files.isSymbolicLink(file.toPath()) && file.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()) &&
+                    file.length() == bytes.size.toLong() && browserHostSha(file) == hash) { "Browser host producer/JAR/stage bytes differ: $prefix$name" }
+            }
+            hashes[name] = hash
+        }
+    }
+    for (root in roots) check(fileTree(root).files.filter(File::isFile).map { it.relativeTo(root).invariantSeparatorsPath }.toSet() == hashes.keys) {
+        "Browser host producer/JAR/stage file inventory mismatch: $prefix"
+    }
+    return hashes
+}
+fun browserHostProof(staging: File): String {
+    val components = browserHostComponents.map { spec ->
+        val owner = rootProject.project(":${spec.module}")
+        val execution = owner.tasks.named(spec.task).get().state
+        check(execution.executed && !execution.skipped && execution.failure == null) { "Browser host gate requires current source producer ${spec.module}:${spec.task} to execute" }
+        val jar = owner.tasks.named<Jar>(spec.jar).get().archiveFile.get().asFile
+        val produced = owner.layout.buildDirectory.dir("${spec.output}/${spec.prefix}").get().asFile
+        val staged = File(staging, spec.prefix)
+        val roots = if (spec.module == "rhi") listOf(produced, owner.layout.buildDirectory.dir("wasm-resources/${spec.prefix}").get().asFile, staged) else listOf(produced, staged)
+        val hashes = browserHostJarInventory(jar, spec.prefix, roots)
+        val metadata = JsonSlurper().parse(File(staged, "build.json")) as Map<*, *>
+        val source = browserHostSourceInventory(spec)
+        check(metadata["target"] == "wasm32-unknown-unknown" && metadata["sources"] == source && metadata["files"] == hashes.filterKeys { it != "build.json" }) {
+            "Browser host runtime does not match the current exact source/recipe/lock/modules/legal inputs: ${spec.module}"
+        }
+        val renderer = spec.module == "rhi"
+        val wasm = if (renderer) "renderer_bg.wasm" else "nativekit-${spec.module}.wasm"
+        val required = setOf(wasm, "build.json", "Cargo.lock", "LICENSE.txt", "licenses/dependencies.json") +
+            if (renderer) setOf("renderer.js", "nativekit-renderer.mjs", "nativekit-canvas2d.mjs", "runtime.properties") else setOf("exports.txt", "nativekit-${spec.module}.mjs", if (spec.module == "text") "nativekit-text-engine.mjs" else "nativekit-image-worker.mjs")
+        check(hashes.keys.containsAll(required)) { "Browser host resources omitted required files: ${spec.module}" }
+        val functions: List<*>
+        if (renderer) {
+            val abi = metadata["abiContract"] as? Map<*, *> ?: error("Missing Renderer ABI provenance")
+            check(metadata["schema"] == 1 && metadata["producer"] == "current-renderer-rust-source" && metadata["resourcePath"] == spec.prefix.removeSuffix("/") && abi["abi"] == 1 &&
+                metadata["cargoLockSha256"] == source["renderer/Cargo.lock"] && metadata["wasmSha256"] == hashes[wasm] && metadata["bindgenJsSha256"] == hashes["renderer.js"]) { "Invalid Renderer source provenance" }
+            functions = abi["requiredFunctions"] as? List<*> ?: error("Missing Renderer ABI functions")
+            check(functions.containsAll(listOf("browserAbiVersion", "webrenderer_open", "webrenderer_readPixels", "webrenderer_close"))) { "Incomplete Renderer browser ABI" }
+        } else {
+            functions = owner.file("native/wasm-exports.txt").readLines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }
+            check(metadata["abi"] == 1 && metadata["exports"] == functions && functions.isNotEmpty()) { "Invalid ${spec.module} Wasm ABI provenance" }
+        }
+        val assets = hashes.filterKeys { it in required || it.endsWith(".wasm") || it.endsWith(".mjs") || it.endsWith(".js") }
+        check(assets.size <= 64) { "Browser host executable inventory exceeded its file budget" }
+        mapOf("name" to spec.module, "prefix" to spec.prefix, "wasm" to wasm, "functions" to functions, "assets" to assets)
+    }
+    val text = rootProject.project(":text")
+    val fonts = browserHostJarInventory(text.tasks.named<Jar>("fontResourcesJar").get().archiveFile.get().asFile, "fonts/",
+        listOf(text.file("src/resources/fonts"), File(staging, "fonts")))
+    val requiredFonts = setOf("Inter.ttf", "JetBrainsMono-Regular.ttf", "NotoSerif.ttf", "NotoSansArabic.ttf", "NotoSansHebrew.ttf")
+    check(fonts.keys.filter { it.endsWith(".ttf") }.toSet() == requiredFonts) { "Browser host font inventory changed; update the explicit served proof" }
+    return JsonOutput.toJson(mapOf("components" to components, "fonts" to fonts.filterKeys { it in requiredFonts }))
+}
 kotlin {
     targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().matching {
         it.name in setOf("linuxX64", "linuxArm64", "mingwX64", "macosArm64", "macosX64")
@@ -313,15 +419,21 @@ kotlin {
         evaluationDependsOn(":text")
         evaluationDependsOn(":image")
         val textResources=rootProject.project(":text").tasks.named("wasmResourcesJar")
+        val fontResources=rootProject.project(":text").tasks.named<Jar>("fontResourcesJar")
         val imageResources=rootProject.project(":image").tasks.named("imageResourcesJar")
+        for (spec in browserHostComponents) rootProject.project(":${spec.module}").tasks.named(spec.task).configure {
+            outputs.upToDateWhen { false }
+            outputs.doNotCacheIf("Browser host gate requires current source resources") { true }
+        }
         val assets = layout.buildDirectory.dir("browser-test-assets")
         val prepareAssets = tasks.register<Sync>("prepareBrowserHostTestResources") {
-            dependsOn(textResources, imageResources, rendererResources)
+            dependsOn(textResources, imageResources, rendererResources, fontResources)
+            duplicatesStrategy = DuplicatesStrategy.FAIL
             into(assets)
             from(textResources.map { rootProject.zipTree(it.outputs.files.singleFile) }) { exclude("META-INF/**") }
             from(imageResources.map { rootProject.zipTree(it.outputs.files.singleFile) }) { exclude("META-INF/**") }
             from(rendererResources.map { rootProject.zipTree(it.outputs.files.singleFile) }) { exclude("META-INF/**") }
-            from(rootProject.layout.projectDirectory.dir("text/src/resources"))
+            from(fontResources.map { rootProject.zipTree(it.archiveFile.get().asFile) }) { exclude("META-INF/**") }
             if (providers.gradleProperty("mediaHostTests").orNull == "true") {
                 evaluationDependsOn(":media")
                 val media=rootProject.project(":media").tasks.named("mediaResourcesJar")
@@ -331,10 +443,19 @@ kotlin {
         }
         wasmJs { browser { testTask {
             dependsOn(prepareAssets)
+            outputs.upToDateWhen { false }
+            outputs.doNotCacheIf("Browser host conformance must execute in Chrome") { true }
+            inputs.files(rendererResources, textResources, imageResources, fontResources).withPropertyName("browserHostSourceJars").withPathSensitivity(PathSensitivity.NONE)
             inputs.dir(assets).withPropertyName("browserHostRuntimeResources")
             inputs.dir(project.file("karma.config.d")).withPropertyName("browserHostConfiguration")
             inputs.property("browserExecutable", providers.environmentVariable("CHROME_BIN").orElse("system"))
             environment("NATIVEKIT_HOST_TEST_ASSETS", assets.get().asFile.absolutePath)
+            doFirst {
+                val chrome = providers.environmentVariable("CHROME_BIN").orNull ?: error("Browser host gate requires CHROME_BIN")
+                check(File(chrome).isAbsolute && File(chrome).isFile) { "CHROME_BIN must point to an installed browser" }
+                environment("NATIVEKIT_HOST_TEST_PROOF", browserHostProof(assets.get().asFile))
+                project.delete(layout.buildDirectory.dir("test-results/wasmJsBrowserTest"))
+            }
             useKarma { useChromeHeadless() }
         } } }
     }
@@ -343,5 +464,54 @@ kotlin {
             sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/linuxMediaHostTest/kotlin")
         if (targets.findByName("wasmJs") != null && providers.gradleProperty("browserHostTests").orNull == "true")
             sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/browserMediaHostTest/kotlin")
+    }
+}
+
+// A successful filtered/empty/cached suite is not a full SDK browser host gate.
+val browserHostGateEnabled = providers.gradleProperty("browserHostTests").orNull == "true"
+tasks.register("verifyBrowserHostRuntime") {
+    group = "verification"
+    description = "Requires fresh RHI/Text/Image/font resources, served-byte proof, and all 29 browser host cases"
+    if (browserHostGateEnabled && kotlin.targets.findByName("wasmJs") != null) dependsOn("wasmJsBrowserTest")
+    doLast {
+        check(browserHostGateEnabled && kotlin.targets.findByName("wasmJs") != null) { "Enable -PbrowserHostTests=true and wasmJs; supply CHROME_BIN and current source producer tools" }
+        val execution = tasks.named("wasmJsBrowserTest").get().state
+        check(execution.executed && !execution.skipped && execution.failure == null) { "Browser host gate requires a fresh executed test task" }
+        val required = mapOf(
+            "BrowserAsyncImageWindowTest" to setOf("sdkHostInstallsOwnerRendersStraightAlphaAndJoinsImageWorkersOnClose", "unidentifiedManualLaunchFailsBeforeMountingSdkDom"),
+            "BrowserAudioWindowTest" to setOf("windowJoinsInheritedAudioBeforeApplicationClosed"),
+            "BrowserCanvasKernelTest" to setOf("pixelsMasksClipsReadbackAndClosedOwnersFollowTheSharedContract", "oneCanvasHasOneOwnerAndCanBeReopenedAfterClose"),
+            "BrowserCaptureWindowTest" to setOf("windowSuppliesCapturePixelsAndWaitsForDeviceShutdown"),
+            "BrowserClipboardTest" to setOf("fallbackCopiesTheRequestedTextAndPreservesEditingSelection", "fallbackDenialStillRestoresFocusAndRemovesItsTemporaryEditor", "asynchronousWriteReportsItsPermissionResult"),
+            "BrowserEditorAccessibilityTest" to setOf("clippedBidiGeometryAndVisualCaretUseTheActualTextEngine", "nativeEditorCompositionReplacesWholeGraphemesAndKeepsUtf16Selection", "sdkDomAccessibilityRoutesActionsAndRetiresRemovedAndClosedNodes"),
+            "BrowserInputTest" to setOf("mouseChordFocusAndControllerDisconnectReleaseTheirOwnState"),
+            "BrowserServicesTest" to setOf("pickerAndDropDeliverOwnedRandomAccessFiles", "closingWindowCancelsPendingPicker", "dropDeliveryIsBoundedAndFilesRemainOwnedByCollector"),
+            "BrowserStartupTest" to setOf("startupReadyRemovesLoadingUi", "failureAfterStartupCreatesOneAccessibleRetryWithoutTechnicalDetails"),
+            "BrowserWindowTest" to setOf(
+                "noGpuStillRendersTextAcceptsInputAndResizes", "autoBackendPreservesStateAndWaitsForCanvasRecovery",
+                "sdkOwnsRenderingPointerTextResizeAndShutdown", "removingTheMountDisposesJobsAndReleasesItsReservation",
+                "createFailureClosesThePartialOwnerAndAllowsReopening", "cancellingFontStartupAbortsFetchesAndReleasesTheMount",
+                "lostWebGlSurfaceReopensWithoutRecreatingApplicationState", "fullPageWindowFitsTheVisualViewportWhenTheKeyboardChangesIt",
+                "failedApplicationShutdownIsReportedAndStillReleasesTheMount", "embeddedWindowsHaveIndependentInputFocus"),
+            "BrowserHostSourceAssetsTest" to setOf("freshSourceAssets"))
+        val expected = required.flatMap { (owner, names) -> names.map { "$owner.$it" } }.toSet()
+        check(expected.size == 29) { "Update the explicit browser host runtime ledger when changing its source set" }
+        val found = mutableSetOf<String>()
+        val parser = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            setFeature("http://xml.org/sax/features/external-general-entities", false)
+            setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+        }.newDocumentBuilder()
+        layout.buildDirectory.dir("test-results/wasmJsBrowserTest").get().asFile.listFiles { file -> file.extension == "xml" }?.forEach { file ->
+            val cases = parser.parse(file).getElementsByTagName("testcase")
+            for (index in 0 until cases.length) {
+                val node = cases.item(index) as org.w3c.dom.Element
+                val owner = required.keys.firstOrNull { node.getAttribute("classname").substringAfterLast('.') == it } ?: continue
+                val name = required.getValue(owner).firstOrNull { node.getAttribute("name").startsWith(it) } ?: continue
+                check(node.getElementsByTagName("failure").length == 0 && node.getElementsByTagName("error").length == 0 && node.getElementsByTagName("skipped").length == 0) { "Browser host runtime case failed or skipped; inspect its test report" }
+                found += "$owner.$name"
+            }
+        }
+        check(found == expected) { "Browser host runtime omitted required cases; stale, empty or filtered reports are not success: ${expected - found}" }
     }
 }

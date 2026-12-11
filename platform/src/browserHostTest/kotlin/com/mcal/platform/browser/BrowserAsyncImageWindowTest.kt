@@ -33,6 +33,7 @@ private fun imageNow():Double=js("performance.now()")
 /** Actual SDK host + asset loader + image worker + canvas resolver gate. */
 class BrowserAsyncImageWindowTest {
     @Test fun sdkHostInstallsOwnerRendersStraightAlphaAndJoinsImageWorkersOnClose()=runTest {
+        verifyBrowserHostSourceAssets()
         val id="nativekit-image-host-gate"
         val mount=document.createElement("div");mount.id=id;mount.setAttribute("style","position:fixed;left:0;top:0;width:64px;height:64px");document.body!!.appendChild(mount)
         val probe=imageWorkerProbe();val errors=mutableListOf<Throwable>();var running:BrowserApplication?=null
@@ -63,6 +64,7 @@ class BrowserAsyncImageWindowTest {
         }
     }
     @Test fun unidentifiedManualLaunchFailsBeforeMountingSdkDom()=runTest {
+        verifyBrowserHostSourceAssets()
         val before=document.body!!.childElementCount
         assertFailsWith<IllegalArgumentException>{NativeKitBrowser.open(object:NativeKitApplication{override fun create(window:ApplicationWindow){error("unreachable")}})}
         assertEquals(before,document.body!!.childElementCount)

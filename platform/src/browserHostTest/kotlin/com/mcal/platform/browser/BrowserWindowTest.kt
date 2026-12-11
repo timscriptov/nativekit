@@ -111,6 +111,7 @@ private fun noGpuFixture(): NoGpuFixture = js("""{
 
 class BrowserWindowTest {
     @Test fun noGpuStillRendersTextAcceptsInputAndResizes() = runTest {
+        verifyBrowserHostSourceAssets()
         val unavailable=noGpuFixture();val foreground=foregroundFixture();val mount=mount()
         val app=Demo();val errors=mutableListOf<Throwable>();var running:BrowserApplication?=null
         try {
@@ -131,6 +132,7 @@ class BrowserWindowTest {
     }
 
     @Test fun autoBackendPreservesStateAndWaitsForCanvasRecovery() = runTest {
+        verifyBrowserHostSourceAssets()
         val mount = mount(); val application = Demo()
         val errors = mutableListOf<Throwable>()
         val running = NativeKitBrowser.open(application, BrowserWindowOptions(mount, onError = errors::add))
@@ -145,6 +147,7 @@ class BrowserWindowTest {
         } finally { running.close(); running.awaitClosed(); removeMount(mount) }
     }
     @Test fun sdkOwnsRenderingPointerTextResizeAndShutdown() = runTest {
+        verifyBrowserHostSourceAssets()
         val foreground = foregroundFixture()
         val mount = mount(); val application = Demo(); val errors = mutableListOf<Throwable>()
         val running = NativeKitBrowser.open(application, BrowserWindowOptions(mount, onError = errors::add))
@@ -180,6 +183,7 @@ class BrowserWindowTest {
     }
 
     @Test fun removingTheMountDisposesJobsAndReleasesItsReservation() = runTest {
+        verifyBrowserHostSourceAssets()
         val mount = mount(); val first = Demo()
         val running = NativeKitBrowser.open(first, BrowserWindowOptions(mount))
         document.getElementById(mount)!!.textContent = ""
@@ -192,6 +196,7 @@ class BrowserWindowTest {
     }
 
     @Test fun createFailureClosesThePartialOwnerAndAllowsReopening() = runTest {
+        verifyBrowserHostSourceAssets()
         val mount = mount(); var closed = 0
         val broken = object : NativeKitApplication {
             override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
@@ -207,6 +212,7 @@ class BrowserWindowTest {
         running.close(); running.awaitClosed(); removeMount(mount)
     }
     @Test fun cancellingFontStartupAbortsFetchesAndReleasesTheMount() = runTest {
+        verifyBrowserHostSourceAssets()
         val mount = mount(); val application = Demo(); val gate = fontGate()
         val starting = async(start = CoroutineStart.UNDISPATCHED) {
             NativeKitBrowser.open(application, BrowserWindowOptions(mount))
@@ -222,6 +228,7 @@ class BrowserWindowTest {
     }
 
     @Test fun lostWebGlSurfaceReopensWithoutRecreatingApplicationState() = runTest {
+        verifyBrowserHostSourceAssets()
         val mount = mount(); val application = Demo(); val errors = mutableListOf<Throwable>()
         val running = NativeKitBrowser.open(application, BrowserWindowOptions(mount, backend = WgpuBackend.WebGL2, onError = errors::add))
         try {
@@ -247,6 +254,7 @@ class BrowserWindowTest {
     }
 
     @Test fun fullPageWindowFitsTheVisualViewportWhenTheKeyboardChangesIt() = runTest {
+        verifyBrowserHostSourceAssets()
         val viewport = viewportFixture()
         var running: BrowserApplication? = null
         try {
@@ -263,6 +271,7 @@ class BrowserWindowTest {
     }
 
     @Test fun failedApplicationShutdownIsReportedAndStillReleasesTheMount() = runTest {
+        verifyBrowserHostSourceAssets()
         val mount = mount(); val errors = mutableListOf<Throwable>()
         val application = object : NativeKitApplication {
             override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
@@ -279,6 +288,7 @@ class BrowserWindowTest {
     }
 
     @Test fun embeddedWindowsHaveIndependentInputFocus() = runTest {
+        verifyBrowserHostSourceAssets()
         val foreground = foregroundFixture()
         val firstMount = mount(); val secondMount = mount()
         val first = NativeKitBrowser.open(Demo(), BrowserWindowOptions(firstMount))

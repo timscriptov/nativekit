@@ -8,6 +8,7 @@ import kotlin.test.*
 
 class BrowserCanvasKernelTest {
     @Test fun pixelsMasksClipsReadbackAndClosedOwnersFollowTheSharedContract()=runTest {
+        verifyBrowserHostSourceAssets()
         val context=WgpuContext.open(65,33,backend=WgpuBackend.Canvas2D)
         try {
             assertEquals(WgpuBackend.Canvas2D,context.capabilities.backend)
@@ -40,6 +41,7 @@ class BrowserCanvasKernelTest {
         } finally {context.close()}
     }
     @Test fun oneCanvasHasOneOwnerAndCanBeReopenedAfterClose()=runTest {
+        verifyBrowserHostSourceAssets()
         val canvas=document.createElement("canvas");canvas.id="nativekit-canvas-owner-test";document.body!!.appendChild(canvas)
         var owner:WgpuContext?=null
         try {

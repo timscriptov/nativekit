@@ -40,6 +40,7 @@ private class AudioApplication : NativeKitApplication {
 
 class BrowserAudioWindowTest {
     @Test fun windowJoinsInheritedAudioBeforeApplicationClosed() = runTest {
+        verifyBrowserHostSourceAssets()
         withContext(Dispatchers.Default) {
             val started = TimeSource.Monotonic.markNow()
             val mount = "nativekit-audio-window-test"

@@ -159,6 +159,7 @@ private fun assertDomBounds(root: String, node: UiSemantics, dom: BrowserAccessi
  */
 class BrowserEditorAccessibilityTest {
     @Test fun clippedBidiGeometryAndVisualCaretUseTheActualTextEngine() = runTest {
+        verifyBrowserHostSourceAssets()
         val foreground = foregroundFixture(); val root = mount()
         val app = EditingApplication("abc سلام xyz", 90f); val errors = mutableListOf<Throwable>()
         var host: BrowserApplication? = null
@@ -195,6 +196,7 @@ class BrowserEditorAccessibilityTest {
     }
 
     @Test fun nativeEditorCompositionReplacesWholeGraphemesAndKeepsUtf16Selection() = runTest {
+        verifyBrowserHostSourceAssets()
         val foreground = foregroundFixture(); val root = mount()
         val app = EditingApplication("a\u0301👨‍👩‍👧‍👦b سلام"); val errors = mutableListOf<Throwable>()
         var host: BrowserApplication? = null
@@ -228,6 +230,7 @@ class BrowserEditorAccessibilityTest {
     }
 
     @Test fun sdkDomAccessibilityRoutesActionsAndRetiresRemovedAndClosedNodes() = runTest {
+        verifyBrowserHostSourceAssets()
         val foreground = foregroundFixture(); val root = mount()
         val app = EditingApplication("a\u0301🇺🇸b"); val errors = mutableListOf<Throwable>()
         var host: BrowserApplication? = null
