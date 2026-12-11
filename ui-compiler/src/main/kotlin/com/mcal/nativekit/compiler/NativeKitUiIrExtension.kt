@@ -19,7 +19,6 @@ import org.jetbrains.kotlin.ir.expressions.impl.IrFunctionExpressionImpl
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.types.typeWith
 import org.jetbrains.kotlin.ir.util.*
-import org.jetbrains.kotlin.ir.util.IrElementConstructorIndicator
 import org.jetbrains.kotlin.name.CallableId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
@@ -173,8 +172,8 @@ private class CompositionTransformer(private val context: IrPluginContext, priva
                 +irReturn(call)
             }
             function.body?.patchDeclarationParents(function)
-            val lambda = IrFunctionExpressionImpl(IrElementConstructorIndicator, call.startOffset, call.endOffset,
-                context.irBuiltIns.functionN(0).typeWith(call.type), IrStatementOrigin.LAMBDA, function)
+            val lambda = IrFunctionExpressionImpl(call.startOffset, call.endOffset,
+                context.irBuiltIns.functionN(0).typeWith(call.type), function, IrStatementOrigin.LAMBDA)
             +irCall(callGroup, call.type).apply {
                 typeArguments[0] = call.type
                 arguments[0] = irLong(callsite)
