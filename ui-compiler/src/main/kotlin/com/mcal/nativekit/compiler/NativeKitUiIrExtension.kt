@@ -50,9 +50,18 @@ private class CompositionTransformer(private val context: IrPluginContext, priva
         }
 
     private fun isInternal(): Boolean = currentFile.packageFqName.asString() == INTERNAL
+    private fun IrFunction.isComposable(): Boolean {
+        val visited = mutableSetOf<IrFunction>()
+        fun effective(function: IrFunction): Boolean {
+            if (!visited.add(function)) return false
+            if (function.hasAnnotation(composable)) return true
+            return function is IrSimpleFunction && function.overriddenSymbols.any { effective(it.owner) }
+        }
+        return effective(this)
+    }
     private fun active(): Boolean {
         val function = currentFunction?.irElement as? IrFunction ?: return false
-        return function.hasAnnotation(composable) || function in allowedLambdas || isInternal()
+        return function.isComposable() || function in allowedLambdas || isInternal()
     }
     private fun report(expression: IrExpression, text: String) {
         val entry = currentFile.fileEntry
@@ -98,7 +107,7 @@ private class CompositionTransformer(private val context: IrPluginContext, priva
         }
     }
     private fun isComposableCall(call: IrCall): Boolean =
-        call.symbol.owner.hasAnnotation(composable) ||
+        call.symbol.owner.isComposable() ||
             (call.symbol.owner.name.asString() == "invoke" && call.dispatchReceiver?.type?.hasAnnotation(composable) == true)
 
     override fun visitVariable(declaration: IrVariable): IrStatement {
@@ -109,7 +118,7 @@ private class CompositionTransformer(private val context: IrPluginContext, priva
     }
 
     override fun visitFunctionReference(expression: IrFunctionReference): IrExpression {
-        if (expression.symbol.owner.hasAnnotation(composable)) {
+        if (expression.symbol.owner.isComposable()) {
             report(expression, "NativeKit @Composable function references are not supported yet; use an explicitly typed composable lambda")
         }
         return super.visitFunctionReference(expression)

@@ -143,6 +143,56 @@ class CompilerIntegrationTest {
         } finally { result.second.deleteRecursively() }
     }
 
+    @Test fun composableOverrideIsGroupedThroughInterfaceAndConcreteDispatch() {
+        val body = """
+            package fixture
+            import com.mcal.ui.runtime.*
+            import com.mcal.ui.runtime.internal.*
+            interface Renderer { @Composable fun render() }
+            abstract class Base : Renderer { abstract override fun render() }
+            class Actual : Base() {
+                override fun render() { events += "render:${'$'}{stack.last()}"; text() }
+            }
+            @Composable fun text() { events += "text" }
+            @Composable fun scene() {
+                val concrete = Actual()
+                val indirect: Renderer = concrete
+                indirect.render()
+                concrete.render()
+            }
+            fun runFixture(): String {
+                events.clear(); invokeContent { scene() }; return events.joinToString("|")
+            }
+        """.trimIndent()
+        val (exit, result) = compile(body)
+        try {
+            assertEquals(ExitCode.OK, exit, result.first)
+            URLClassLoader(arrayOf(result.second.resolve("classes").toURI().toURL()), javaClass.classLoader).use { loader ->
+                val trace = loader.loadClass("fixture.FixtureKt").getMethod("runFixture").invoke(null) as String
+                val renders = trace.split('|').filter { it.startsWith("render:") }
+                assertEquals(2, renders.size, trace)
+                assertNotEquals(renders[0], renders[1], trace)
+                assertEquals(2, trace.split('|').count { it == "text" }, trace)
+            }
+        } finally { result.second.deleteRecursively() }
+    }
+
+    @Test fun composableOverrideIsRejectedInPlainCallback() {
+        val body = """
+            package fixture
+            import com.mcal.ui.runtime.*
+            interface Renderer { @Composable fun render() }
+            class Actual : Renderer { override fun render() {} }
+            fun button(onClick: () -> Unit) {}
+            fun wrong() { button { Actual().render() } }
+        """.trimIndent()
+        val (exit, result) = compile(body)
+        try {
+            assertNotEquals(ExitCode.OK, exit, result.first)
+            assertTrue(result.first.contains("only allowed in a @Composable context"), result.first)
+        } finally { result.second.deleteRecursively() }
+    }
+
     @Test fun kotlinEvaluationOrderAndInlineControlFlowArePreserved() {
         val body = """
             package fixture
