@@ -1,13 +1,17 @@
+@file:OptIn(com.mcal.ui.InternalUiApi::class)
+
 package com.mcal.webview
 
 import com.mcal.ui.Modifier
+import com.mcal.ui.InternalUiApi
 import com.mcal.ui.NativeSurface
 import com.mcal.ui.UiScope
 import com.mcal.ui.geometry.UiRect
 
 /** Owns the supplied view until this declaration leaves composition. Use a stable key. */
 @Suppress("FunctionName")
-public fun UiScope.WebView(key: String, view: WebView, modifier: Modifier = Modifier()) {
+@InternalUiApi
+public fun UiScope.WebView(key: String, view: WebView, modifier: Modifier = Modifier) {
     val attachment = remember("webview:$key") { AttachmentSlot() }.value
     if (attachment.view !== view) { attachment.view = view; attachment.surface = WebViewSurface(view) }
     NativeSurface(key, modifier, requireNotNull(attachment.surface))
@@ -15,10 +19,11 @@ public fun UiScope.WebView(key: String, view: WebView, modifier: Modifier = Modi
 
 /** Creates a window-owned view once; URL, options and callbacks can be controlled through [view]. */
 @Suppress("FunctionName")
+@InternalUiApi
 public fun UiScope.WebView(
     key: String,
     owner: WebViewOwner,
-    modifier: Modifier = Modifier(),
+    modifier: Modifier = Modifier,
     options: WebViewOptions = WebViewOptions(),
     navigation: (NavigationRequest) -> NavigationDecision = { NavigationDecision.Allow },
     openExternal: (String) -> Unit = {},
