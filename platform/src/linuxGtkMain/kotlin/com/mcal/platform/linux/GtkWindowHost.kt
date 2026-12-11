@@ -224,13 +224,15 @@ private class GtkWindowHost(private val application: NativeKitApplication, priva
         val composition = ui.compositionCount; val layout = ui.layoutCount
         val animated = ui.needsAnimationFrame || ui.isPointerActive || controller?.needsFrame == true
         val changed = controller?.update(seconds) == true
-        ui.prepare(drawable.first / drawable.third, drawable.second / drawable.third, UiInsets())
-        accessibility?.setWindowMetrics(UiRect(value.x.toFloat(), value.y.toFloat(), value.width.toFloat(), value.height.toFloat()),
-            value.scale, value.focused, screenOriginKnown = value.originKnown)
-        accessibility?.update(ui.semantics()) { request -> ui.performAccessibilityAction(request).also { if (it) forceDraw = true } }
-        if (forceDraw || animated || changed || composition != ui.compositionCount || layout != ui.layoutCount) {
-            ui.draw(GraphicsCanvas(device.beginFrame(ui.theme.colors.surface), { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), seconds)
-            device.present(); forceDraw = device.lastFrame != WgpuFrame.Presented
+        ui.withHostFrame {
+            ui.prepare(drawable.first / drawable.third, drawable.second / drawable.third, UiInsets())
+            accessibility?.setWindowMetrics(UiRect(value.x.toFloat(), value.y.toFloat(), value.width.toFloat(), value.height.toFloat()),
+                value.scale, value.focused, screenOriginKnown = value.originKnown)
+            accessibility?.update(ui.semantics()) { request -> ui.performAccessibilityAction(request).also { if (it) forceDraw = true } }
+            if (forceDraw || animated || changed || composition != ui.compositionCount || layout != ui.layoutCount) {
+                ui.draw(GraphicsCanvas(device.beginFrame(ui.theme.colors.surface), { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), seconds)
+                device.present(); forceDraw = device.lastFrame != WgpuFrame.Presented
+            }
         }
     }
     private fun release() {
