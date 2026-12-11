@@ -10,6 +10,9 @@ import com.mcal.rhi.WgpuResourceLimitException
 import com.mcal.ui.layout.UiModifier as Modifier
 import com.mcal.ui.platform.testTag
 import com.mcal.ui.runtime.mutableStateOf
+import com.mcal.ui.runtime.UiHostFrameObservation
+import com.mcal.ui.runtime.UiHostFrameObserver
+import com.mcal.ui.runtime.UiScene
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -95,6 +98,105 @@ class LinuxWindowTest {
         host = DesktopWindowHost(application, options().desktop()); host.run()
         assertEquals(1, creates); assertEquals(1, closes); assertTrue(finalizer)
         assertTrue(events.filterIsInstance<InputEvent.Text>().any { it.text == "Привет🦀" })
+    }
+
+    @Test fun actualSdlLoopObservesPrepareDrawAndIdleWithoutDrivingExtraFrames() {
+        data class Frame(
+            val callbacks: List<String>, val compositions: Long, val subtrees: Long,
+            val layouts: Long, val draws: Long, val preparedLayouts: Long,
+            val drawsBeforeDraw: Long, val drawsInsideDraw: Long,
+        )
+        lateinit var host: DesktopWindowHost
+        val label = mutableStateOf("initial host frame")
+        val frames = mutableListOf<Frame>()
+        val observerFailures = mutableListOf<Throwable>()
+        var handle: AutoCloseable? = null
+        var begins = 0; var finished = 0; var aborted = 0; var detached = 0; var closes = 0
+        var verified = false
+        val application = object : NativeKitApplication {
+            override val identity = ApplicationIdentity("com.nativekit.platform.test", "fixtures")
+            override fun create(window: ApplicationWindow) {
+                assertNotNull(host.nativeWindow)
+                assertTrue(host.pixelSize.first > 0 && host.pixelSize.second > 0)
+                val ownerThread = pthread_self()
+                window.setContent {
+                    Column(Modifier.fillMaxSize().padding(16f)) {
+                        Text("Actual Linux SDL host observation")
+                        Text(label.value)
+                    }
+                }
+                handle = window.scene.observeHostFrames(object : UiHostFrameObserver {
+                    override fun beginFrame(scene: UiScene): UiHostFrameObservation {
+                        assertSame(window.scene, scene); assertEquals(ownerThread, pthread_self())
+                        begins++
+                        val calls = mutableListOf("begin")
+                        val compositions = scene.compositionCount; val subtrees = scene.subtreeCompositionCount
+                        val layouts = scene.layoutCount; val draws = scene.drawCount
+                        var preparedLayouts = 0L; var drawsBeforeDraw = 0L; var drawStart = 0L; var drawsInsideDraw = 0L
+                        var completed = false
+                        // Observe only: these callbacks never prepare, draw, pump, or request a frame.
+                        return object : UiHostFrameObservation {
+                            override fun onPrepareStart() { assertEquals(ownerThread, pthread_self()); calls.add("prepareStart") }
+                            override fun onPrepareEnd() { calls.add("prepareEnd"); preparedLayouts = scene.layoutCount - layouts }
+                            override fun onDrawStart() {
+                                calls.add("drawStart"); drawsBeforeDraw = scene.drawCount - draws; drawStart = scene.drawCount
+                            }
+                            override fun onDrawEnd() { calls.add("drawEnd"); drawsInsideDraw = scene.drawCount - drawStart }
+                            override fun onFrameFinished() { calls.add("finished"); completed = true; finished++ }
+                            override fun close() {
+                                calls.add("close"); assertEquals(ownerThread, pthread_self())
+                                if (!completed) { aborted++; return }
+                                check(frames.size < 512) { "Observed host frame bound exceeded" }
+                                frames.add(Frame(calls.toList(), scene.compositionCount - compositions,
+                                    scene.subtreeCompositionCount - subtrees, scene.layoutCount - layouts,
+                                    scene.drawCount - draws, preparedLayouts, drawsBeforeDraw, drawsInsideDraw))
+                            }
+                        }
+                    }
+                    override fun onDetached(scene: UiScene) { assertEquals(ownerThread, pthread_self()); detached++ }
+                }, onFailure = { observerFailures.add(it); window.close() })
+                window.scope.launch {
+                    try {
+                        suspend fun awaitFrame(after: Int = 0, predicate: (Frame) -> Boolean): Frame = withTimeout(5000) {
+                            var match = frames.drop(after).firstOrNull(predicate)
+                            while (match == null) {
+                                delay(20) // Let the real owner dispatcher and SDL rendering loop progress.
+                                match = frames.drop(after).firstOrNull(predicate)
+                            }
+                            checkNotNull(match)
+                        }
+                        val initial = awaitFrame { it.compositions + it.subtrees > 0 && it.draws == 1L }
+                        assertEquals(1L, initial.layouts)
+                        val beforeChange = frames.size
+                        label.value = "changed by UI owner"
+                        val changed = awaitFrame(beforeChange) { it.compositions + it.subtrees > 0 && it.draws == 1L }
+                        assertEquals(1L, changed.layouts)
+                        val afterChange = frames.size
+                        val idle = awaitFrame(afterChange) { it.draws == 0L && it.layouts == 0L && it.compositions == 0L && it.subtrees == 0L }
+                        assertEquals(listOf("begin", "prepareStart", "prepareEnd", "finished", "close"), idle.callbacks)
+                        verified = true
+                    } finally { window.close() }
+                }
+            }
+            override fun closed() { closes++ }
+        }
+        host = DesktopWindowHost(application, options().desktop())
+        try { host.run() } finally { handle?.close() }
+        assertTrue(observerFailures.isEmpty(), observerFailures.toString())
+        assertTrue(verified, "The normal SDL loop must observe initial, changed, and idle host frames")
+        assertEquals(1, closes); assertEquals(1, detached); assertEquals(0, aborted)
+        assertEquals(begins, finished); assertEquals(finished, frames.size)
+        for (frame in frames) {
+            val expected = if (frame.draws == 1L)
+                listOf("begin", "prepareStart", "prepareEnd", "drawStart", "drawEnd", "finished", "close")
+            else listOf("begin", "prepareStart", "prepareEnd", "finished", "close")
+            assertEquals(expected, frame.callbacks)
+            assertTrue(frame.draws in 0L..1L)
+            assertEquals(0L, frame.drawsBeforeDraw)
+            assertEquals(frame.draws, frame.drawsInsideDraw)
+            assertEquals(frame.layouts, frame.preparedLayouts)
+        }
+        // Finished establishes synchronous host presentation returned, not GPU completion.
     }
 
     @Test fun explicitOpenGlAndStartupFailureReleaseTheirWindowAndDispatcher() {
