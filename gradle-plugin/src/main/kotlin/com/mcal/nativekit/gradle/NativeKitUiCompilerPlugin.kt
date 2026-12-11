@@ -16,5 +16,12 @@ public class NativeKitUiCompilerPlugin : KotlinCompilerPluginSupportPlugin {
         groupId = "com.github.timscriptov.nativekit", artifactId = "ui-compiler", version = nativeKitVersion(),
     )
     override fun applyToCompilation(kotlinCompilation: KotlinCompilation<*>): Provider<List<SubpluginOption>> =
-        kotlinCompilation.target.project.provider { emptyList() }
+        kotlinCompilation.target.project.let { project ->
+            project.provider {
+                listOf(
+                    SubpluginOption("source-root", project.projectDir.canonicalPath),
+                    SubpluginOption("module-key", "${project.group}:${project.name}"),
+                )
+            }
+        }
 }

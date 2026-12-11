@@ -2,6 +2,7 @@
 package com.mcal.nativekit.compiler
 
 import java.security.MessageDigest
+import java.io.File
 import org.jetbrains.kotlin.backend.common.IrElementTransformerVoidWithContext
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
@@ -27,13 +28,19 @@ private val composable = FqName("com.mcal.ui.runtime.Composable")
 private const val KEY = "com.mcal.ui.runtime.key"
 private const val INTERNAL = "com.mcal.ui.runtime.internal"
 
-internal class NativeKitUiIrExtension : IrGenerationExtension {
+internal class NativeKitUiIrExtension(private val sourceRoot: String?, private val moduleKey: String?) : IrGenerationExtension {
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
-        moduleFragment.transformChildren(CompositionTransformer(pluginContext), null)
+        val root = sourceRoot?.let(::File)
+        if (root == null || !root.isAbsolute || !root.isDirectory || moduleKey.isNullOrBlank()) {
+            pluginContext.messageCollector.report(CompilerMessageSeverity.ERROR,
+                "NativeKit UI compiler requires an absolute existing source-root and a nonempty module-key")
+            return
+        }
+        moduleFragment.transformChildren(CompositionTransformer(pluginContext, root.canonicalFile, moduleKey), null)
     }
 }
 
-private class CompositionTransformer(private val context: IrPluginContext) : IrElementTransformerVoidWithContext() {
+private class CompositionTransformer(private val context: IrPluginContext, private val root: File, private val moduleKey: String) : IrElementTransformerVoidWithContext() {
     private val allowedLambdas = mutableSetOf<IrSimpleFunction>()
     private val sites = mutableMapOf<Long, String>()
     private val helperPackage = FqName(INTERNAL)
@@ -60,8 +67,14 @@ private class CompositionTransformer(private val context: IrPluginContext) : IrE
         }
         val owner = (currentFunction?.irElement as? IrFunction)?.fqNameWhenAvailable?.asString()
             ?: (currentFunction?.irElement as? IrFunction)?.name?.asString() ?: "<file>"
-        val file = currentFile.fileEntry.name.replace('\\', '/').substringAfterLast('/')
-        val identity = "${currentFile.packageFqName.asString()}/$file/$owner/${expression.startOffset}/${expression.endOffset}"
+        val file = File(currentFile.fileEntry.name)
+        val path = file.canonicalFile.toPath()
+        if (!file.isAbsolute || !path.startsWith(root.toPath())) {
+            report(expression, "NativeKit composable source must be inside the configured source-root: ${currentFile.fileEntry.name}")
+            return 0L
+        }
+        val relative = root.toPath().relativize(path).toString().replace('\\', '/')
+        val identity = "$moduleKey/${currentFile.packageFqName.asString()}/$relative/$owner/${expression.startOffset}/${expression.endOffset}"
         val bytes = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
         var value = 0L
         for (byte in bytes.take(8)) value = (value shl 8) or (byte.toLong() and 255)

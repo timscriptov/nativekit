@@ -54,10 +54,10 @@ class CompilerIntegrationTest {
         }
     """.trimIndent()
 
-    private fun compile(body: String): Pair<ExitCode, Pair<String, java.io.File>> {
+    private fun compile(body: String, extra: Map<String, String> = emptyMap(), module: String = "fixture:ui"): Pair<ExitCode, Pair<String, java.io.File>> {
         val directory = Files.createTempDirectory("nativekit-compiler-test").toFile()
-        val sources = listOf("Api.kt" to api, "Bridge.kt" to bridge, "Fixture.kt" to body).map { (name, value) ->
-            directory.resolve(name).apply { writeText(value) }
+        val sources = (listOf("Api.kt" to api, "Bridge.kt" to bridge, "Fixture.kt" to body) + extra.toList()).map { (name, value) ->
+            directory.resolve(name).apply { parentFile.mkdirs(); writeText(value) }
         }
         val output = directory.resolve("classes").apply { mkdirs() }
         val stdlib = java.io.File(Unit::class.java.protectionDomain.codeSource.location.toURI())
@@ -65,9 +65,49 @@ class CompilerIntegrationTest {
         val code = PrintStream(diagnostics).use { stream ->
             K2JVMCompiler().exec(stream, "-no-stdlib", "-no-reflect", "-classpath", stdlib.absolutePath,
                 "-Xplugin=" + checkNotNull(System.getProperty("nativekit.ui.compiler.jar")), "-d", output.absolutePath,
+                "-P", "plugin:com.mcal.nativekit.ui.compiler:source-root=${directory.canonicalPath}",
+                "-P", "plugin:com.mcal.nativekit.ui.compiler:module-key=$module",
                 *sources.map { it.absolutePath }.toTypedArray())
         }
         return code to (diagnostics.toString(Charsets.UTF_8.name()) to directory)
+    }
+
+    @Test fun sourcePathsAndModuleKeysAreStableAcrossCheckoutLocations() {
+        val body = """
+            package fixture
+            import com.mcal.ui.runtime.*
+            import com.mcal.ui.runtime.internal.*
+            @Composable fun emit() { events += "site:${'$'}{stack.last()}" }
+        """.trimIndent()
+        fun source(name: String, facade: String) = """
+            @file:JvmName("$facade")
+            package fixture
+            import com.mcal.ui.runtime.*
+            import com.mcal.ui.runtime.internal.*
+            @Composable private fun same() { emit() }
+            fun $name() { invokeContent { same() } }
+        """.trimIndent()
+        fun ids(module: String): List<String> {
+            val (exit, result) = compile(body, mapOf("one/Foo.kt" to source("first", "OneFoo"), "two/Foo.kt" to source("other", "TwoFoo")), module)
+            try {
+                assertEquals(ExitCode.OK, exit, result.first)
+                URLClassLoader(arrayOf(result.second.resolve("classes").toURI().toURL()), javaClass.classLoader).use { loader ->
+                    // Same facade basename in one package is illegal on the JVM;
+                    // inspect the generated traces through distinct JVM names.
+                    val a = loader.loadClass("fixture.OneFoo").getMethod("first")
+                    val b = loader.loadClass("fixture.TwoFoo").getMethod("other")
+                    a.invoke(null); b.invoke(null)
+                    val events = loader.loadClass("com.mcal.ui.runtime.internal.BridgeKt").getMethod("getEvents").invoke(null) as List<*>
+                    return events.filterIsInstance<String>().filter { it.startsWith("site:") }
+                }
+            } finally { result.second.deleteRecursively() }
+        }
+        val first = ids("group:one")
+        assertEquals(2, first.size)
+        assertNotEquals(first[0], first[1])
+        assertEquals(first, ids("group:one"))
+        val other = ids("group:two")
+        assertTrue(first.zip(other).all { (a, b) -> a != b })
     }
 
     @Test fun callsitesKeysGenericReturnsAndExceptionUnwind() {
