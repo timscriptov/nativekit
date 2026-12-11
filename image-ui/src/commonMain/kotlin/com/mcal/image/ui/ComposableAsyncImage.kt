@@ -34,7 +34,7 @@ public fun AsyncImage(
     error: (@Composable (AsyncImageFailure) -> Unit)? = null,
 ): Unit = CompositionBridge.currentScope().AsyncImage(
     source = source,
-    key = "image",
+    key = CompositionBridge.scopedKey("image"),
     modifier = modifier,
     contentDescription = contentDescription,
     policy = policy,

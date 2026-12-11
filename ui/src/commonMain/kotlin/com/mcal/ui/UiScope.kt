@@ -1578,6 +1578,8 @@ internal constructor(
     private var compilerKeyRegistry: KeyGroups? = null
     private val compilerKeys = HashSet<List<Any?>>()
 
+    internal fun compilerScopedKey(localKey: String): String = "$path@local:${localKey.length}:$localKey"
+
     private class CompilerRememberSlot(var keys: List<Any?>, var value: Any?)
 
     @Suppress("UNCHECKED_CAST")

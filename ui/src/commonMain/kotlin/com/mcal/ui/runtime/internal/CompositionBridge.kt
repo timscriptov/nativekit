@@ -31,6 +31,9 @@ public object CompositionBridge {
         "A composable can only run inside NativeKit setContent. Apply the NativeKit UI compiler plugin."
     }
 
+    /** Qualifies a legacy backend key by the current compiler-owned application call group. */
+    public fun scopedKey(localKey: String): String = currentScope().compilerScopedKey(localKey)
+
     public fun enterCall(callsiteId: Long): CompositionGroupToken {
         val parent = currentScope()
         return enter(parent, parent.compilerCallScope(callsiteId))
