@@ -32,6 +32,34 @@ class InstallerPreflightTest(unittest.TestCase):
                             ('200000 100000', 'max'), ('200000 100000', '4160026625')]:
             with self.assertRaises(RuntimeError): module.validate_limits(cpu, memory)
 
+    def test_cache_names_come_from_apt_and_preserve_epoch_encoding(self):
+        manifest = {'packages': [
+            {'name': 'demo', 'version': '2:1.0', 'filename': 'pool/d/demo_1.0_amd64.deb', 'architecture': 'amd64', 'size': 100},
+            {'name': 'other', 'version': '1.0', 'filename': 'pool/o/other_1.0_all.deb', 'architecture': 'all', 'size': 101},
+        ]}
+        output = "'http://mirror/ubuntu/pool/d/demo_1.0_amd64.deb' demo_2%3a1.0_amd64.deb 100 SHA256:abc\n" + \
+                 "'http://mirror/ubuntu/pool/o/other_1.0_all.deb' other_1.0_all.deb 101 SHA256:def\n"
+        names = module.parse_cache_names(output, manifest)
+        self.assertEqual(names['demo'], 'demo_2%3a1.0_amd64.deb')
+        for invalid in (output.replace('demo_2%3a1.0_amd64.deb', '../demo.deb'),
+                        output.replace(' 100 SHA256', ' 99 SHA256'), output + output.splitlines()[0] + '\n',
+                        output.replace('pool/d/demo_1.0', 'pool/d/unpinned_1.0')):
+            with self.assertRaises(RuntimeError): module.parse_cache_names(invalid, manifest)
+
+    def test_cache_simulation_is_offline_and_uses_exact_versions(self):
+        cache = pathlib.Path('/tmp/private/archives')
+        requested = module.pinned_requests(self.manifest)
+        with patch.object(module.prereq, 'run', return_value=self.plan) as command:
+            module.simulate(self.manifest, requested, cache)
+            args = command.call_args.args
+            self.assertIn('--no-download', args)
+            self.assertIn('Dir::Cache::archives=/tmp/private/archives/', args)
+            self.assertIn('pkg4=1.4', args)
+        install = module.apt_install_args(cache, self.manifest)
+        for required in ('--no-download', '--no-upgrade', '--no-remove', 'Dir::Cache::archives=/tmp/private/archives/', 'pkg4=1.4'):
+            self.assertIn(required, install)
+        self.assertNotIn('/tmp/private/archives/pkg4_1.4.deb', install)
+
     def test_download_uses_ipv4_https_and_validates_the_archive(self):
         package = {'filename': 'pool/example/package.deb', 'size': 123}
         with patch.object(module.subprocess, 'run') as command, \

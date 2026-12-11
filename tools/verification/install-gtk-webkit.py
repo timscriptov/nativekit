@@ -8,12 +8,14 @@ import os
 import pathlib
 import pwd
 import re
+import shlex
 import shutil
 import signal
 import stat
 import subprocess
 import tempfile
 import time
+import urllib.parse
 
 SCRIPT = pathlib.Path(__file__).with_name('gtk-webkit-prerequisites.py')
 spec = importlib.util.spec_from_file_location('gtk_webkit_prerequisites', SCRIPT)
@@ -68,9 +70,47 @@ def check_existing_prerequisites(manifest):
             raise RuntimeError('Previously installed prerequisite changed: ' + name)
 
 
-def simulate(manifest, files=None):
+def cache_option(cache):
+    if not cache.is_absolute(): raise RuntimeError('APT cache path must be absolute')
+    return 'Dir::Cache::archives=' + str(cache) + '/'
+
+
+def pinned_requests(manifest):
+    return [p['name'] + '=' + p['version'] for p in manifest['packages']]
+
+
+def apt_install_args(cache, manifest):
+    return ['apt-get', '-o', cache_option(cache), '--no-download', '--no-install-recommends',
+            '--no-upgrade', '--no-remove', '-y', 'install', *pinned_requests(manifest)]
+
+
+def parse_cache_names(output, manifest):
+    expected = {p['filename']: p for p in manifest['packages']}
+    result = {}; used = set()
+    for line in output.splitlines():
+        if not line.startswith("'"): continue
+        fields = shlex.split(line)
+        if len(fields) < 3: raise RuntimeError('Malformed APT archive URI record')
+        uri, name, size = fields[:3]
+        path = urllib.parse.unquote(urllib.parse.urlsplit(uri).path).lstrip('/')
+        matches = [filename for filename in expected if path == filename or path.endswith('/' + filename)]
+        if len(matches) != 1: raise RuntimeError('APT requested an unpinned package archive')
+        package = expected[matches[0]]
+        if (not re.fullmatch(r'[A-Za-z0-9._+%~:-]+\.deb', name) or '/' in name or name in used or
+            not name.startswith(package['name'] + '_') or not name.endswith('_' + package['architecture'] + '.deb') or
+            not size.isdigit() or int(size) != package['size']):
+            raise RuntimeError('Invalid APT archive cache filename or size')
+        if package['name'] in result: raise RuntimeError('Duplicate APT package archive')
+        result[package['name']] = name; used.add(name)
+    if set(result) != {p['name'] for p in manifest['packages']}:
+        raise RuntimeError('APT archive list does not match the pinned package set')
+    return result
+
+
+def simulate(manifest, files=None, cache=None):
     requested = [str(p) for p in files] if files is not None else manifest['requested']
-    output = prereq.run('apt-get', '-s', '--no-install-recommends', '--no-upgrade', '--no-remove', 'install', *requested,
+    options = ['-o', cache_option(cache), '--no-download'] if cache is not None else []
+    output = prereq.run('apt-get', '-s', *options, '--no-install-recommends', '--no-upgrade', '--no-remove', 'install', *requested,
                          env=dict(os.environ, LC_ALL='C'))
     parse_plan(output, manifest)
     return output
@@ -131,8 +171,8 @@ def leave_leaf(original, affinity, leaf):
     leaf.rmdir()
 
 
-def download(package, base, directory):
-    name = pathlib.PurePosixPath(package['filename']).name
+def download(package, base, directory, cache_name=None):
+    name = cache_name or pathlib.PurePosixPath(package['filename']).name
     archive = directory / name
     # The host previously could not reach Ubuntu mirrors over IPv6. Keep TLS
     # verification and HTTPS-only redirects while explicitly selecting IPv4.
@@ -177,13 +217,23 @@ def install(manifest, clean_cache):
                 # Packages contain no secrets. A root-owned, non-writable directory
                 # allows APT's _apt sandbox to read the verified local archives.
                 os.chmod(directory, 0o755)
-                files = [download(package, manifest['baseUrl'], pathlib.Path(directory)) for package in manifest['packages']]
+                cache = pathlib.Path(directory) / 'archives'; cache.mkdir(mode=0o755); os.chmod(cache, 0o755)
+                partial = cache / 'partial'; partial.mkdir(mode=0o700)
+                apt_user = pwd.getpwnam('_apt'); os.chown(partial, apt_user.pw_uid, apt_user.pw_gid)
+                requested = pinned_requests(manifest)
+                uris = prereq.run('apt-get', '--print-uris', '-o', cache_option(cache), '--no-install-recommends',
+                                  '--no-upgrade', '--no-remove', 'install', *requested, env=dict(os.environ, LC_ALL='C'))
+                names = parse_cache_names(uris, manifest)
+                files = [download(package, manifest['baseUrl'], cache, names[package['name']]) for package in manifest['packages']]
+                # Preserve the reviewed local-file simulation, then additionally
+                # verify the exact version-pinned cache-backed APT plan.
                 simulate(manifest, files)
+                simulate(manifest, requested, cache)
                 remaining = sum(p['installedKiB'] * 1024 for p in manifest['packages']) + GUARD
                 if shutil.disk_usage('/').free < remaining: raise RuntimeError('Disk guard failed before APT installation')
                 for file, package in zip(files, manifest['packages']): prereq.verify_archive(file, package)
-                subprocess.run(['apt-get', '--no-download', '--no-install-recommends', '--no-upgrade', '--no-remove', '-y', 'install', *map(str, files)],
-                               check=True, env=dict(os.environ, LC_ALL='C', DEBIAN_FRONTEND='noninteractive'))
+                subprocess.run(apt_install_args(cache, manifest), check=True,
+                               env=dict(os.environ, LC_ALL='C', DEBIAN_FRONTEND='noninteractive'))
             prereq.verify_installed(require_display=False)
         finally:
             # A second signal must not interrupt cgroup/affinity restoration.

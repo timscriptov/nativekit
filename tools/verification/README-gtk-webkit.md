@@ -75,8 +75,11 @@ affinity, and removes the empty leaf. If these checks fail, no APT operation is
 started. A changed apt plan, any upgrade/removal, wrong package hash, insufficient
 space for archives plus installed size plus 2 GiB, or missing post-install
 prerequisite is a failure. Packages are downloaded into a temporary root-owned
-folder and validated against the pinned archive hashes and dpkg metadata before
-an exact local-file APT simulation and `--no-download` installation. The script
+folder and validated against the pinned archive hashes and dpkg metadata. APT
+`--print-uris` supplies its exact cache filenames, including encoded epochs; the
+installer validates each URI/size against the pinned set and fills a private APT
+archive cache. Both the local-file simulation and a version-pinned cache-backed
+simulation must match the reviewed plan before `--no-download` installation. The script
 does not run or report the CTest gate.
 
 ```sh
