@@ -147,6 +147,11 @@ private class CompositionTransformer(private val context: IrPluginContext, priva
         val builder = DeclarationIrBuilder(context, owner, call.startOffset, call.endOffset)
         val callsite = id(call)
         val callGroup = helper("callGroup", call) ?: return call
+        // Prefer the nearest declaration parent (including a getter or local
+        // function); a file is the valid parent for top-level initializers.
+        val declarationParent = currentDeclarationParent
+            ?: (currentFunction?.irElement as? IrDeclarationParent)
+            ?: currentFile
         return builder.irBlock(call.startOffset, call.endOffset, resultType = call.type) {
             // Kotlin IR has already made source-order temporaries for named
             // arguments. Keep inline lambdas at the original call so Native and
@@ -163,7 +168,7 @@ private class CompositionTransformer(private val context: IrPluginContext, priva
                 origin = IrDeclarationOrigin.LOCAL_FUNCTION_FOR_LAMBDA
                 visibility = DescriptorVisibilities.LOCAL
                 returnType = call.type
-            }.apply { parent = currentDeclarationParent }
+            }.apply { parent = declarationParent }
             function.body = DeclarationIrBuilder(context, function.symbol, call.startOffset, call.endOffset).irBlockBody {
                 +irReturn(call)
             }
