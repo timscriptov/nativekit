@@ -226,6 +226,7 @@ def relay_browser_source():
 
 def main():
     relay = None
+    result = 1
     try:
         h.require(any(arg == '--chrome' or arg.startswith('--chrome=') for arg in sys.argv[1:]), 'ChromeRequired')
         h.require(pathlib.Path('/usr/bin/turnserver').is_file(), 'CoturnMissing')
@@ -372,21 +373,21 @@ def main():
                 result = h.main(overall_seconds=240)
                 if result == 0:
                     h.require(relay.process is None, 'CoturnJoinMissing')
-                return result
             finally:
                 h.NativeApi, h.make_handler, h.Coordinator = base_api, base_handler, base_coordinator
                 relay.close()
     except BaseException as error:
         # Do not expose subprocess arguments, config, TURN credentials or SDP.
         sys.stderr.write(json.dumps({'status': 'failed', 'code': h.safe_error(error)}) + '\n')
-        return 1
+        result = 1
     finally:
         if relay is not None:
             try:
                 relay.close()
             except BaseException as error:
                 sys.stderr.write(json.dumps({'status': 'failed', 'code': h.safe_error(error)}) + '\n')
-                return 1
+                result = 1
+    return result
 
 
 if __name__ == '__main__':
