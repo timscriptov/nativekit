@@ -40,17 +40,17 @@ class GtkWindowHostTest {
     private data class Frame(val callbacks: List<String>, val compositions: Long, val layouts: Long, val draws: Long)
 
     @Test fun publicGtkWindowRendersObservesFramesLoadsWebViewAndJoinsFinalizers() {
-        assertEquals("1", getenv("NATIVEKIT_LINUX_GTK_TEST_ENABLED")?.toKString())
-        val backend = assertNotNull(getenv("NATIVEKIT_LINUX_GTK_TEST_BACKEND")).toKString()
+        assertEquals("1", getenv("NATIVEKIT_LINUX_GTK_TEST_ENABLED")?.toKString(), "The explicit GTK host test gate must be enabled")
+        val backend = assertNotNull(getenv("NATIVEKIT_LINUX_GTK_TEST_BACKEND"), "The selected GTK test backend must be supplied").toKString()
         assertTrue(backend == "x11" || backend == "wayland", "GTK test backend must be an explicit supported single backend")
-        assertEquals(backend, getenv("GDK_BACKEND")?.toKString())
+        assertEquals(backend, getenv("GDK_BACKEND")?.toKString(), "GDK must use exactly the selected GTK test backend")
         if (backend == "wayland") {
-            assertFalse(getenv("WAYLAND_DISPLAY")?.toKString().isNullOrBlank())
-            val runtimeDirectory = assertNotNull(getenv("XDG_RUNTIME_DIR")).toKString()
-            assertTrue(runtimeDirectory.startsWith("/") && runtimeDirectory.isNotBlank())
+            assertFalse(getenv("WAYLAND_DISPLAY")?.toKString().isNullOrBlank(), "Wayland requires an explicit compositor socket name")
+            val runtimeDirectory = assertNotNull(getenv("XDG_RUNTIME_DIR"), "Wayland requires the owned compositor runtime directory").toKString()
+            assertTrue(runtimeDirectory.startsWith("/") && runtimeDirectory.isNotBlank(), "The Wayland runtime directory must be a nonblank absolute path")
             assertNull(getenv("DISPLAY"), "The actual Wayland test process must have no X11 fallback display")
         }
-        val assets = assertNotNull(getenv("NATIVEKIT_LINUX_TEST_ASSETS")).toKString()
+        val assets = assertNotNull(getenv("NATIVEKIT_LINUX_TEST_ASSETS"), "Fresh GTK host runtime assets must be supplied").toKString()
         val label = mutableStateOf("initial GTK frame")
         val frames = mutableListOf<Frame>()
         val observerFailures = mutableListOf<Throwable>()
@@ -66,11 +66,13 @@ class GtkWindowHostTest {
                 val ownerThread = pthread_self()
                 assertTrue(window.webViews.available, "Explicit GTK must install a real system WebView owner")
                 val page = window.webViews.create(WebViewOptions(privateBrowsing = true)); view = page
-                assertTrue(page.capabilities.evaluateScripts); assertTrue(page.capabilities.privateBrowsing)
+                assertTrue(page.capabilities.evaluateScripts, "The GTK WebView must expose real script evaluation")
+                assertTrue(page.capabilities.privateBrowsing, "The GTK WebView must support the requested private browsing mode")
                 window.setContent { GtkPublicContent(label.value, page) }
                 handle = window.scene.observeHostFrames(object : UiHostFrameObserver {
                     override fun beginFrame(scene: UiScene): UiHostFrameObservation {
-                        assertSame(window.scene, scene); assertEquals(ownerThread, pthread_self())
+                        assertSame(window.scene, scene, "Host frame observation must receive this window scene")
+                        assertEquals(ownerThread, pthread_self(), "Host frame begin must execute on the GTK UI owner thread")
                         val calls = mutableListOf("begin")
                         val composition = scene.compositionCount + scene.subtreeCompositionCount
                         val layout = scene.layoutCount; val draw = scene.drawCount
@@ -82,7 +84,7 @@ class GtkWindowHostTest {
                             override fun onDrawEnd() { calls.add("drawEnd") }
                             override fun onFrameFinished() {
                                 calls.add("finished"); finished = true
-                                assertEquals(ownerThread, pthread_self())
+                                assertEquals(ownerThread, pthread_self(), "Host frame finish must execute on the GTK UI owner thread")
                                 observedStarted = observedStarted || window.lifecycle.state.value == LifecycleState.Started || window.lifecycle.state.value == LifecycleState.Resumed
                             }
                             override fun close() {
@@ -94,12 +96,12 @@ class GtkWindowHostTest {
                             }
                         }
                     }
-                    override fun onDetached(scene: UiScene) { assertEquals(ownerThread, pthread_self()); detached++ }
+                    override fun onDetached(scene: UiScene) { assertEquals(ownerThread, pthread_self(), "Host observer detach must execute on the GTK UI owner thread"); detached++ }
                 }, onFailure = { observerFailures.add(it); window.close() })
                 window.scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     try { awaitCancellation() }
                     finally { withContext(NonCancellable) {
-                        delay(25); assertEquals(ownerThread, pthread_self()); finalizerJoined = true
+                        delay(25); assertEquals(ownerThread, pthread_self(), "The suspending window finalizer must resume on the GTK UI owner thread"); finalizerJoined = true
                     } }
                 }
                 window.scope.launch {
@@ -110,7 +112,7 @@ class GtkWindowHostTest {
                             checkNotNull(match)
                         }
                         val initial = awaitFrame { it.compositions > 0 && it.draws == 1L }
-                        assertEquals(1L, initial.layouts)
+                        assertEquals(1L, initial.layouts, "The first composed/drawn GTK frame must perform exactly one layout")
                         val placement = window.scene.diagnosticTree().nodes.singleOrNull { it.key.contains(":native:") }
                         val bounds = assertNotNull(placement, "The composed native WebView placement must exist").bounds
                         assertTrue(bounds.width > 0 && bounds.height > 0, "The SDK WebView widget must be placed in the GTK window")
@@ -126,10 +128,10 @@ class GtkWindowHostTest {
                         val result = withTimeout(5000) { page.evaluateJavaScript(
                             "document.title === 'NativeKit GTK public host' && document.getElementById('probe').textContent === 'loaded through SDK widget' ? Number(document.getElementById('probe').dataset.value) * 2 : -1") }
                         assertEquals("42", result, "The real WebKit document must be evaluated through the public SDK view")
-                        assertEquals(ownerThread, pthread_self())
+                        assertEquals(ownerThread, pthread_self(), "Public WebView evaluation must resume on the GTK UI owner thread")
                         val beforeChange = frames.size; label.value = "changed by GTK owner"
                         val changed = awaitFrame(beforeChange) { it.compositions > 0 && it.draws == 1L }
-                        assertEquals(1L, changed.layouts)
+                        assertEquals(1L, changed.layouts, "The changed-label GTK frame must perform exactly one layout")
                         val afterChange = frames.size
                         awaitFrame(afterChange) { it.compositions == 0L && it.layouts == 0L && it.draws == 0L }
                         checked = true
@@ -138,8 +140,8 @@ class GtkWindowHostTest {
             }
             override fun closed() {
                 assertTrue(finalizerJoined, "GTK must await a suspending owner finalizer before application.closed")
-                assertEquals(LifecycleState.Destroyed, retainedWindow.lifecycle.state.value)
-                assertTrue(assertNotNull(view).state.value.closed, "Window-owned native WebView must close before its parent")
+                assertEquals(LifecycleState.Destroyed, retainedWindow.lifecycle.state.value, "The GTK window lifecycle must be destroyed before application.closed")
+                assertTrue(assertNotNull(view, "The GTK window must have created its WebView before closing").state.value.closed, "Window-owned native WebView must close before its parent")
                 closes++
             }
         }
@@ -148,18 +150,23 @@ class GtkWindowHostTest {
                 backend = WgpuBackend.Auto, software = true, resourcesDirectory = assets,
                 runtimePath = "$assets/lib/libnativekit_runtime.so", hostBackend = LinuxHostBackend.GTK))
         } finally { handle?.close() }
-        assertTrue(observerFailures.isEmpty(), observerFailures.toString())
-        assertTrue(checked); assertTrue(observedStarted); assertTrue(finalizerJoined)
-        assertEquals(1, creates); assertEquals(1, closes); assertEquals(1, detached); assertEquals(0, aborted)
-        assertTrue(frames.isNotEmpty())
+        assertTrue(observerFailures.isEmpty(), "GTK host frame observers must complete without callback failure: $observerFailures")
+        assertTrue(checked, "The $backend GTK host must finish render, WebView load/evaluation, state-change and idle-frame checks; completed frames=${frames.size}")
+        assertTrue(observedStarted, "A completed $backend GTK host frame must observe a Started or Resumed window lifecycle; completed frames=${frames.size}")
+        assertTrue(finalizerJoined, "The $backend GTK run must join the suspending owner finalizer before returning")
+        assertEquals(1, creates, "The GTK application must create exactly one window")
+        assertEquals(1, closes, "The GTK application must report exactly one completed close")
+        assertEquals(1, detached, "Scene teardown must detach its frame observer exactly once")
+        assertEquals(0, aborted, "Normal GTK window teardown must leave no aborted host frame observations")
+        assertTrue(frames.isNotEmpty(), "The real $backend GTK window must complete at least one observed host frame")
         for (frame in frames) {
             val expected = if (frame.draws == 1L)
                 listOf("begin", "prepareStart", "prepareEnd", "drawStart", "drawEnd", "finished", "close")
             else listOf("begin", "prepareStart", "prepareEnd", "finished", "close")
-            assertEquals(expected, frame.callbacks)
-            assertTrue(frame.draws in 0L..1L)
+            assertEquals(expected, frame.callbacks, "GTK host callback ordering must match whether this frame drew; draws=${frame.draws}, compositions=${frame.compositions}, layouts=${frame.layouts}")
+            assertTrue(frame.draws in 0L..1L, "Each GTK host frame must draw at most once; actual draws=${frame.draws}")
         }
-        assertFailsWith<IllegalStateException> { assertNotNull(view).loadHtml("late closed view") }
+        assertFailsWith<IllegalStateException>("A disposed GTK WebView must reject late public loads") { assertNotNull(view, "A retained GTK WebView must exist for the closed-view assertion").loadHtml("late closed view") }
         // Finished means synchronous host presentation returned, not asynchronous GPU completion.
     }
 }
