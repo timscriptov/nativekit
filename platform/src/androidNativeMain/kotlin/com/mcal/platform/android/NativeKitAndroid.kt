@@ -250,13 +250,15 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
                     UiInsets(out[0].coerceIn(0, width) / density, out[1].coerceIn(0, height) / density,
                         out[2].coerceIn(0, width) / density, out[3].coerceIn(0, height) / density)
                 }
-                ui.prepare(width / density, height / density, insets)
-                accessibility?.update(density)
-                if (forceDraw || animated || changed || previousComposition != ui.compositionCount || previousLayout != ui.layoutCount) {
-                    ui.draw(GraphicsCanvas(graphics.beginFrame(ui.theme.colors.surface),
-                        { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), dt)
-                    graphics.present()
-                    forceDraw = graphics.lastFrame != WgpuFrame.Presented
+                ui.withHostFrame {
+                    ui.prepare(width / density, height / density, insets)
+                    accessibility?.update(density)
+                    if (forceDraw || animated || changed || previousComposition != ui.compositionCount || previousLayout != ui.layoutCount) {
+                        ui.draw(GraphicsCanvas(graphics.beginFrame(ui.theme.colors.surface),
+                            { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), dt)
+                        graphics.present()
+                        forceDraw = graphics.lastFrame != WgpuFrame.Presented
+                    }
                 }
             }
         } catch (error: Throwable) { androidLog(error.stackTraceToString()); host.finish() }
