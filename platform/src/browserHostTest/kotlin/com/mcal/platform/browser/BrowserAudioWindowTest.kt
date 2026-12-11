@@ -16,7 +16,7 @@ private class AudioApplication : NativeKitApplication {
     var stopped = false
     var closed = false
     override fun create(window: ApplicationWindow) {
-        window.setContent { Text("NativeKit audio") }
+        window.scene.setContent { Text("NativeKit audio") }
         window.scope.launch {
             try {
                 val audio = AudioRuntime.open()

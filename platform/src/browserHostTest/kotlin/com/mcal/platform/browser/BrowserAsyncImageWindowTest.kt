@@ -41,7 +41,7 @@ class BrowserAsyncImageWindowTest {
         val application=object:NativeKitApplication {
             override fun create(window:ApplicationWindow){
                 assertNotNull(window.scope.coroutineContext[ImageUiOwner])
-                window.setContent {Surface(Modifier.fillMaxSize(),color=0xff000000.toInt(),radius=0f){
+                window.scene.setContent {Surface(Modifier.fillMaxSize(),color=0xff000000.toInt(),radius=0f){
                     AsyncImage(source,"owned-image",Modifier.fillMaxSize(),loading={},error={errors.add(AssertionError("AsyncImage: $it"))})
                 }}
             }

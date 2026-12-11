@@ -41,7 +41,7 @@ class GtkWindowHostTest {
                 assertTrue(window.webViews.available, "Explicit GTK must install a real system WebView owner")
                 val page = window.webViews.create(WebViewOptions(privateBrowsing = true)); view = page
                 assertTrue(page.capabilities.evaluateScripts); assertTrue(page.capabilities.privateBrowsing)
-                window.setContent {
+                window.scene.setContent {
                     Column(Modifier.fillMaxSize().padding(16f), gap = 8f) {
                         Text("Public GTK Kotlin host")
                         Text(label.value)

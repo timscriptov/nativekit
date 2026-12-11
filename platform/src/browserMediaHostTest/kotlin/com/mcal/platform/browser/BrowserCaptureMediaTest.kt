@@ -27,7 +27,7 @@ class BrowserCaptureMediaTest {
             println("MEDIA_CAPTURE_STAGE host")
             val host=withTimeout(10000) { NativeKitBrowser.open(object:NativeKitApplication {
                 override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
-                override fun create(window:ApplicationWindow) { window.setContent { Text("Capture and Media") };windowReady.complete(window) }
+                override fun create(window:ApplicationWindow) { window.scene.setContent { Text("Capture and Media") };windowReady.complete(window) }
             }, BrowserWindowOptions(mount,onError=errors::add)) }; running=host
             val window=windowReady.await()
             withContext(window.scope.coroutineContext.minusKey(Job)) {

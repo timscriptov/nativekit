@@ -2,18 +2,25 @@ package com.mcal.sample
 
 import com.mcal.platform.ApplicationWindow
 import com.mcal.platform.NativeKitApplication
-import com.mcal.ui.Modifier
+import com.mcal.ui.*
+import com.mcal.ui.layout.Arrangement
+import com.mcal.ui.runtime.mutableStateOf
+import com.mcal.ui.runtime.remember
 import com.mcal.ui.text.PasswordVisualTransformation
+import com.mcal.ui.unit.dp
 
 /** Entire application. Native window, fonts, renderer, input and lifecycle come from NativeKit. */
 class HelloApplication : NativeKitApplication {
     override fun create(window: ApplicationWindow) {
         window.setContent {
-            val count = remember("count") { 0 }
-            val name = remember("name") { "" }
-            val note = remember("note") { "" }
-            val password = remember("password") { "" }
-            Column(Modifier.fillMaxSize().padding(24f), gap = 20f) {
+            val count = remember { mutableStateOf(0) }
+            val name = remember { mutableStateOf("") }
+            val note = remember { mutableStateOf("") }
+            val password = remember { mutableStateOf("") }
+            Column(
+                Modifier.fillMaxSize().padding(24f),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
                 Text("NativeKit")
                 Text("Один API · Android · wgpu")
                 Text("Нажатий: ${count.value}")
