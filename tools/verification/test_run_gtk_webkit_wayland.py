@@ -1,0 +1,48 @@
+"""Pure Wayland runner checks; no compositor, CMake, or native execution."""
+import hashlib
+import importlib.util
+import json
+import pathlib
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+source = pathlib.Path(__file__).with_name('run-gtk-webkit-wayland.py')
+spec = importlib.util.spec_from_file_location('run_gtk_webkit_wayland', source)
+module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+
+
+class WaylandRunnerTest(unittest.TestCase):
+    def test_source_inventory_and_fresh_binary_hash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory).resolve(); inventory = {}
+            for relative in module.SOURCES:
+                file = root / relative; file.parent.mkdir(parents=True, exist_ok=True); file.write_bytes(relative.encode())
+                inventory[relative] = hashlib.sha256(relative.encode()).hexdigest()
+            manifest = root / 'manifest.json'; manifest.write_text(json.dumps(inventory))
+            self.assertEqual(module.validate_sources(root, manifest), inventory)
+            artifact = root / 'fresh.bin'; artifact.write_bytes(b'fresh')
+            expected = hashlib.sha256(b'fresh').hexdigest()
+            module.validate_binary(artifact, expected, 1)
+            with self.assertRaises(RuntimeError): module.validate_binary(artifact, expected, artifact.stat().st_mtime + 10)
+            artifact.write_bytes(b'changed')
+            with self.assertRaises(RuntimeError): module.validate_binary(artifact, expected, 1)
+            (root / next(iter(module.SOURCES))).write_text('changed')
+            with self.assertRaises(RuntimeError): module.validate_sources(root, manifest)
+
+    def test_compositor_death_aborts_test_wait(self):
+        process = SimpleNamespace(poll=lambda: None)
+        compositor = SimpleNamespace(poll=lambda: 1)
+        with self.assertRaisesRegex(RuntimeError, 'Weston exited'):
+            module.wait_tests(process, compositor)
+
+    def test_owned_group_cleanup_targets_its_process_group(self):
+        process = SimpleNamespace(pid=4321, wait=lambda timeout: 0)
+        with patch.object(module.os, 'killpg') as kill:
+            module.stop_group(process)
+        self.assertEqual(kill.call_count, 2)
+        self.assertTrue(all(call.args[0] == 4321 for call in kill.call_args_list))
+
+
+if __name__ == '__main__': unittest.main()
