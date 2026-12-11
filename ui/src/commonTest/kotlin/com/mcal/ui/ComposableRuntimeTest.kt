@@ -267,7 +267,7 @@ class ComposableRuntimeTest {
 
     @Test fun failedComposableDoesNotCommitPartialNodesOrEffectsAndLeavesTheNextSceneUsable() = runTest {
         val scene = scene(); scene.attachOwner(UiCompositionOwner(Lifecycle(LifecycleState.Started), coroutineContext))
-        val next = this.scene(); val events = mutableListOf<String>(); val failure = IllegalStateException("expected composition failure")
+        val next = this@ComposableRuntimeTest.scene(); val events = mutableListOf<String>(); val failure = IllegalStateException("expected composition failure")
         try {
             scene.setComposableContent { RuntimeFailedContent(failure, events) }
             assertSame(failure, assertFailsWith<IllegalStateException> { scene.prepare(240f, 240f) })
