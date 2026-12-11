@@ -102,8 +102,7 @@ implemented.
 Composable function references are currently unsupported; use a composable
 lambda instead. A `Scaffold` API is not available yet.
 
-`UiScope`, `UiScene`, and `UiState` belong to the UI engine SPI. They require the
-SDK's internal API opt-in and can change independently of application APIs.
-Applications should use `@Composable` functions, `Modifier`, and the public
-runtime state/effect APIs shown here rather than constructing or depending on
-those engine types.
+`UiScope` and `UiState` are internal implementation types and are unavailable to
+applications. The former receiver-based DSL and compatibility entry points have
+been removed. `UiScene` and the compiler bridge remain host/compiler SPI behind
+`InternalUiApi`; application screens use the public composable entry point.

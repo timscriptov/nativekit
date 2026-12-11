@@ -22,5 +22,5 @@ policy, playback, lifecycle visibility, pixel budget and joined cleanup behavior
 Network caching still requires an explicit credential partition for the default CacheFirst policy.
 Corner radius is `Dp`; skeleton configuration retains its existing SDK data type.
 
-The receiver-based overload is SDK SPI requiring `InternalUiApi` opt-in. Composable image tests use
+Receiver-based overloads have been removed. Composable image tests use
 controlled common image backends, not native decoder or OS integration claims.

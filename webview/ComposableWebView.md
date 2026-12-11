@@ -24,7 +24,7 @@ Navigation, external-open and controller callbacks are ordinary callbacks, not c
 Controllers preserve their existing URL/HTML/script capabilities and native-engine limitations.
 Removing the declaration detaches native callbacks, closes the view and joins backend finalizers
 through existing scene/owner cleanup. The caller must not retain a controller after its owner closes.
-Receiver-based overloads remain SDK SPI behind `InternalUiApi` opt-in.
+Receiver-based overloads have been removed.
 
 Focused common tests use the module's controlled WebViewHost/controller fixtures to verify actual
 scene placement, independent call-site identities, callback refresh and finalization. They do not
