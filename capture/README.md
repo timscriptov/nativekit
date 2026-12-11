@@ -139,8 +139,8 @@ The native engine is built independently:
 
 ```sh
 cargo test --locked --manifest-path capture/native/Cargo.toml
-cargo build --locked --manifest-path capture/native/Cargo.toml --release \
-  --target aarch64-linux-android
+cargo rustc --locked --manifest-path capture/native/Cargo.toml --release \
+  --target aarch64-linux-android --lib --crate-type cdylib
 ```
 
 Android API 26 is the minimum. Release libraries use 16 KiB ELF load alignment.

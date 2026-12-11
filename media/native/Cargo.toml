@@ -10,7 +10,7 @@ license = "MIT"
 members = ["vendor/symphonia-core", "vendor/symphonia-format-isomp4", "vendor/symphonia-format-mkv", "vendor/symphonia-format-ogg"]
 
 [lib]
-crate-type = ["rlib", "cdylib"]
+crate-type = ["rlib"]
 
 [features]
 system-tests = []

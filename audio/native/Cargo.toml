@@ -10,7 +10,7 @@ license = "MIT"
 system-tests = []
 
 [lib]
-crate-type = ["rlib", "cdylib", "staticlib"]
+crate-type = ["rlib"]
 
 [dependencies]
 cpal = { version = "=0.18.2", default-features = false }

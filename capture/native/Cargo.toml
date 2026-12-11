@@ -7,7 +7,7 @@ publish = false
 license = "MIT"
 
 [lib]
-crate-type = ["rlib", "cdylib", "staticlib"]
+crate-type = ["rlib"]
 
 [dependencies]
 jpeg-encoder = "=0.6.1"

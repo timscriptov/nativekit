@@ -49,8 +49,8 @@ abstract class BuildMediaBrowserResources : DefaultTask() {
         val manifest=File(source,"Cargo.toml")
         val cargoHome=System.getenv("CARGO_HOME")?.let(::File) ?: File(System.getProperty("user.home"),".cargo")
         val cargoLog=File(temporaryDir,"cargo.jsonl").also { it.parentFile.mkdirs() }
-        val arguments=listOf(cargo.get(),"+${rustToolchain.get()}","build","--locked","--manifest-path",manifest.absolutePath,
-            "--package","nativekit-media","--lib","--release","--target","wasm32-unknown-unknown","--jobs","1","--message-format=json-render-diagnostics") +
+        val arguments=listOf(cargo.get(),"+${rustToolchain.get()}","rustc","--locked","--manifest-path",manifest.absolutePath,
+            "--package","nativekit-media","--lib","--crate-type=cdylib","--release","--target","wasm32-unknown-unknown","--jobs","1","--message-format=json-render-diagnostics") +
             if (offline.get()) listOf("--offline") else emptyList()
         cargoLog.outputStream().use { log -> processes.exec {
             commandLine(arguments); workingDir(source); standardOutput=log
