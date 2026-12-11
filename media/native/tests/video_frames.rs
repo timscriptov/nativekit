@@ -59,6 +59,7 @@ fn options() -> VideoFrameOptions {
 fn native_frames_timestamps_and_seeks_match_the_container_oracle() {
     verify_frames(HardwarePreference::PreferSoftware);
     verify_frames(HardwarePreference::Automatic);
+    verify_frames(HardwarePreference::PreferHardware);
 }
 fn verify_frames(preference: HardwarePreference) {
     for name in [
