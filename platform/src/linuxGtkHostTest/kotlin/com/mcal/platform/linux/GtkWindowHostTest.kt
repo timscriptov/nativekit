@@ -24,6 +24,15 @@ class GtkWindowHostTest {
 
     @Test fun publicGtkWindowRendersObservesFramesLoadsWebViewAndJoinsFinalizers() {
         assertEquals("1", getenv("NATIVEKIT_LINUX_GTK_TEST_ENABLED")?.toKString())
+        val backend = assertNotNull(getenv("NATIVEKIT_LINUX_GTK_TEST_BACKEND")).toKString()
+        assertTrue(backend == "x11" || backend == "wayland", "GTK test backend must be an explicit supported single backend")
+        assertEquals(backend, getenv("GDK_BACKEND")?.toKString())
+        if (backend == "wayland") {
+            assertFalse(getenv("WAYLAND_DISPLAY")?.toKString().isNullOrBlank())
+            val runtimeDirectory = assertNotNull(getenv("XDG_RUNTIME_DIR")).toKString()
+            assertTrue(runtimeDirectory.startsWith("/") && runtimeDirectory.isNotBlank())
+            assertNull(getenv("DISPLAY"), "The actual Wayland test process must have no X11 fallback display")
+        }
         val assets = assertNotNull(getenv("NATIVEKIT_LINUX_TEST_ASSETS")).toKString()
         val label = mutableStateOf("initial GTK frame")
         val frames = mutableListOf<Frame>()

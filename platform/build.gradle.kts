@@ -372,6 +372,19 @@ kotlin {
     }
     if ((providers.gradleProperty("linuxHostTests").orNull == "true" || providers.gradleProperty("linuxGtkHostTests").orNull == "true") && targets.findByName("linuxX64") != null) {
         val gtkHostTests = providers.gradleProperty("linuxGtkHostTests").orNull == "true"
+        val gtkTestBackend = providers.gradleProperty("linuxGtkHostTestBackend").orElse("x11").get()
+        require(!gtkHostTests || gtkTestBackend in setOf("x11", "wayland")) { "linuxGtkHostTestBackend must be exactly x11 or wayland" }
+        val waylandDisplay = providers.environmentVariable("WAYLAND_DISPLAY").orNull
+        val xdgRuntimeDirectory = providers.environmentVariable("XDG_RUNTIME_DIR").orNull
+        if (gtkHostTests && gtkTestBackend == "wayland") {
+            val display = requireNotNull(waylandDisplay) { "Wayland GTK host tests require WAYLAND_DISPLAY from the owned compositor runner" }
+            require(display.isNotBlank() && '\u0000' !in display) { "Invalid Wayland display" }
+            val runtimeDirectory = requireNotNull(xdgRuntimeDirectory) { "Wayland GTK host tests require XDG_RUNTIME_DIR from the owned compositor runner" }
+            require(runtimeDirectory.isNotBlank() && '\u0000' !in runtimeDirectory && File(runtimeDirectory).isAbsolute) {
+                "Wayland GTK host tests require an explicit absolute XDG_RUNTIME_DIR from the owned compositor runner"
+            }
+            require(providers.environmentVariable("DISPLAY").orNull == null) { "Wayland GTK host tests require DISPLAY to be absent; X11 fallback is not accepted" }
+        }
         if (providers.gradleProperty("linuxHostTests").orNull == "true")
             sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/linuxHostTest/kotlin")
         if (gtkHostTests) sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/linuxGtkHostTest/kotlin")
@@ -438,7 +451,13 @@ kotlin {
             if (gtkHostTests && name == "linuxX64Test") {
                 environment("NATIVEKIT_LINUX_GTK_TEST_ENABLED", "1")
                 environment("NATIVEKIT_RUNTIME_LIBRARY", assets.get().asFile.resolve("lib/libnativekit_runtime.so").absolutePath)
-                environment("GDK_BACKEND", "x11")
+                environment("NATIVEKIT_LINUX_GTK_TEST_BACKEND", gtkTestBackend)
+                environment("GDK_BACKEND", gtkTestBackend)
+                inputs.property("linuxGtkHostTestBackend", gtkTestBackend)
+                if (gtkTestBackend == "wayland") {
+                    environment("WAYLAND_DISPLAY", checkNotNull(waylandDisplay))
+                    environment("XDG_RUNTIME_DIR", checkNotNull(xdgRuntimeDirectory))
+                }
                 outputs.upToDateWhen { false }
                 doFirst {
                     // Validate both actual loader inputs again even if the Sync task was up to date.
@@ -564,7 +583,7 @@ tasks.register("verifyLinuxGtkHostRuntime") {
     description = "Requires fresh Root/helper identities and actual public GTK/WebKit Kotlin host execution"
     if (linuxGtkHostGateEnabled && kotlin.targets.findByName("linuxX64") != null) dependsOn("linuxX64Test")
     doLast {
-        check(linuxGtkHostGateEnabled && kotlin.targets.findByName("linuxX64") != null) { "Enable -PlinuxGtkHostTests=true and linuxX64 with the current DISPLAY and fresh Root/helper inputs" }
+        check(linuxGtkHostGateEnabled && kotlin.targets.findByName("linuxX64") != null) { "Enable -PlinuxGtkHostTests=true and linuxX64 with the selected display backend and fresh Root/helper inputs" }
         val execution = tasks.named("linuxX64Test").get().state
         check(execution.executed && !execution.skipped && execution.failure == null) { "GTK host gate requires a fresh executed test task" }
         val required = setOf(
