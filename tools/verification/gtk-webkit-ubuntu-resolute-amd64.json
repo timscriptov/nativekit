@@ -1,0 +1,606 @@
+{
+  "formatVersion": 1,
+  "distribution": "Ubuntu 26.04 resolute",
+  "baseUrl": "https://archive.ubuntu.com/ubuntu/",
+  "requested": [
+    "libgtk-3-dev",
+    "libwebkit2gtk-4.1-dev",
+    "libjavascriptcoregtk-4.1-dev",
+    "libwayland-dev"
+  ],
+  "packages": [
+    {
+      "name": "gir1.2-atk-1.0",
+      "version": "2.60.4-0ubuntu0.1",
+      "architecture": "amd64",
+      "filename": "pool/main/a/at-spi2-core/gir1.2-atk-1.0_2.60.4-0ubuntu0.1_amd64.deb",
+      "size": 23176,
+      "sha256": "51c76d8da01f7393cc29229e050addf92a84f1e1fa4d62fb41f2495e14f09e99",
+      "installedKiB": 100,
+      "depends": "gir1.2-gobject-2.0, libatk1.0-0t64 (= 2.60.4-0ubuntu0.1)"
+    },
+    {
+      "name": "gir1.2-freedesktop",
+      "version": "1.86.0-6build1",
+      "architecture": "amd64",
+      "filename": "pool/main/g/gobject-introspection/gir1.2-freedesktop_1.86.0-6build1_amd64.deb",
+      "size": 66000,
+      "sha256": "b03241fd8fcee4ee829ebfecadf28799ec7da36c2e0ab49f2626def937a1f4b6",
+      "installedKiB": 234,
+      "depends": "gir1.2-gobject-2.0 (>= 2.82.0), libcairo-gobject2 (>= 1.18.0)"
+    },
+    {
+      "name": "gir1.2-atspi-2.0",
+      "version": "2.60.4-0ubuntu0.1",
+      "architecture": "amd64",
+      "filename": "pool/main/a/at-spi2-core/gir1.2-atspi-2.0_2.60.4-0ubuntu0.1_amd64.deb",
+      "size": 22578,
+      "sha256": "c1094d9dda13dfa5d0f9dab2270e9eba36968197bb6262d98a4d99186ac59f45",
+      "installedKiB": 95,
+      "depends": "gir1.2-dbus-1.0, gir1.2-glib-2.0, gir1.2-gobject-2.0, libatspi2.0-0t64 (= 2.60.4-0ubuntu0.1), python3:any"
+    },
+    {
+      "name": "gir1.2-freedesktop-dev",
+      "version": "1.86.0-6build1",
+      "architecture": "amd64",
+      "filename": "pool/main/g/gobject-introspection/gir1.2-freedesktop-dev_1.86.0-6build1_amd64.deb",
+      "size": 37002,
+      "sha256": "8f20cbe794f047391f64453da3f67b91bf18e08e5ea66e47f144d397eea857e5",
+      "installedKiB": 263,
+      "depends": "gir1.2-freedesktop (= 1.86.0-6build1), gir1.2-gobject-2.0-dev"
+    },
+    {
+      "name": "gir1.2-gdkpixbuf-2.0",
+      "version": "2.44.5+dfsg-4ubuntu1",
+      "architecture": "amd64",
+      "filename": "pool/main/g/gdk-pixbuf/gir1.2-gdkpixbuf-2.0_2.44.5+dfsg-4ubuntu1_amd64.deb",
+      "size": 9312,
+      "sha256": "58a8f3f358a96d0039671c697a8241781fc95f70593aafef78b7d09625305d13",
+      "installedKiB": 41,
+      "depends": "gir1.2-gio-2.0, gir1.2-gmodule-2.0, libgdk-pixbuf-2.0-0 (>= 2.39.2)"
+    },
+    {
+      "name": "gir1.2-gly-2",
+      "version": "2.1.5+ds-0ubuntu0.2",
+      "architecture": "amd64",
+      "filename": "pool/main/g/glycin/gir1.2-gly-2_2.1.5+ds-0ubuntu0.2_amd64.deb",
+      "size": 12518,
+      "sha256": "8c351886c714ea11f334fa03ed5b6018eb6dabc6d31a025e445a4674d7ddf10c",
+      "installedKiB": 50,
+      "depends": "libglycin-2-0 (= 2.1.5+ds-0ubuntu0.2), gir1.2-gio-2.0, gir1.2-glib-2.0, gir1.2-gobject-2.0"
+    },
+    {
+      "name": "libharfbuzz-gobject0",
+      "version": "12.3.2-2",
+      "architecture": "amd64",
+      "filename": "pool/main/h/harfbuzz/libharfbuzz-gobject0_12.3.2-2_amd64.deb",
+      "size": 33252,
+      "sha256": "1312f58a50fac42b088766dbf4dd3c73137c3fbfb875eda130a68ada382f875c",
+      "installedKiB": 163,
+      "depends": "libglib2.0-0t64 (>= 2.14.0), libharfbuzz0b (>= 11.0.0)"
+    },
+    {
+      "name": "gir1.2-harfbuzz-0.0",
+      "version": "12.3.2-2",
+      "architecture": "amd64",
+      "filename": "pool/main/h/harfbuzz/gir1.2-harfbuzz-0.0_12.3.2-2_amd64.deb",
+      "size": 44606,
+      "sha256": "e91702d05c014768a85814efde45133b0e1a75faf1c8ff51a31563644229ffc6",
+      "installedKiB": 186,
+      "depends": "gir1.2-freetype2-2.0, gir1.2-gobject-2.0, libharfbuzz-gobject0 (>= 7.3.0), libharfbuzz0b (>= 12.1.0)"
+    },
+    {
+      "name": "libpangoxft-1.0-0",
+      "version": "1.57.0-1",
+      "architecture": "amd64",
+      "filename": "pool/main/p/pango1.0/libpangoxft-1.0-0_1.57.0-1_amd64.deb",
+      "size": 20562,
+      "sha256": "8d2b4be34ebc5aeeae0b92506a8a13941a47fe39e5ef4ea767981b50ac638a61",
+      "installedKiB": 80,
+      "depends": "libc6 (>= 2.4), libfontconfig1 (>= 2.17.0), libglib2.0-0t64 (>= 2.82), libpango-1.0-0 (= 1.57.0-1), libpangoft2-1.0-0 (= 1.57.0-1), libx11-6, libxft2 (>> 2.1.1), libxrender1 (>= 1:0.9.12)"
+    },
+    {
+      "name": "gir1.2-pango-1.0",
+      "version": "1.57.0-1",
+      "architecture": "amd64",
+      "filename": "pool/main/p/pango1.0/gir1.2-pango-1.0_1.57.0-1_amd64.deb",
+      "size": 34848,
+      "sha256": "799885145fe5982478fc53ce0206072a7dd402d6e42f5f7a951a78e9e49bcb84",
+      "installedKiB": 138,
+      "depends": "gir1.2-cairo-1.0, gir1.2-fontconfig-2.0, gir1.2-freetype2-2.0, gir1.2-gio-2.0, gir1.2-gobject-2.0, gir1.2-harfbuzz-0.0 (>= 11.4.5), gir1.2-xft-2.0, gir1.2-xlib-2.0, libpango-1.0-0 (= 1.57.0-1), libpangocairo-1.0-0 (= 1.57.0-1), libpangoft2-1.0-0 (= 1.57.0-1), libpangoxft-1.0-0 (= 1.57.0-1)"
+    },
+    {
+      "name": "gir1.2-gtk-3.0",
+      "version": "3.24.52-0ubuntu1",
+      "architecture": "amd64",
+      "filename": "pool/main/g/gtk+3.0/gir1.2-gtk-3.0_3.24.52-0ubuntu1_amd64.deb",
+      "size": 240490,
+      "sha256": "d6d33238376565ea10358c946a1eb1dd1d638a0ffd7b4399c3871244d53811f5",
+      "installedKiB": 984,
+      "depends": "gir1.2-atk-1.0 (>= 2.35.1), gir1.2-cairo-1.0, gir1.2-gdkpixbuf-2.0 (>= 2.40.0), gir1.2-gio-2.0, gir1.2-pango-1.0 (>= 1.44.0), gir1.2-xlib-2.0, libgtk-3-0t64 (>= 3.24.30), libgtk-3-common"
+    },
+    {
+      "name": "libjavascriptcoregtk-4.1-0",
+      "version": "2.52.6-0ubuntu0.26.04.2",
+      "architecture": "amd64",
+      "filename": "pool/main/w/webkit2gtk/libjavascriptcoregtk-4.1-0_2.52.6-0ubuntu0.26.04.2_amd64.deb",
+      "size": 8088466,
+      "sha256": "1bcd0d2ef4d50282108839e80d08e77a11199188a5fac8de8592b15406dabfed",
+      "installedKiB": 31634,
+      "depends": "libatomic1 (>= 4.8), libc6 (>= 2.43), libgcc-s1 (>= 3.0), libglib2.0-0t64 (>= 2.66.0), libicu78 (>= 78.1-1~), libstdc++6 (>= 12), libsystemd0, zlib1g (>= 1:1.1.4)"
+    },
+    {
+      "name": "gir1.2-javascriptcoregtk-4.1",
+      "version": "2.52.6-0ubuntu0.26.04.2",
+      "architecture": "amd64",
+      "filename": "pool/main/w/webkit2gtk/gir1.2-javascriptcoregtk-4.1_2.52.6-0ubuntu0.26.04.2_amd64.deb",
+      "size": 38982,
+      "sha256": "cb889aa764e965b46d4b0c9126d6224ecd05a1ade5661d1811a0121a1f35cb9f",
+      "installedKiB": 308,
+      "depends": "libjavascriptcoregtk-4.1-0 (= 2.52.6-0ubuntu0.26.04.2), gir1.2-gobject-2.0"
+    },
+    {
+      "name": "gir1.2-soup-3.0",
+      "version": "3.6.6-1ubuntu0.3",
+      "architecture": "amd64",
+      "filename": "pool/main/libs/libsoup3/gir1.2-soup-3.0_3.6.6-1ubuntu0.3_amd64.deb",
+      "size": 22536,
+      "sha256": "7badf22326b38486b96ba29f855bcb0f35c0778b29805a2dc8641e4d4080343e",
+      "installedKiB": 90,
+      "depends": "gir1.2-gio-2.0, libsoup-3.0-0 (= 3.6.6-1ubuntu0.3)"
+    },
+    {
+      "name": "xdg-dbus-proxy",
+      "version": "0.1.7-1",
+      "architecture": "amd64",
+      "filename": "pool/main/x/xdg-dbus-proxy/xdg-dbus-proxy_0.1.7-1_amd64.deb",
+      "size": 25966,
+      "sha256": "d8643ee790c1b36fa3f98c239edad013b59755539358138a64fc77ac5669ca39",
+      "installedKiB": 74,
+      "depends": "libc6 (>= 2.38), libglib2.0-0t64 (>= 2.80.0)"
+    },
+    {
+      "name": "libharfbuzz-icu0",
+      "version": "12.3.2-2",
+      "architecture": "amd64",
+      "filename": "pool/main/h/harfbuzz/libharfbuzz-icu0_12.3.2-2_amd64.deb",
+      "size": 11788,
+      "sha256": "eee0f49c4c19e29df01aacbf3cbd06dfa29ed850c5ae186ff2ada49b2cc4807c",
+      "installedKiB": 54,
+      "depends": "libc6 (>= 2.4), libharfbuzz0b (>= 0.9.4), libicu78 (>= 78.1-1~)"
+    },
+    {
+      "name": "libhyphen0",
+      "version": "2.8.8-7build4",
+      "architecture": "amd64",
+      "filename": "pool/main/h/hyphen/libhyphen0_2.8.8-7build4_amd64.deb",
+      "size": 26730,
+      "sha256": "eda68421ab4d85d79cc3bdc0ee5cac6bf80b8741187446f019a98d9e40bc1101",
+      "installedKiB": 76,
+      "depends": "libc6 (>= 2.38)"
+    },
+    {
+      "name": "libwebkit2gtk-4.1-0",
+      "version": "2.52.6-0ubuntu0.26.04.2",
+      "architecture": "amd64",
+      "filename": "pool/main/w/webkit2gtk/libwebkit2gtk-4.1-0_2.52.6-0ubuntu0.26.04.2_amd64.deb",
+      "size": 25718402,
+      "sha256": "24e112e942214d169a839596f95645284abfbd6727504af3bbb799811b6fcb4f",
+      "installedKiB": 94896,
+      "depends": "libjavascriptcoregtk-4.1-0 (= 2.52.6-0ubuntu0.26.04.2), gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, libgles2, bubblewrap (>= 0.3.1), xdg-dbus-proxy, libatk1.0-0t64 (>= 1.32.0), libatomic1 (>= 4.8), libc6 (>= 2.43), libcairo-gobject2 (>= 1.10.0), libcairo2 (>= 1.14.0), libdrm2 (>= 2.4.107), libenchant-2-2 (>= 2.2.3), libepoxy0 (>= 1.3), libexpat1 (>= 2.1~beta3), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.11.1), libgbm1 (>= 21.3.0~rc1), libgcc-s1 (>= 4.0), libgcrypt20 (>= 1.12.0), libgdk-pixbuf-2.0-0 (>= 2.22.0), libglib2.0-0t64 (>= 2.80.0), libgpg-error0 (>= 1.14), libgstreamer-gl1.0-0 (>= 1.14.0), libgstreamer-plugins-base1.0-0 (>= 1.23.1), libgstreamer1.0-0 (>= 1.27.50), libgtk-3-0t64 (>= 3.23.0), libharfbuzz-icu0 (>= 0.9.9), libharfbuzz0b (>= 1.8.6), libhyphen0 (>= 2.7.1), libicu78 (>= 78.1-1~), libjpeg8 (>= 8c), libjxl0.11 (>= 0.6.1), liblcms2-2 (>= 2.2+git20110628), libpango-1.0-0 (>= 1.14.0), libpangocairo-1.0-0 (>= 1.14.0), libpng16-16t64 (>= 1.6.46), libseccomp2 (>= 0.0.0~20120605), libsecret-1-0 (>= 0.7), libsoup-3.0-0 (>= 3.0.3), libsqlite3-0 (>= 3.8.7), libstdc++6 (>= 12), libsystemd0, libtasn1-6 (>= 4.14), libwayland-client0 (>= 1.20.0), libwayland-egl1 (>= 1.15.0), libwayland-server0 (>= 1.0.2), libwebp7 (>= 1.5.0), libwebpdemux2 (>= 1.5.0), libwebpmux3 (>= 1.5.0), libx11-6, libxml2-16 (>= 2.14.1), libxslt1.1 (>= 1.1.25), zlib1g (>= 1:1.2.2)"
+    },
+    {
+      "name": "gir1.2-webkit2-4.1",
+      "version": "2.52.6-0ubuntu0.26.04.2",
+      "architecture": "amd64",
+      "filename": "pool/main/w/webkit2gtk/gir1.2-webkit2-4.1_2.52.6-0ubuntu0.26.04.2_amd64.deb",
+      "size": 104990,
+      "sha256": "b5ac8d3b8094ec19bab80dbc3a1dd7bbfa46274a5d2d8ae63845fe9132d17d46",
+      "installedKiB": 606,
+      "depends": "libwebkit2gtk-4.1-0 (= 2.52.6-0ubuntu0.26.04.2), gir1.2-gtk-3.0, gir1.2-javascriptcoregtk-4.1 (= 2.52.6-0ubuntu0.26.04.2), gir1.2-soup-3.0"
+    },
+    {
+      "name": "icu-devtools",
+      "version": "78.2-2ubuntu1.1",
+      "architecture": "amd64",
+      "filename": "pool/main/i/icu/icu-devtools_78.2-2ubuntu1.1_amd64.deb",
+      "size": 214156,
+      "sha256": "2bd72c9a6ecc82f519ce4cc23bc6d449d8a0dd8626156d267e108a4f3ea86df7",
+      "installedKiB": 710,
+      "depends": "libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libicu78 (>= 78.1-1~), libstdc++6 (>= 13.1)"
+    },
+    {
+      "name": "libatk1.0-dev",
+      "version": "2.60.4-0ubuntu0.1",
+      "architecture": "amd64",
+      "filename": "pool/main/a/at-spi2-core/libatk1.0-dev_2.60.4-0ubuntu0.1_amd64.deb",
+      "size": 100478,
+      "sha256": "b3df4d57aade46c2afccf597387823525a6304ad052ed931614583a7992ccd16",
+      "installedKiB": 1357,
+      "depends": "gir1.2-atk-1.0 (= 2.60.4-0ubuntu0.1), gir1.2-gobject-2.0-dev, libatk1.0-0t64 (= 2.60.4-0ubuntu0.1), pkgconf, libglib2.0-dev"
+    },
+    {
+      "name": "libxtst-dev",
+      "version": "2:1.2.5-1ubuntu0.1",
+      "architecture": "amd64",
+      "filename": "pool/main/libx/libxtst/libxtst-dev_1.2.5-1ubuntu0.1_amd64.deb",
+      "size": 16022,
+      "sha256": "9329e640e764a84587988751867b9a6c50d681185224465be4c44e5a08913691",
+      "installedKiB": 73,
+      "depends": "libxtst6 (= 2:1.2.5-1ubuntu0.1), libx11-dev, libxext-dev, libxi-dev, x11proto-dev"
+    },
+    {
+      "name": "libxres-dev",
+      "version": "2:1.2.1-1build2",
+      "architecture": "amd64",
+      "filename": "pool/main/libx/libxres/libxres-dev_1.2.1-1build2_amd64.deb",
+      "size": 8590,
+      "sha256": "107a1109fad2d93e650650e9d792190ecec9685e7094266d7370503b72e8e4ca",
+      "installedKiB": 40,
+      "depends": "libxres1 (= 2:1.2.1-1build2), libx11-dev, libxext-dev, x11proto-dev"
+    },
+    {
+      "name": "libatspi2.0-dev",
+      "version": "2.60.4-0ubuntu0.1",
+      "architecture": "amd64",
+      "filename": "pool/main/a/at-spi2-core/libatspi2.0-dev_2.60.4-0ubuntu0.1_amd64.deb",
+      "size": 80184,
+      "sha256": "15759d67cff736e101eddb5ae4b04f3a19f23871d4f83f9100e26dcd69d79426",
+      "installedKiB": 890,
+      "depends": "gir1.2-atspi-2.0 (= 2.60.4-0ubuntu0.1), gir1.2-dbus-1.0-dev, gir1.2-glib-2.0-dev, gir1.2-gobject-2.0-dev, libatspi2.0-0t64 (= 2.60.4-0ubuntu0.1), libglib2.0-dev, libdbus-1-dev, libxtst-dev, libxres-dev"
+    },
+    {
+      "name": "libatk-bridge2.0-dev",
+      "version": "2.60.4-0ubuntu0.1",
+      "architecture": "amd64",
+      "filename": "pool/main/a/at-spi2-core/libatk-bridge2.0-dev_2.60.4-0ubuntu0.1_amd64.deb",
+      "size": 4416,
+      "sha256": "b44f89d225ab48b5effcbf3d616030236fe2efeb70c7df1c7a1a503268a7fbbe",
+      "installedKiB": 32,
+      "depends": "libatk-bridge2.0-0t64 (= 2.60.4-0ubuntu0.1), libatk1.0-dev, libglib2.0-dev, libatspi2.0-dev (= 2.60.4-0ubuntu0.1)"
+    },
+    {
+      "name": "libexpat1-dev",
+      "version": "2.7.4-1ubuntu0.5",
+      "architecture": "amd64",
+      "filename": "pool/main/e/expat/libexpat1-dev_2.7.4-1ubuntu0.5_amd64.deb",
+      "size": 154770,
+      "sha256": "c0d53a32f60bd91689b732623e733d21c3791e4fcf198ce195b917359ab6b32a",
+      "installedKiB": 924,
+      "depends": "libexpat1 (= 2.7.4-1ubuntu0.5), libc6-dev | libc-dev"
+    },
+    {
+      "name": "libfontconfig-dev",
+      "version": "2.17.1-3ubuntu1",
+      "architecture": "amd64",
+      "filename": "pool/main/f/fontconfig/libfontconfig-dev_2.17.1-3ubuntu1_amd64.deb",
+      "size": 165850,
+      "sha256": "cdb2383bd9c5fcdb0809943ecd21b11cb2da60777d345f052eda7672c1718e7c",
+      "installedKiB": 622,
+      "depends": "libfontconfig1 (= 2.17.1-3ubuntu1), libexpat1-dev, libfreetype-dev (>= 2.8.1), uuid-dev, pkgconf"
+    },
+    {
+      "name": "libpixman-1-dev",
+      "version": "0.46.4-1",
+      "architecture": "amd64",
+      "filename": "pool/main/p/pixman/libpixman-1-dev_0.46.4-1_amd64.deb",
+      "size": 11152,
+      "sha256": "c98809a1473c93b5390f057279091ff2685c8b1012f5cce56146df5950b8f3ad",
+      "installedKiB": 74,
+      "depends": "libpixman-1-0 (= 0.46.4-1)"
+    },
+    {
+      "name": "libxcb-render0-dev",
+      "version": "1.17.0-2ubuntu1",
+      "architecture": "amd64",
+      "filename": "pool/main/libx/libxcb/libxcb-render0-dev_1.17.0-2ubuntu1_amd64.deb",
+      "size": 19268,
+      "sha256": "bea5eec4d84ae0c145cc32cd15e2ec7c458e66cd16b3b8cf4656e0966e437541",
+      "installedKiB": 184,
+      "depends": "libxcb-render0 (= 1.17.0-2ubuntu1), libxcb1-dev"
+    },
+    {
+      "name": "libxcb-shm0-dev",
+      "version": "1.17.0-2ubuntu1",
+      "architecture": "amd64",
+      "filename": "pool/main/libx/libxcb/libxcb-shm0-dev_1.17.0-2ubuntu1_amd64.deb",
+      "size": 8230,
+      "sha256": "8f31234bf98ef4ba4d6a55155a340599920840c3aa7100853a8e9bd60c382257",
+      "installedKiB": 55,
+      "depends": "libxcb-shm0 (= 1.17.0-2ubuntu1), libxcb1-dev"
+    },
+    {
+      "name": "libcairo2-dev",
+      "version": "1.18.4-3",
+      "architecture": "amd64",
+      "filename": "pool/main/c/cairo/libcairo2-dev_1.18.4-3_amd64.deb",
+      "size": 41140,
+      "sha256": "6640ca09cf01f893c02b525044843423ff91a3f43fd7f835ad930f73990108a8",
+      "installedKiB": 234,
+      "depends": "libcairo-gobject2 (= 1.18.4-3), libcairo-script-interpreter2 (= 1.18.4-3), libcairo2 (= 1.18.4-3), libfontconfig-dev, libfreetype-dev (>= 2.13), libglib2.0-dev, libpixman-1-dev, libpng-dev, libsm-dev, libx11-dev, libxcb-render0-dev, libxcb-shm0-dev, libxcb1-dev, libxext-dev, libxrender-dev"
+    },
+    {
+      "name": "libdatrie-dev",
+      "version": "0.2.14-1",
+      "architecture": "amd64",
+      "filename": "pool/main/libd/libdatrie/libdatrie-dev_0.2.14-1_amd64.deb",
+      "size": 19968,
+      "sha256": "9e99ba57e776dcd8861a8f89be4fe439ea86bd577a2695b9aed34785bba05fac",
+      "installedKiB": 81,
+      "depends": "libdatrie1 (= 0.2.14-1), pkgconf"
+    },
+    {
+      "name": "libglvnd-core-dev",
+      "version": "1.7.0-3",
+      "architecture": "amd64",
+      "filename": "pool/main/libg/libglvnd/libglvnd-core-dev_1.7.0-3_amd64.deb",
+      "size": 13710,
+      "sha256": "2c19eed85fb180921281b4b6678c3dda3599c1065ec499a4f1e85d861f88c2ca",
+      "installedKiB": 63,
+      "depends": ""
+    },
+    {
+      "name": "libopengl0",
+      "version": "1.7.0-3",
+      "architecture": "amd64",
+      "filename": "pool/main/libg/libglvnd/libopengl0_1.7.0-3_amd64.deb",
+      "size": 32780,
+      "sha256": "ccdcf477a19c1f51c20aa7569e953dbb5bc9456b57e2d3e325f8fda2650106ca",
+      "installedKiB": 219,
+      "depends": "libc6 (>= 2.34), libglvnd0 (= 1.7.0-3)"
+    },
+    {
+      "name": "libopengl-dev",
+      "version": "1.7.0-3",
+      "architecture": "amd64",
+      "filename": "pool/main/libg/libglvnd/libopengl-dev_1.7.0-3_amd64.deb",
+      "size": 3396,
+      "sha256": "d5787403a681e87024550ef4faa8b0c9242b34ada581ec16e9b74c0eb3baec3c",
+      "installedKiB": 21,
+      "depends": "libopengl0 (= 1.7.0-3)"
+    },
+    {
+      "name": "libglvnd-dev",
+      "version": "1.7.0-3",
+      "architecture": "amd64",
+      "filename": "pool/main/libg/libglvnd/libglvnd-dev_1.7.0-3_amd64.deb",
+      "size": 3144,
+      "sha256": "90858df52e654d5ea4450c471966f143752a2323159884d2561ec4688c7bcdde",
+      "installedKiB": 19,
+      "depends": "libglvnd0 (= 1.7.0-3), libglvnd-core-dev (= 1.7.0-3), libegl-dev (>= 1.3.0-1), libgl-dev (>= 1.3.0-1), libgles-dev (>= 1.3.0-1), libglx-dev (>= 1.3.0-1), libopengl-dev (>= 1.3.0-1)"
+    },
+    {
+      "name": "libegl1-mesa-dev",
+      "version": "26.2.4-1ubuntu1~26.04.1",
+      "architecture": "amd64",
+      "filename": "pool/main/m/mesa/libegl1-mesa-dev_26.2.4-1ubuntu1~26.04.1_amd64.deb",
+      "size": 21078,
+      "sha256": "9088eb61d1d4ef21b927de46aabad31e5a1743482508910f94f67fbd697fab3a",
+      "installedKiB": 61,
+      "depends": "libegl-dev, libglvnd-dev"
+    },
+    {
+      "name": "libepoxy-dev",
+      "version": "1.5.10-2build1",
+      "architecture": "amd64",
+      "filename": "pool/main/libe/libepoxy/libepoxy-dev_1.5.10-2build1_amd64.deb",
+      "size": 131354,
+      "sha256": "09348b4bf17ad0e71087cc1c0c6a556d261b4a56bbb535024bfa3606ea6ebf41",
+      "installedKiB": 1648,
+      "depends": "libegl-dev, libepoxy0 (= 1.5.10-2build1), libgl-dev"
+    },
+    {
+      "name": "libfribidi-dev",
+      "version": "1.0.16-5",
+      "architecture": "amd64",
+      "filename": "pool/main/f/fribidi/libfribidi-dev_1.0.16-5_amd64.deb",
+      "size": 64592,
+      "sha256": "5663c9bb5329be367a8809332514943e8b551b90b2b6351142d58dcde332ad24",
+      "installedKiB": 288,
+      "depends": "libfribidi0 (= 1.0.16-5)"
+    },
+    {
+      "name": "libgdk-pixbuf2.0-bin",
+      "version": "2.44.5+dfsg-4ubuntu1",
+      "architecture": "amd64",
+      "filename": "pool/main/g/gdk-pixbuf/libgdk-pixbuf2.0-bin_2.44.5+dfsg-4ubuntu1_amd64.deb",
+      "size": 11198,
+      "sha256": "ea447cab507c8672e27004be1447c438d0abb3188fffd28aa49381980b294501",
+      "installedKiB": 52,
+      "depends": "libc6 (>= 2.34), libgdk-pixbuf-2.0-0 (>= 2.22.0), libglib2.0-0t64 (>= 2.12.0)"
+    },
+    {
+      "name": "liblcms2-dev",
+      "version": "2.17-1ubuntu0.2",
+      "architecture": "amd64",
+      "filename": "pool/main/l/lcms2/liblcms2-dev_2.17-1ubuntu0.2_amd64.deb",
+      "size": 2227164,
+      "sha256": "21bd5b4568dddcf72f2b2bb6c7457dbe5055462d0ffede7e4c8550a2adeb86c2",
+      "installedKiB": 2926,
+      "depends": "liblcms2-2 (= 2.17-1ubuntu0.2)"
+    },
+    {
+      "name": "libseccomp-dev",
+      "version": "2.6.0-2ubuntu5",
+      "architecture": "amd64",
+      "filename": "pool/main/libs/libseccomp/libseccomp-dev_2.6.0-2ubuntu5_amd64.deb",
+      "size": 99738,
+      "sha256": "74f9974205539e66b5e8ac1df326dc252c90c6816a5decae03a32df745d252f8",
+      "installedKiB": 487,
+      "depends": "libseccomp2 (= 2.6.0-2ubuntu5)"
+    },
+    {
+      "name": "libglycin-2-dev",
+      "version": "2.1.5+ds-0ubuntu0.2",
+      "architecture": "amd64",
+      "filename": "pool/main/g/glycin/libglycin-2-dev_2.1.5+ds-0ubuntu0.2_amd64.deb",
+      "size": 22220,
+      "sha256": "35e0526e5139ed8fcc4c8d154f41b3d9d49bdec5515e8dc1dfdbc3e692e5ddda",
+      "installedKiB": 174,
+      "depends": "libglycin-2-0 (= 2.1.5+ds-0ubuntu0.2), libfontconfig-dev, libgio-2.0-dev, liblcms2-dev, libseccomp-dev, gir1.2-gio-2.0-dev, gir1.2-glib-2.0-dev, gir1.2-gly-2 (= 2.1.5+ds-0ubuntu0.2), gir1.2-gobject-2.0-dev"
+    },
+    {
+      "name": "libgdk-pixbuf-2.0-dev",
+      "version": "2.44.5+dfsg-4ubuntu1",
+      "architecture": "amd64",
+      "filename": "pool/main/g/gdk-pixbuf/libgdk-pixbuf-2.0-dev_2.44.5+dfsg-4ubuntu1_amd64.deb",
+      "size": 48024,
+      "sha256": "01daf029ba48bc9f4722b505a19918fafd0a70516b516b836a991ae5e37aec9a",
+      "installedKiB": 477,
+      "depends": "gir1.2-gdkpixbuf-2.0 (= 2.44.5+dfsg-4ubuntu1), libgdk-pixbuf-2.0-0 (= 2.44.5+dfsg-4ubuntu1), libgdk-pixbuf2.0-bin (= 2.44.5+dfsg-4ubuntu1), libglib2.0-dev, libglycin-2-dev (>= 2.0.8), shared-mime-info, gir1.2-gio-2.0-dev, gir1.2-gmodule-2.0-dev"
+    },
+    {
+      "name": "libgraphite2-dev",
+      "version": "1.3.14-11ubuntu1.1",
+      "architecture": "amd64",
+      "filename": "pool/main/g/graphite2/libgraphite2-dev_1.3.14-11ubuntu1.1_amd64.deb",
+      "size": 14704,
+      "sha256": "1e560d9964ca28b26e0ee35a7c941667bd30a6776f6faf1c8589c0c46362af4a",
+      "installedKiB": 71,
+      "depends": "libgraphite2-3 (= 1.3.14-11ubuntu1.1)"
+    },
+    {
+      "name": "libharfbuzz-cairo0",
+      "version": "12.3.2-2",
+      "architecture": "amd64",
+      "filename": "pool/main/h/harfbuzz/libharfbuzz-cairo0_12.3.2-2_amd64.deb",
+      "size": 25326,
+      "sha256": "ad08194ced9e6ce211ad551712a97b95cf64f2a970179544b7ad428dbe3d3a46",
+      "installedKiB": 90,
+      "depends": "libc6 (>= 2.14), libcairo2 (>= 1.17.8), libharfbuzz0b (>= 11.2.1)"
+    },
+    {
+      "name": "libicu-dev",
+      "version": "78.2-2ubuntu1.1",
+      "architecture": "amd64",
+      "filename": "pool/main/i/icu/libicu-dev_78.2-2ubuntu1.1_amd64.deb",
+      "size": 12530384,
+      "sha256": "78afc1c1ac6fd7aacc5c2ebdadcae76b014cab63aeac235b81476d96b19a865f",
+      "installedKiB": 50368,
+      "depends": "libicu78 (= 78.2-2ubuntu1.1), icu-devtools (>= 78.2-2ubuntu1.1), libc6-dev | libc-dev"
+    },
+    {
+      "name": "libharfbuzz-dev",
+      "version": "12.3.2-2",
+      "architecture": "amd64",
+      "filename": "pool/main/h/harfbuzz/libharfbuzz-dev_12.3.2-2_amd64.deb",
+      "size": 147418,
+      "sha256": "7c4eda2df18225fd80a8c72a9cda809cdbd16b1f799bd7751c76f30b4fc0c72a",
+      "installedKiB": 1842,
+      "depends": "gir1.2-freetype2-2.0-dev, gir1.2-gobject-2.0-dev, gir1.2-harfbuzz-0.0 (= 12.3.2-2), libharfbuzz0b (= 12.3.2-2), libharfbuzz-icu0 (= 12.3.2-2), libharfbuzz-gobject0 (= 12.3.2-2), libharfbuzz-subset0 (= 12.3.2-2), libharfbuzz-cairo0 (= 12.3.2-2), libglib2.0-dev, libgraphite2-dev, libicu-dev, libfreetype-dev"
+    },
+    {
+      "name": "libthai-dev",
+      "version": "0.1.30-1",
+      "architecture": "amd64",
+      "filename": "pool/main/libt/libthai/libthai-dev_0.1.30-1_amd64.deb",
+      "size": 26532,
+      "sha256": "996d76b48a389f74a602afa8c266f541934de027b54ab8ef4bb4ca118a6c751c",
+      "installedKiB": 136,
+      "depends": "libdatrie-dev, pkgconf, libthai0 (= 0.1.30-1)"
+    },
+    {
+      "name": "libxft-dev",
+      "version": "2.3.6-1build2",
+      "architecture": "amd64",
+      "filename": "pool/main/x/xft/libxft-dev_2.3.6-1build2_amd64.deb",
+      "size": 64734,
+      "sha256": "fb7e1b31596661cc1f660608af09383eadc02c8574f2ddac8171956c123fab0b",
+      "installedKiB": 276,
+      "depends": "libxft2 (= 2.3.6-1build2), libc6-dev | libc-dev, libfontconfig1-dev, libfreetype6-dev, libx11-dev (>= 2:1.0.0), libxrender-dev, zlib1g-dev | libz-dev"
+    },
+    {
+      "name": "pango1.0-tools",
+      "version": "1.57.0-1",
+      "architecture": "amd64",
+      "filename": "pool/main/p/pango1.0/pango1.0-tools_1.57.0-1_amd64.deb",
+      "size": 38506,
+      "sha256": "85e80dc9d475a40974607b0c8aa2d5bf761c1cebc0396ec2c54a6cb7d50fe330",
+      "installedKiB": 151,
+      "depends": "libc6 (>= 2.38), libcairo2 (>= 1.18.0), libfontconfig1 (>= 2.17.0), libglib2.0-0t64 (>= 2.82), libharfbuzz0b (>= 11.4.5), libpango-1.0-0 (= 1.57.0-1), libpangocairo-1.0-0 (= 1.57.0-1), libpangoft2-1.0-0 (= 1.57.0-1), libpangoxft-1.0-0 (= 1.57.0-1), libx11-6, libxft2 (>> 2.1.1)"
+    },
+    {
+      "name": "libpango1.0-dev",
+      "version": "1.57.0-1",
+      "architecture": "amd64",
+      "filename": "pool/main/p/pango1.0/libpango1.0-dev_1.57.0-1_amd64.deb",
+      "size": 148806,
+      "sha256": "27bd62095230d0cd3a2faf5bd1b64b1b3ca2f799980245e2aabd8685d151d88e",
+      "installedKiB": 1622,
+      "depends": "libcairo2-dev (>= 1.18.0), libfontconfig-dev (>= 2.17.0), libfreetype-dev, libfribidi-dev, libglib2.0-dev (>= 2.82), libharfbuzz-dev (>= 11.4.5), libpango-1.0-0 (= 1.57.0-1), libpangocairo-1.0-0 (= 1.57.0-1), libpangoft2-1.0-0 (= 1.57.0-1), libpangoxft-1.0-0 (= 1.57.0-1), libsysprof-capture-4-dev (>= 3.38.0), libthai-dev, libx11-dev, libxft-dev, libxrender-dev, pango1.0-tools (= 1.57.0-1), pkgconf, gir1.2-cairo-1.0-dev, gir1.2-fontconfig-2.0-dev, gir1.2-freetype2-2.0-dev, gir1.2-gio-2.0-dev, gir1.2-gobject-2.0-dev, gir1.2-harfbuzz-0.0-dev (>= 11.4.5), gir1.2-pango-1.0 (= 1.57.0-1), gir1.2-xft-2.0-dev, gir1.2-xlib-2.0-dev"
+    },
+    {
+      "name": "libxcomposite-dev",
+      "version": "1:0.4.6-1build1",
+      "architecture": "amd64",
+      "filename": "pool/main/libx/libxcomposite/libxcomposite-dev_0.4.6-1build1_amd64.deb",
+      "size": 9526,
+      "sha256": "f7f1c66cc270680d7ee657c500db359a372303f5d1e31a66704654375d5b8582",
+      "installedKiB": 47,
+      "depends": "libxcomposite1 (= 1:0.4.6-1build1), libx11-dev, libxfixes-dev, x11proto-dev, libxext-dev"
+    },
+    {
+      "name": "libxdamage-dev",
+      "version": "1:1.1.7-1",
+      "architecture": "amd64",
+      "filename": "pool/main/libx/libxdamage/libxdamage-dev_1.1.7-1_amd64.deb",
+      "size": 5442,
+      "sha256": "7663a5505a399b4126eb34ee1b6f3db95e1cd9ad87edeee513128c5d783b0a23",
+      "installedKiB": 27,
+      "depends": "libxdamage1 (= 1:1.1.7-1), libx11-dev, libxfixes-dev, x11proto-dev"
+    },
+    {
+      "name": "wayland-protocols",
+      "version": "1.47-1",
+      "architecture": "all",
+      "filename": "pool/main/w/wayland-protocols/wayland-protocols_1.47-1_all.deb",
+      "size": 131410,
+      "sha256": "9e5d9e73914a8a701e4cc5adef1f3fe95624effb1bac006e240f0f35d76139e4",
+      "installedKiB": 1094,
+      "depends": ""
+    },
+    {
+      "name": "libgtk-3-dev",
+      "version": "3.24.52-0ubuntu1",
+      "architecture": "amd64",
+      "filename": "pool/main/g/gtk+3.0/libgtk-3-dev_3.24.52-0ubuntu1_amd64.deb",
+      "size": 1093202,
+      "sha256": "ce951d9f937fa073a50d387d3b5a4d424992c3f76215286f8214685c7bc83e78",
+      "installedKiB": 14085,
+      "depends": "libatk-bridge2.0-dev (>= 2.15.1), libatk1.0-dev (>= 2.35.1), libcairo2-dev (>= 1.14.0), libegl1-mesa-dev, libepoxy-dev (>= 1.0), libfontconfig-dev, libfribidi-dev (>= 0.19.7), libgdk-pixbuf-2.0-dev (>= 2.40.0), libglib2.0-dev (>= 2.57.2), libpango1.0-dev (>= 1.44.0), libwayland-dev (>= 1.23), libx11-dev, libxcomposite-dev, libxcursor-dev, libxdamage-dev, libxext-dev, libxfixes-dev, libxi-dev, libxinerama-dev, libxkbcommon-dev, libxrandr-dev, pkgconf, wayland-protocols (>= 1.41), gir1.2-atk-1.0-dev, gir1.2-cairo-1.0-dev, gir1.2-gdkpixbuf-2.0-dev, gir1.2-gio-2.0-dev, gir1.2-gtk-3.0 (= 3.24.52-0ubuntu1), gir1.2-pango-1.0-dev, gir1.2-xlib-2.0-dev, libgtk-3-common (>= 3.24.52-0ubuntu1), libgtk-3-0t64 (= 3.24.52-0ubuntu1)"
+    },
+    {
+      "name": "libjavascriptcoregtk-4.1-dev",
+      "version": "2.52.6-0ubuntu0.26.04.2",
+      "architecture": "amd64",
+      "filename": "pool/main/w/webkit2gtk/libjavascriptcoregtk-4.1-dev_2.52.6-0ubuntu0.26.04.2_amd64.deb",
+      "size": 70212,
+      "sha256": "fb2fd7faa2d3d9cd6d33aa08a8a5aaac713143ad8d402640f6a4aa2a98ab3f89",
+      "installedKiB": 744,
+      "depends": "libjavascriptcoregtk-4.1-0 (= 2.52.6-0ubuntu0.26.04.2), libglib2.0-dev, gir1.2-gobject-2.0-dev, gir1.2-javascriptcoregtk-4.1 (= 2.52.6-0ubuntu0.26.04.2)"
+    },
+    {
+      "name": "libsoup-3.0-dev",
+      "version": "3.6.6-1ubuntu0.3",
+      "architecture": "amd64",
+      "filename": "pool/main/libs/libsoup3/libsoup-3.0-dev_3.6.6-1ubuntu0.3_amd64.deb",
+      "size": 105428,
+      "sha256": "5c9aab04c1882dc1e29227254547e8d12e98baba27acf4d1b0bb6def69550860",
+      "installedKiB": 1097,
+      "depends": "libbrotli-dev, libglib2.0-dev, libkrb5-dev, libnghttp2-dev, libpsl-dev, libsoup-3.0-0 (= 3.6.6-1ubuntu0.3), libsqlite3-dev, libsysprof-capture-4-dev, zlib1g-dev, gir1.2-gio-2.0-dev, gir1.2-soup-3.0 (= 3.6.6-1ubuntu0.3)"
+    },
+    {
+      "name": "libwebkit2gtk-4.1-dev",
+      "version": "2.52.6-0ubuntu0.26.04.2",
+      "architecture": "amd64",
+      "filename": "pool/main/w/webkit2gtk/libwebkit2gtk-4.1-dev_2.52.6-0ubuntu0.26.04.2_amd64.deb",
+      "size": 289614,
+      "sha256": "5e523ea8875facd34bff9968cf3c77d1a03a33e7231dba7b9a6b390c0fad12bd",
+      "installedKiB": 5634,
+      "depends": "libwebkit2gtk-4.1-0 (= 2.52.6-0ubuntu0.26.04.2), libgtk-3-dev, libsoup-3.0-dev, libjavascriptcoregtk-4.1-dev (= 2.52.6-0ubuntu0.26.04.2), gir1.2-gtk-3.0-dev, gir1.2-soup-3.0-dev, gir1.2-webkit2-4.1 (= 2.52.6-0ubuntu0.26.04.2)"
+    }
+  ],
+  "installedPrerequisites": {
+    "libwayland-dev": "1.24.0-2"
+  }
+}
