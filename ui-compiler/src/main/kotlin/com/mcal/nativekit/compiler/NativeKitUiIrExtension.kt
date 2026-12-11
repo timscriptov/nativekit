@@ -1,4 +1,4 @@
-@file:Suppress("DEPRECATION_ERROR", "DEPRECATION", "INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+@file:OptIn(org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI::class)
 package com.mcal.nativekit.compiler
 
 import java.security.MessageDigest

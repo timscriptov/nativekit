@@ -142,4 +142,48 @@ class CompilerIntegrationTest {
             assertTrue(result.first.contains("only allowed in a @Composable context"), result.first)
         } finally { result.second.deleteRecursively() }
     }
+
+    @Test fun kotlinEvaluationOrderAndInlineControlFlowArePreserved() {
+        val body = """
+            package fixture
+            import com.mcal.ui.runtime.*
+            import com.mcal.ui.runtime.internal.*
+            fun evaluated(label: String): String { events += "eval:${'$'}label"; return label }
+            class Widget {
+                @Composable fun render(first: String, second: String, third: String = evaluated("default")) {
+                    events += "render:${'$'}first,${'$'}second,${'$'}third"
+                }
+            }
+            fun receiver(): Widget { events += "eval:receiver"; return Widget() }
+            @Composable fun escape(): Int {
+                listOf(1, 2, 3).forEach { n ->
+                    events += "loop:${'$'}n"
+                    if (n == 2) return 27
+                    receiver().render("loop", "body", "explicit")
+                }
+                return 0
+            }
+            fun runFixture(): String {
+                events.clear()
+                invokeContent {
+                    receiver().render(second = evaluated("second"), first = evaluated("first"))
+                    events += "escaped:${'$'}{escape()}"
+                }
+                return events.joinToString("|")
+            }
+        """.trimIndent()
+        val (exit, result) = compile(body)
+        try {
+            assertEquals(ExitCode.OK, exit, result.first)
+            URLClassLoader(arrayOf(result.second.resolve("classes").toURI().toURL()), javaClass.classLoader).use { loader ->
+                val trace = loader.loadClass("fixture.FixtureKt").getMethod("runFixture").invoke(null) as String
+                val events = trace.split('|')
+                assertEquals(listOf("eval:receiver", "eval:second", "eval:first", "eval:default", "eval:receiver"),
+                    events.filter { it.startsWith("eval:") }, trace)
+                assertTrue("render:first,second,default" in events, trace)
+                assertTrue("escaped:27" in events, trace)
+                assertEquals(listOf("loop:1", "loop:2"), events.filter { it.startsWith("loop:") }, trace)
+            }
+        } finally { result.second.deleteRecursively() }
+    }
 }
