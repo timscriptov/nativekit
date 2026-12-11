@@ -3,7 +3,7 @@ package com.mcal.ui.runtime
 import kotlin.reflect.KProperty
 
 /** Reads subscribe the current composition or drawing phase; access belongs to the host UI thread. */
-public class UiState<T> internal constructor(initial: T, private var invalidate: () -> Unit) {
+public class UiState<T> internal constructor(initial: T, private var invalidate: () -> Unit) : MutableState<T> {
     internal fun bindInvalidation(value: () -> Unit) {
         invalidate = value
     }
@@ -15,7 +15,7 @@ public class UiState<T> internal constructor(initial: T, private var invalidate:
         return { observers.remove(callback); Unit }
     }
 
-    public var value: T = initial
+    override public var value: T = initial
         get() { UiStateReads.record(this); return field }
         set(value) {
             if (field != value) {
@@ -31,8 +31,6 @@ public class UiState<T> internal constructor(initial: T, private var invalidate:
         this.value = value
     }
 }
-
-public typealias MutableState<T> = UiState<T>
 
 public fun <T> mutableStateOf(value: T): MutableState<T> = UiState(value) {}
 
