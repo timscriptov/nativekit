@@ -109,6 +109,7 @@ private fun editorNode(root: String): BrowserEditorNode = js("""{
 private external interface BrowserAccessibilityNode : JsAny {
     val connected: Boolean
     val focused: Boolean
+    val focusEvents: Int
     val value: String
     val selection: String
     val checked: String?
@@ -131,7 +132,8 @@ private fun accessibilityNode(root: String, role: String, label: String): Browse
     const element=Array.from(tree.children).find(value=>value.getAttribute('role')===role&&value.getAttribute('aria-label')===label);
     if(!element)throw new Error('SDK accessibility node is missing: '+role+' '+label);
     const origin=()=>mount.querySelector('canvas').getBoundingClientRect();
-    return {get connected(){return element.isConnected;},get focused(){return document.activeElement===element;},get value(){return element.value||'';},
+    let focusEvents=0;element.addEventListener('focus',()=>focusEvents++);
+    return {get focusEvents(){return focusEvents;},get connected(){return element.isConnected;},get focused(){return document.activeElement===element;},get value(){return element.value||'';},
         get selection(){return element.selectionStart+':'+element.selectionEnd;},get checked(){return element.getAttribute('aria-checked');},
         get disabled(){return element.getAttribute('aria-disabled');},get readOnly(){return element.getAttribute('aria-readonly');},
         get rangeValue(){return Number(element.getAttribute('aria-valuenow'));},
@@ -268,12 +270,17 @@ class BrowserEditorAccessibilityTest {
             assertEquals("false", toggle.checked); assertEquals(40.0, slider.rangeValue)
             assertEquals("true", locked.readOnly); assertEquals("true", blocked.disabled)
             assertEquals("", secret.value); assertNull(scene.semantics().single { it.key == "secret" }.value)
+            val focusedBefore = scene.semantics().filter { it.focused }.map { it.key }
             field.focus()
             assertTrue(field.focused, "Accessibility textbox must receive DOM focus before any snapshot; " + browserFocusState(root))
+            val focusDiagnostic = " before=" + focusedBefore + "; DOM focus events=" + field.focusEvents
+            assertTrue(scene.semantics().single { it.key == "editor" }.focused,
+                "Accessibility Focus action did not immediately focus scene editor;" + focusDiagnostic +
+                    "; current=" + scene.semantics().filter { it.focused }.map { it.key } + "; " + browserFocusState(root))
             repeat(3) { frame ->
                 running.readSnapshot()
                 assertTrue(field.focused, "Accessibility textbox lost DOM focus after snapshot $frame; " + browserFocusState(root))
-                assertTrue(scene.semantics().single { it.key == "editor" }.focused, "Accessibility Focus action did not retain scene editor focus at snapshot $frame; " + browserFocusState(root))
+                assertTrue(scene.semantics().single { it.key == "editor" }.focused, "Accessibility Focus action did not retain scene editor focus at snapshot $frame;" + focusDiagnostic + "; current=" + scene.semantics().filter { it.focused }.map { it.key } + "; DOM focus events now=" + field.focusEvents + "; " + browserFocusState(root))
             }
             // Model publication can queue select after the update guard clears. An event carrying
             // that already-published selection must not behave like a new user selection action.
