@@ -4,6 +4,8 @@ import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.net.URLClassLoader
 import java.nio.file.Files
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
 import kotlin.test.*
 import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
@@ -54,22 +56,90 @@ class CompilerIntegrationTest {
         }
     """.trimIndent()
 
-    private fun compile(body: String, extra: Map<String, String> = emptyMap(), module: String = "fixture:ui"): Pair<ExitCode, Pair<String, java.io.File>> {
+    private fun compile(body: String, extra: Map<String, String> = emptyMap(), module: String = "fixture:ui",
+                        dependency: java.io.File? = null, includeApi: Boolean = true): Pair<ExitCode, Pair<String, java.io.File>> {
         val directory = Files.createTempDirectory("nativekit-compiler-test").toFile()
-        val sources = (listOf("Api.kt" to api, "Bridge.kt" to bridge, "Fixture.kt" to body) + extra.toList()).map { (name, value) ->
+        val sources = ((if (includeApi) listOf("Api.kt" to api, "Bridge.kt" to bridge) else emptyList()) +
+            listOf("Fixture.kt" to body) + extra.toList()).map { (name, value) ->
             directory.resolve(name).apply { parentFile.mkdirs(); writeText(value) }
         }
         val output = directory.resolve("classes").apply { mkdirs() }
         val stdlib = java.io.File(Unit::class.java.protectionDomain.codeSource.location.toURI())
         val diagnostics = ByteArrayOutputStream()
         val code = PrintStream(diagnostics).use { stream ->
-            K2JVMCompiler().exec(stream, "-no-stdlib", "-no-reflect", "-classpath", stdlib.absolutePath,
+            K2JVMCompiler().exec(stream, "-no-stdlib", "-no-reflect", "-classpath",
+                listOfNotNull(stdlib.absolutePath, dependency?.absolutePath).joinToString(java.io.File.pathSeparator),
                 "-Xplugin=" + checkNotNull(System.getProperty("nativekit.ui.compiler.jar")), "-d", output.absolutePath,
                 "-P", "plugin:com.mcal.nativekit.ui.compiler:source-root=${directory.canonicalPath}",
                 "-P", "plugin:com.mcal.nativekit.ui.compiler:module-key=$module",
                 *sources.map { it.absolutePath }.toTypedArray())
         }
         return code to (diagnostics.toString(Charsets.UTF_8.name()) to directory)
+    }
+
+    @Test fun composableOverrideRetainsContractAcrossLibraryJar() {
+        val library = """
+            package library
+            import com.mcal.ui.runtime.Composable
+            interface Renderer { @Composable fun render() }
+        """.trimIndent()
+        val (libraryExit, libraryResult) = compile(library, module = "fixture:library")
+        var consumerDirectory: java.io.File? = null
+        var negativeDirectory: java.io.File? = null
+        try {
+            assertEquals(ExitCode.OK, libraryExit, libraryResult.first)
+            val classes = libraryResult.second.resolve("classes")
+            val jar = libraryResult.second.resolve("library.jar")
+            JarOutputStream(jar.outputStream()).use { out ->
+                classes.walkTopDown().filter { it.isFile }.forEach { file ->
+                    out.putNextEntry(JarEntry(file.relativeTo(classes).invariantSeparatorsPath))
+                    file.inputStream().use { it.copyTo(out) }
+                    out.closeEntry()
+                }
+            }
+            val consumer = """
+                package consumer
+                import library.Renderer
+                import com.mcal.ui.runtime.*
+                import com.mcal.ui.runtime.internal.*
+                class Actual : Renderer { override fun render() { events += "render:${'$'}{stack.last()}"; text() } }
+                @Composable fun text() { events += "text" }
+                @Composable fun scene() {
+                    val actual = Actual()
+                    val asInterface: Renderer = actual
+                    asInterface.render()
+                    actual.render()
+                }
+                fun runFixture(): String {
+                    events.clear(); invokeContent { scene() }; return events.joinToString("|")
+                }
+            """.trimIndent()
+            val (exit, result) = compile(consumer, module = "fixture:consumer", dependency = jar, includeApi = false)
+            consumerDirectory = result.second
+            assertEquals(ExitCode.OK, exit, result.first)
+            URLClassLoader(arrayOf(result.second.resolve("classes").toURI().toURL(), jar.toURI().toURL()), javaClass.classLoader).use { loader ->
+                val trace = loader.loadClass("consumer.FixtureKt").getMethod("runFixture").invoke(null) as String
+                val renders = trace.split('|').filter { it.startsWith("render:") }
+                assertEquals(2, renders.size, trace)
+                assertNotEquals(renders[0], renders[1], trace)
+                assertEquals(2, trace.split('|').count { it == "text" }, trace)
+            }
+            val invalid = """
+                package consumer
+                import library.Renderer
+                class Actual : Renderer { override fun render() {} }
+                fun button(onClick: () -> Unit) {}
+                fun wrong() { button { Actual().render() } }
+            """.trimIndent()
+            val (invalidExit, invalidResult) = compile(invalid, module = "fixture:consumer", dependency = jar, includeApi = false)
+            negativeDirectory = invalidResult.second
+            assertNotEquals(ExitCode.OK, invalidExit, invalidResult.first)
+            assertTrue(invalidResult.first.contains("only allowed in a @Composable context"), invalidResult.first)
+        } finally {
+            negativeDirectory?.deleteRecursively()
+            consumerDirectory?.deleteRecursively()
+            libraryResult.second.deleteRecursively()
+        }
     }
 
     @Test fun sourcePathsAndModuleKeysAreStableAcrossCheckoutLocations() {
