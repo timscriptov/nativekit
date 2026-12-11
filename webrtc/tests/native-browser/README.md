@@ -144,3 +144,15 @@ fresh runtime and current source-matching JAR/stage. A passing run proves this L
 synthetic-media/restart/lifecycle scenario only. STUN/TURN fixtures, loss/backpressure stress,
 physical devices, mobile/desktop host matrices and other native/browser combinations remain
 separate gates. No interoperability execution is claimed by this source-only commit.
+
+For the opt-in local relay gate, invoke `relay_harness.py` with the same pinned
+arguments and a new report path, including `--chrome`. It launches `/usr/bin/turnserver`
+as an owned process using an owner-only temporary configuration with random credentials,
+loopback-only listener/relay and permitted peer, and an ephemeral local port range. It
+requires both peers to use relay-only ICE, and inspects Chrome's selected transport pair
+for relay candidates on both ends after initial connection and after ICE restart. The
+existing duplex media, fresh ICE credential, joined close, and reopen checks remain in
+force. It terminates and joins coturn; its transient configuration is removed. No TURN
+credential, candidate address or SDP is written to the report. Port collisions, missing
+coturn or relay statistics, and unavailable relay connectivity fail the gate. This is a
+source fixture and requires execution on the Linux host to establish runtime behavior.

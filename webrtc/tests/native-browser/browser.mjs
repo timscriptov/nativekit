@@ -50,7 +50,15 @@ class Pair{
     this.ready=true;
     return {native:credentials(offer),browser:credentials(answer)};
   }
-  async connected(){await this.wait('IceDtlsDeadline',async()=>{const [native,browser]=await Promise.all([this.nr({op:'state'}),this.br({op:'state'})]);check(!['failed','closed'].includes(native.connection)&&!['failed','closed'].includes(browser.connection),'ConnectionFailed');return [native,browser].every(state=>state.connection==='connected'&&['connected','completed'].includes(state.ice));});}
+  async connected(){await this.wait('IceDtlsDeadline',async()=>{const [native,browser]=await Promise.all([this.nr({op:'state'}),this.br({op:'state'})]);check(!['failed','closed'].includes(native.connection)&&!['failed','closed'].includes(browser.connection),'ConnectionFailed');return [native,browser].every(state=>state.connection==='connected'&&['connected','completed'].includes(state.ice));});
+    if(config.relay)await this.wait('SelectedRelayPairDeadline',async()=>{
+      const entries=await this.br({op:'stats'}),byId=new Map(entries.map(value=>[value.id,value]));
+      const transports=entries.filter(value=>value.type==='transport'&&value.selectedCandidatePairId);
+      if(!transports.length)return false;
+      return transports.every(value=>{const pair=byId.get(value.selectedCandidatePairId);if(!pair||pair.state!=='succeeded')return false;
+        return byId.get(pair.localCandidateId)?.candidateType==='relay'&&byId.get(pair.remoteCandidateId)?.candidateType==='relay';});
+    });
+  }
   async initialCandidates(){await this.wait('InitialCandidateDeadline',()=>this.nativeIce>0&&this.browserIce>0);this.initialNativeIce=this.nativeIce;this.initialBrowserIce=this.browserIce;}
   async gathered(){await this.wait('GatheringDeadline',async()=>{const [native,browser]=await Promise.all([this.nr({op:'state'}),this.br({op:'state'})]);return [native,browser].every(state=>['complete','completed'].includes(state.gathering))&&!this.pendingNative.length&&!this.pendingBrowser.length&&!this.delivering;});}
   async produce(){
@@ -107,7 +115,7 @@ try{
   for(let round=0;round<2;round++){
     const opened=await rpc({op:'open'});check(opened.round===round,'ReopenOrder');
     const runtime=await bounded(openWebRtc(JSON.stringify(config.options)),'BrowserOpenDeadline');
-    const peer=reply(await bounded(runtime.request(JSON.stringify({op:'peer',configuration:{iceServers:[],relayOnly:false}})),'BrowserPeerDeadline')).id;
+    const peer=reply(await bounded(runtime.request(JSON.stringify({op:'peer',configuration:config.peerConfiguration||{iceServers:[],relayOnly:false}})),'BrowserPeerDeadline')).id;
     current=new Pair(runtime,peer);
     try{
       current.audio=(await current.br({op:'addAudio'})).id;current.video=(await current.br({op:'addVideo',width:WIDTH,height:HEIGHT,frameRate:25})).id;
