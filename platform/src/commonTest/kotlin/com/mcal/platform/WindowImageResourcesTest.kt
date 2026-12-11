@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, com.mcal.webview.WebViewHostApi::class)
 package com.mcal.platform
 import com.mcal.input.InputDispatcher
 import com.mcal.lifecycle.*
