@@ -1028,7 +1028,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                 return true
             }
         }
-        val target = inputFlat.lastOrNull { interactive(it.node) && hit(it, x, y) }
+        val target = inputFlat.lastOrNull { interactive(it.node) && hitInteractive(it, x, y) }
         refreshKey = inputFlat.lastOrNull {
             it.node is UiNode.Refresh && hit(it, x, y) &&
                 (target == null || descendant(it, target.node.key))
@@ -1040,7 +1040,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                 hit(it, x, y) &&
                 (target == null || descendant(it, target.node.key))
         }
-        val gesture=inputFlat.lastOrNull{(it.node.modifier.onHorizontalSwipe!=null || it.node.modifier.onLongClick!=null || it.node.modifier.onPressChange!=null) && hit(it,x,y) && (target==null || it.node.key==target.node.key || descendant(it,target.node.key))}
+        val gesture=inputFlat.lastOrNull{(it.node.modifier.onHorizontalSwipe!=null || it.node.modifier.onLongClick!=null || it.node.modifier.onPressChange!=null) && hitInteractive(it,x,y) && (target==null || it.node.key==target.node.key || descendant(it,target.node.key))}
         if (target == null && scrollers.isEmpty() && gesture==null && refreshKey==null) {
             setFocus(null)
             return modal != null
@@ -1068,7 +1068,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     private fun samplePointer(p:UiPlacement,x:Float,y:Float,phase:Int){p.node.modifier.onPointerSample?.invoke(((x-p.bounds.x)/p.bounds.width.coerceAtLeast(1f)).coerceIn(0f,1f),((y-p.bounds.y)/p.bounds.height.coerceAtLeast(1f)).coerceIn(0f,1f),phase)}
     public fun pointerMove(id: Int, x: Float, y: Float): Boolean {
         if (!x.isFinite() || !y.isFinite()) return false
-        if(inputMode == UiInputMode.Pointer) hoverKey = inputFlat.lastOrNull { interactive(it.node) && hit(it, x, y) }?.node?.key
+        if(inputMode == UiInputMode.Pointer) hoverKey = inputFlat.lastOrNull { interactive(it.node) && hitInteractive(it, x, y) }?.node?.key
         if (pointerId != id) return false
         val target = flat.firstOrNull { it.node.key == capturedKey }
         if(target?.node?.modifier?.onPointerSample!=null){samplePointer(target,x,y,1);dragging=true;lastX=x;lastY=y;return true}
@@ -1135,7 +1135,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         val target = flat.firstOrNull { it.node.key == capturedKey }
         if(target?.node?.modifier?.onPointerSample!=null){samplePointer(target,x,y,2);capturedKey=null;cancelPointer();return true}
         val textHandled = textFields.end(x, y)
-        val click = !textHandled && !dragging && !holdFired && target != null && hit(target, x, y)
+        val click = !textHandled && !dragging && !holdFired && target != null && hitInteractive(target, x, y)
         val swipe=gestureModifier?.onHorizontalSwipe?.takeIf{swipeDragging && flat.any{it.node.key==gestureKey}}
         val distance=x-startX
         scrollKey?.let{key->val state=(flat.firstOrNull{it.node.key==key}?.node as? UiNode.LazyList)?.runtime?.state;if(dragging && state!=null && state.snapExtent>0){val offset=scroll[key] ?: 0f;val snapped=kotlin.math.round(offset/state.snapExtent)*state.snapExtent;scrollBy(key,snapped-offset)}}
@@ -1186,7 +1186,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
 
     public fun pointerHover(x: Float, y: Float) {
         useInputMode(UiInputMode.Pointer)
-        hoverKey = inputFlat.lastOrNull { interactive(it.node) && hit(it, x, y) }?.node?.key
+        hoverKey = inputFlat.lastOrNull { interactive(it.node) && hitInteractive(it, x, y) }?.node?.key
         invalidateDraw()
     }
 
@@ -1609,7 +1609,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
 
     public fun contextMenuAt(x: Float, y: Float): Boolean {
         prepareInput()
-        val gesture=inputFlat.lastOrNull{it.node.modifier.onLongClick!=null && hit(it,x,y)}
+        val gesture=inputFlat.lastOrNull{it.node.modifier.onLongClick!=null && hitInteractive(it,x,y)}
         if(gesture!=null){cancelPointer();gesture.node.modifier.onLongClick!!.invoke();return true}
         val p =
             flat.lastOrNull { it.node is UiNode.TextField && it.node.enabled && hit(it, x, y) }
@@ -2258,6 +2258,12 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         } finally {
             canvas.popClip()
         }
+    }
+
+    private fun hitInteractive(p: UiPlacement, x: Float, y: Float): Boolean {
+        val modifier = p.node.modifier
+        val inset = minOf(modifier.clickPadding, modifier.padding)
+        return hit(p, x, y) && (inset == 0f || p.bounds.inset(inset).contains(x, y))
     }
 
     private fun hit(p: UiPlacement, x: Float, y: Float): Boolean =

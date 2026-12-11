@@ -26,6 +26,8 @@ public open class Modifier internal constructor(
         private set
     internal var onPressChange:((Boolean)->Unit)?=null
         private set
+    internal var clickPadding: Float = 0f
+        private set
     internal var onTap:(()->Unit)?=null
         private set
     internal var onLongClick:(()->Unit)?=null
@@ -53,6 +55,7 @@ public open class Modifier internal constructor(
         onPointerSample:((Float,Float,Int)->Unit)?=this.onPointerSample,
         onPressChange:((Boolean)->Unit)?=this.onPressChange,
         onTap:(()->Unit)?=this.onTap,
+        clickPadding:Float=this.clickPadding,
         onLongClick:(()->Unit)?=this.onLongClick,
         onHorizontalSwipe:((Float)->Unit)?=this.onHorizontalSwipe,
         onSwipeProgress:((Float)->Unit)?=this.onSwipeProgress,
@@ -100,6 +103,7 @@ public open class Modifier internal constructor(
                 it.onPointerSample=onPointerSample
                 it.onPressChange=onPressChange
                 it.onTap=onTap
+                it.clickPadding=clickPadding
                 it.onLongClick=onLongClick
                 it.onHorizontalSwipe=onHorizontalSwipe
                 it.onSwipeProgress=onSwipeProgress
@@ -111,7 +115,7 @@ public open class Modifier internal constructor(
             }
 
     override fun equals(other: Any?): Boolean =
-        other is Modifier && onPointerSample==other.onPointerSample && onPressChange==other.onPressChange && onTap==other.onTap && onLongClick==other.onLongClick && onHorizontalSwipe==other.onHorizontalSwipe && onSwipeProgress==other.onSwipeProgress &&
+        other is Modifier && onPointerSample==other.onPointerSample && onPressChange==other.onPressChange && onTap==other.onTap && clickPadding == other.clickPadding && onLongClick==other.onLongClick && onHorizontalSwipe==other.onHorizontalSwipe && onSwipeProgress==other.onSwipeProgress &&
             width == other.width &&
             height == other.height &&
             maxWidth == other.maxWidth &&
@@ -138,6 +142,7 @@ public open class Modifier internal constructor(
         result = 31 * result + (height?.hashCode() ?: 0)
         result = 31 * result + maxWidth.hashCode()
         result = 31 * result + padding.hashCode()
+        result = 31 * result + clickPadding.hashCode()
         result = 31 * result + fillWidth.hashCode()
         result = 31 * result + weight.hashCode()
         result = 31 * result + centered.hashCode()
@@ -179,11 +184,11 @@ public open class Modifier internal constructor(
     /** Normalized local coordinates and phase: down=0, move=1, up=2, cancel=3. Owns the gesture. */
     public fun pointerSurface(onSample:(Float,Float,Int)->Unit):Modifier=copy(onPointerSample=onSample)
 
-    public fun clickable(onClick:()->Unit):Modifier=copy(onTap=onClick)
+    public fun clickable(onClick:()->Unit):Modifier=copy(onTap=onClick,clickPadding=padding)
 
     public fun onPressChanged(block:(Boolean)->Unit):Modifier=copy(onPressChange=block)
 
-    public fun combinedClickable(onClick:()->Unit,onLongClick:()->Unit=onClick):Modifier=copy(onTap=onClick,onLongClick=onLongClick)
+    public fun combinedClickable(onClick:()->Unit,onLongClick:()->Unit=onClick):Modifier=copy(onTap=onClick,onLongClick=onLongClick,clickPadding=padding)
 
     /** Receives logical horizontal distance on release; zero means below the commit threshold. */
     public fun swipeActions(onSwipe:(Float)->Unit,onProgress:(Float)->Unit={}):Modifier=copy(onHorizontalSwipe=onSwipe,onSwipeProgress=onProgress)

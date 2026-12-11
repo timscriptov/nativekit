@@ -4,7 +4,10 @@ package com.mcal.devtools
 
 import com.mcal.lifecycle.LifecycleState
 import com.mcal.ui.Button
+import com.mcal.ui.Box
 import com.mcal.ui.Modifier
+import com.mcal.ui.Scaffold
+import com.mcal.ui.input.UiInputMode
 import com.mcal.ui.Text
 import com.mcal.ui.platform.testTag
 import com.mcal.ui.runtime.Composable
@@ -13,6 +16,8 @@ import com.mcal.ui.runtime.LaunchedEffect
 import com.mcal.ui.runtime.getValue
 import com.mcal.ui.runtime.mutableStateOf
 import com.mcal.ui.runtime.remember
+import com.mcal.ui.runtime.rememberSaveable
+import com.mcal.ui.runtime.uiSaver
 import com.mcal.ui.runtime.setValue
 import com.mcal.ui.semantics.UiAccessibilityAction
 import com.mcal.ui.semantics.UiAccessibilityRequest
@@ -25,6 +30,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.serializer
 import kotlin.test.*
 
 @Composable
@@ -47,7 +53,78 @@ private fun PreviewInspector(snapshot: InspectorSnapshot, onSelect: (String) -> 
     InspectorPanel(snapshot, onSelect, maximumRows = 2)
 }
 
+@Composable
+private fun SaveableCounter() {
+    var count by rememberSaveable("count", uiSaver(Int.serializer())) { 0 }
+    Button({ count++ }, Modifier.width(160.dp).height(48.dp).testTag("saveable-counter")) {
+        Text("Saved count $count")
+    }
+}
+
 class ComposableDevtoolsTest {
+    @Test fun saveableCounterRestoresAcrossPreviewRecreation() = runTest {
+        val content: @Composable () -> Unit = { SaveableCounter() }
+        val original = PreviewHarness.create(this, 240f, 160f, content = content)
+        val snapshot = try {
+            original.frame()
+            assertTrue(original.click("saveable-counter"))
+            original.frame()
+            original.saveState()
+        } finally { original.closeAndJoin() }
+
+        val restored = PreviewHarness.createRestored(this, 240f, 160f, snapshot, content = content)
+        try {
+            restored.frame()
+            assertEquals(listOf("Saved count 1"), restored.canvas.snapshot().filterIsInstance<PreviewCommand.Text>().map { it.text })
+            assertTrue(restored.click("saveable-counter"))
+            restored.frame()
+            assertEquals(listOf("Saved count 2"), restored.canvas.snapshot().filterIsInstance<PreviewCommand.Text>().map { it.text })
+        } finally { restored.closeAndJoin() }
+    }
+
+    @Test fun paddingBeforeClickableExcludesThePaddingFromPointerHits() = runTest {
+        var clicks = 0
+        val onClick: () -> Unit = { clicks++ }
+        val outer = Modifier.width(80.dp).height(80.dp)
+        for (paddingFirst in listOf(true, false)) {
+            val modifier = if (paddingFirst) outer.padding(12.dp).clickable(onClick)
+                else outer.clickable(onClick).padding(12.dp)
+            val preview = PreviewHarness.create(this, 160f, 160f) {
+                Box(modifier) { Text("Target") }
+            }
+            try {
+                preview.frame()
+                assertEquals(!paddingFirst, preview.scene.pointerDown(1, 4f, 4f, UiInputMode.Touch))
+                if (!paddingFirst) assertTrue(preview.scene.pointerUp(1, 4f, 4f))
+                assertTrue(preview.scene.pointerDown(2, 20f, 20f, UiInputMode.Touch))
+                assertTrue(preview.scene.pointerUp(2, 20f, 20f))
+            } finally { preview.closeAndJoin() }
+        }
+        assertEquals(3, clicks)
+    }
+
+    @Test fun scaffoldSeparatesBarsFromItsBody() = runTest {
+        val preview = PreviewHarness.create(this, 240f, 160f) {
+            Scaffold(
+                topBar = { Button({}, Modifier.height(32.dp).testTag("top")) { Text("Top") } },
+                bottomBar = { Button({}, Modifier.height(32.dp).testTag("bottom")) { Text("Bottom") } },
+            ) {
+                Button({}, Modifier.height(48.dp).testTag("body")) { Text("Body") }
+            }
+        }
+        try {
+            preview.frame()
+            val nodes = preview.semantics().associateBy { it.key }
+            val top = nodes.getValue("top").bounds
+            val body = nodes.getValue("body").bounds
+            val bottom = nodes.getValue("bottom").bounds
+            assertEquals(0f, top.y)
+            assertTrue(top.y + top.height <= body.y)
+            assertTrue(body.y + body.height <= bottom.y)
+            assertEquals(160f, bottom.y + bottom.height)
+        } finally { preview.closeAndJoin() }
+    }
+
     @Test fun ordinaryPreviewContentHandlesInputKeepsStateAndJoinsItsEffectsOnClose() = runTest {
         val events = mutableListOf<String>(); val release = CompletableDeferred<Unit>()
         val preview = PreviewHarness.create(this, 240f, 160f) { PreviewOrdinaryCounter(events, release) }

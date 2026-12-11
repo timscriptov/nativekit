@@ -71,6 +71,17 @@ private fun AccountScreen(accountId: String) {
 }
 ```
 
+To restore small UI state after a window or preview is recreated, use
+`rememberSaveable` with an explicit key and a `UiSaver`. Unlike `remember`,
+this requires a host with a saved-state registry. Only serialized values are
+restored; previewing a different source revision may change composition identity.
+
+```kotlin
+var draft by rememberSaveable("draft", uiSaver(String.serializer())) { "" }
+```
+
+Import `kotlinx.serialization.builtins.serializer` for the built-in serializers.
+
 Effects are owned by the composition and keyed by the values that determine
 their lifetime:
 
@@ -98,9 +109,15 @@ This is NativeKit's composable UI API, not full Jetpack Compose compatibility.
 NativeKit does not promise Compose source, binary, or compiler-plugin parity;
 code depending on arbitrary Compose APIs or compiler behavior may need changes.
 The full ordered element-chain semantics of Compose `Modifier` are not yet
-implemented.
+implemented. For pointer input, padding before `clickable` is excluded from
+the hit area; padding applied after `clickable` is included.
 Composable function references are currently unsupported; use a composable
-lambda instead. A `Scaffold` API is not available yet.
+lambda instead.
+
+`Scaffold` places optional top and bottom bars around a body that receives the
+remaining viewport height. Bars take their measured height; the body does not
+overlap them. This is NativeKit's basic scaffold, without the Material slots or
+content-padding contract of Jetpack Compose.
 
 `UiScope` and `UiState` are internal implementation types and are unavailable to
 applications. The former receiver-based DSL and compatibility entry points have

@@ -4,11 +4,30 @@ package com.mcal.ui.runtime
 
 import com.mcal.ui.runtime.internal.CompositionBridge
 import kotlinx.coroutines.CoroutineScope
+import kotlin.reflect.typeOf
 
 /** Remembers at the compiler-provided call position; changing a key recalculates the value. */
 @Composable
 public fun <T> remember(vararg keys: Any?, calculation: () -> T): T =
     CompositionBridge.currentScope().compilerRemember(keys.toList(), calculation)
+
+@Composable
+public inline fun <reified T> rememberSaveable(
+    key: String,
+    saver: UiSaver<T>,
+    noinline initial: () -> T,
+): MutableState<T> = rememberSaveableState(key, typeOf<T>(), saver, initial)
+
+@PublishedApi
+internal fun <T> rememberSaveableState(
+    key: String,
+    type: kotlin.reflect.KType,
+    saver: UiSaver<T>,
+    initial: () -> T,
+): MutableState<T> {
+    require(key.isNotBlank()) { "Saved state key must not be blank" }
+    return CompositionBridge.currentScope().rememberSaveableTyped(key, type, saver, initial)
+}
 
 /** Keeps a value current for a long-lived effect without restarting that effect. */
 @Composable

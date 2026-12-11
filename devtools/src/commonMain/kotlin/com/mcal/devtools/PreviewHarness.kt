@@ -38,6 +38,10 @@ public class PreviewHarness private constructor(
         require(width.isFinite() && height.isFinite() && width >= 0f && height >= 0f)
         check(!closed); this.width = width; this.height = height
     }
+    public fun saveState(): String {
+        check(!closed)
+        return checkNotNull(owner.savedStateRegistry).encode()
+    }
     public fun moveLifecycle(state: LifecycleState) { check(!closed); lifecycle.moveTo(state) }
     public fun frame(nanos: Long = 16_666_667, target: UiCanvas = canvas) {
         check(!closed); require(nanos in 0..1_000_000_000)
@@ -111,14 +115,26 @@ public class PreviewHarness private constructor(
         /** Previews ordinary composable content through the same scene entry as SDK windows. */
         public suspend fun create(parent: CoroutineScope, width: Float, height: Float, measurer: UiTextMeasurer? = null,
             content: @Composable () -> Unit): PreviewHarness =
-            createConfigured(parent, width, height, measurer) { it.setComposableContent(content) }
+            createConfigured(parent, width, height, measurer, SavedStateRegistry()) { it.setComposableContent(content) }
+
+        public suspend fun createRestored(
+            parent: CoroutineScope,
+            width: Float,
+            height: Float,
+            savedState: String,
+            measurer: UiTextMeasurer? = null,
+            content: @Composable () -> Unit,
+        ): PreviewHarness =
+            createConfigured(parent, width, height, measurer, SavedStateRegistry.decode(savedState)) {
+                it.setComposableContent(content)
+            }
 
         private suspend fun createConfigured(parent: CoroutineScope, width: Float, height: Float, measurer: UiTextMeasurer?,
-            installContent: (UiScene) -> Unit): PreviewHarness {
+            registry: SavedStateRegistry, installContent: (UiScene) -> Unit): PreviewHarness {
             require(parent.coroutineContext[Job] != null)
             require(width.isFinite() && height.isFinite() && width >= 0f && height >= 0f)
             val lifecycle = Lifecycle()
-            val owner = UiCompositionOwner(lifecycle, parent.coroutineContext, SavedStateRegistry())
+            val owner = UiCompositionOwner(lifecycle, parent.coroutineContext, registry)
             val scene = UiScene(measurer ?: UiTextMeasurer { text, style -> text.length * style.size * .5f })
             try {
                 scene.attachOwner(owner); installContent(scene)
