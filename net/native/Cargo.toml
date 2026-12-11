@@ -7,7 +7,7 @@ publish = false
 license = "MIT"
 
 [lib]
-crate-type = ["rlib", "cdylib", "staticlib"]
+crate-type = ["rlib"]
 
 [dependencies]
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider", "http2", "stream", "socks", "system-proxy", "gzip", "brotli", "deflate"] }

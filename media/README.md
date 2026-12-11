@@ -152,7 +152,14 @@ precision. Immutable `BrowserFiles` Blob inputs use bounded worker-local reads.
 Other sources use asynchronous range callbacks through Asyncify. Worker commands
 have a 30-second watchdog, which terminates the worker on an unresponsive driver.
 
-Build the native library with `media/native/Cargo.toml` and make
+Build the standalone native library explicitly as a dynamic library:
+
+```sh
+cargo rustc --locked --manifest-path media/native/Cargo.toml --release \
+  --lib --crate-type cdylib
+```
+
+For cross builds, add `--target <host-triple>`. Make
 `libnativekit_media.so`, `libnativekit_media.dylib` or `nativekit_media.dll`
 available to the host loader, or build `runtime/Cargo.toml` to embed these ABI
 exports in the shared SDK library. The shared runtime is searched first. Its
