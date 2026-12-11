@@ -21,12 +21,15 @@ should run on multiple NativeKit targets.
 package com.example
 
 import com.mcal.platform.ApplicationWindow
+import com.mcal.platform.ApplicationIdentity
 import com.mcal.platform.NativeKitApplication
 import com.mcal.ui.*
 import com.mcal.ui.runtime.*
 import com.mcal.ui.unit.dp
 
 class HelloApplication : NativeKitApplication {
+    override val identity = ApplicationIdentity("com.example.hello", "hello")
+
     override fun create(window: ApplicationWindow) {
         window.setContent { CounterScreen() }
     }
@@ -48,9 +51,9 @@ private fun CounterScreen() {
 `remember` retains a value at that composable call position. `mutableStateOf`
 creates observable state; reading it during composition and updating it schedules
 the owning UI to refresh. The `getValue` and `setValue` operators used by `by`
-are included by `com.mcal.ui.runtime.*`. `Modifier` is an immutable chain of
-layout and drawing options; start with `Modifier` and add operations such as
-`padding`, `width`, or `fillMaxSize`.
+are included by `com.mcal.ui.runtime.*`. `Modifier` is an immutable layout and
+input description; start with `Modifier` and add operations such as `padding`,
+`width`, or `fillMaxSize`.
 
 ## Identity, state, and effects
 
@@ -94,6 +97,8 @@ the owning UI closes. Keep UI state access on the host UI thread.
 This is NativeKit's composable UI API, not full Jetpack Compose compatibility.
 NativeKit does not promise Compose source, binary, or compiler-plugin parity;
 code depending on arbitrary Compose APIs or compiler behavior may need changes.
+The full ordered element-chain semantics of Compose `Modifier` are not yet
+implemented.
 Composable function references are currently unsupported; use a composable
 lambda instead. A `Scaffold` API is not available yet.
 
