@@ -271,6 +271,8 @@ object NativeRuntimeBuild {
 tasks.register("verifyMingwPeParserFixtures") {
     group="verification"
     doLast {
+        val fixtureRoot=temporaryDir
+        check(fixtureRoot.deleteRecursively() && fixtureRoot.mkdirs()){ "Cannot reset synthetic PE fixtures" }
         fun rejected(block:()->Unit) { check(runCatching(block).isFailure){"Malformed PE fixture unexpectedly accepted"} }
         check(NativeRuntimeBuild.peImports("DLL Name: KERNEL32.dll\n DLL Name: libstdc++-6.dll\n",true)==listOf("kernel32.dll","libstdc++-6.dll"))
         check(NativeRuntimeBuild.windowsSystem("kernel32.dll") && NativeRuntimeBuild.windowsSystem("api-ms-win-core-file-l1-1-0.dll"))
