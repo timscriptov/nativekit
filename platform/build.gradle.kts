@@ -8,6 +8,8 @@ import java.security.MessageDigest
 import java.util.Properties
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
 import org.jetbrains.kotlin.gradle.tasks.CInteropProcess
 import org.gradle.api.publish.tasks.GenerateModuleMetadata
 import groovy.json.JsonSlurper
@@ -368,8 +370,11 @@ kotlin {
             sourceSets.getByName("macosMain").dependsOn(desktop)
         }
     }
-    if (providers.gradleProperty("linuxHostTests").orNull == "true" && targets.findByName("linuxX64") != null) {
-        sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/linuxHostTest/kotlin")
+    if ((providers.gradleProperty("linuxHostTests").orNull == "true" || providers.gradleProperty("linuxGtkHostTests").orNull == "true") && targets.findByName("linuxX64") != null) {
+        val gtkHostTests = providers.gradleProperty("linuxGtkHostTests").orNull == "true"
+        if (providers.gradleProperty("linuxHostTests").orNull == "true")
+            sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/linuxHostTest/kotlin")
+        if (gtkHostTests) sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/linuxGtkHostTest/kotlin")
         val assets = layout.buildDirectory.dir("linux-test-assets")
         val runtimePath=providers.gradleProperty("linuxHostTestRuntime").orNull
         val runtimeSha=providers.gradleProperty("linuxHostTestRuntimeSha256").orNull
@@ -380,7 +385,16 @@ kotlin {
             require(runtimeSha!!.matches(Regex("[0-9a-f]{64}"))) { "linuxHostTestRuntimeSha256 must be a lowercase SHA-256" }
             file.canonicalFile
         }
-        fun hostRuntimeSha(file: java.io.File): String {
+        require(!gtkHostTests || freshRuntime != null) { "GTK host tests require an explicit fresh linuxHostTestRuntime and linuxHostTestRuntimeSha256; published runtime fallback is not accepted" }
+        val helperPath = providers.gradleProperty("linuxGtkHostTestHelper").orNull
+        val helperSha = providers.gradleProperty("linuxGtkHostTestHelperSha256").orNull
+        val freshHelper = if (gtkHostTests) {
+            require(!helperPath.isNullOrBlank() && helperSha != null && helperSha.matches(Regex("[0-9a-f]{64}"))) {
+                "Set linuxGtkHostTestHelper and linuxGtkHostTestHelperSha256 to the fresh GTK/WebKit helper and lowercase SHA-256"
+            }
+            File(helperPath).also { require(it.isAbsolute) { "linuxGtkHostTestHelper must be absolute" } }.canonicalFile
+        } else null
+        fun hostRuntimeSha(file: File): String {
             val digest=MessageDigest.getInstance("SHA-256")
             file.inputStream().buffered().use { input -> val bytes=ByteArray(65536);while(true){val n=input.read(bytes);if(n<0)break;digest.update(bytes,0,n)} }
             return digest.digest().joinToString(""){"%02x".format(it)}
@@ -404,12 +418,37 @@ kotlin {
                 from(providers.provider { rootProject.project(":runtime").tasks.getByName("fetchLinuxX64Runtime")
                     .outputs.files.files.map { rootProject.zipTree(it) } })
             }
+            if (freshHelper != null) {
+                inputs.file(freshHelper).withPropertyName("freshGtkHostHelper").withPathSensitivity(PathSensitivity.NONE)
+                inputs.property("freshGtkHostHelperSha256", helperSha!!)
+                from(freshHelper) { into("lib"); rename { "libnativekit_webview.so" } }
+                doFirst {
+                    check(freshHelper.isFile && freshHelper.length() > 0 && hostRuntimeSha(freshHelper) == helperSha) { "Fresh GTK helper is missing or its SHA-256 differs" }
+                }
+                doLast {
+                    check(hostRuntimeSha(assets.get().asFile.resolve("lib/libnativekit_webview.so")) == helperSha) { "Staged GTK helper SHA-256 mismatch" }
+                }
+            }
             from(rootProject.layout.projectDirectory.dir("text/src/resources"))
         }
         tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
             dependsOn(prepareAssets)
             environment("NATIVEKIT_LINUX_TEST_ASSETS", assets.get().asFile.absolutePath)
             inputs.dir(assets).withPropertyName("linuxHostAssets")
+            if (gtkHostTests && name == "linuxX64Test") {
+                environment("NATIVEKIT_LINUX_GTK_TEST_ENABLED", "1")
+                environment("NATIVEKIT_RUNTIME_LIBRARY", assets.get().asFile.resolve("lib/libnativekit_runtime.so").absolutePath)
+                environment("GDK_BACKEND", "x11")
+                outputs.upToDateWhen { false }
+                doFirst {
+                    // Validate both actual loader inputs again even if the Sync task was up to date.
+                    check(hostRuntimeSha(checkNotNull(freshRuntime)) == runtimeSha &&
+                        hostRuntimeSha(assets.get().asFile.resolve("lib/libnativekit_runtime.so")) == runtimeSha) { "GTK test Root source/stage identity changed" }
+                    check(hostRuntimeSha(checkNotNull(freshHelper)) == helperSha &&
+                        hostRuntimeSha(assets.get().asFile.resolve("lib/libnativekit_webview.so")) == helperSha) { "GTK test helper source/stage identity changed" }
+                    project.delete(layout.buildDirectory.dir("test-results/linuxX64Test"))
+                }
+            }
         }
     }
     if (providers.gradleProperty("browserHostTests").orNull == "true" && targets.findByName("wasmJs") != null) {
@@ -514,5 +553,42 @@ tasks.register("verifyBrowserHostRuntime") {
             }
         }
         check(found == expected) { "Browser host runtime omitted required cases; stale, empty or filtered reports are not success: ${expected - found}" }
+    }
+}
+
+
+// Explicit GTK selection has no SDL/published-runtime fallback. Missing prerequisites are failures.
+val linuxGtkHostGateEnabled = providers.gradleProperty("linuxGtkHostTests").orNull == "true"
+tasks.register("verifyLinuxGtkHostRuntime") {
+    group = "verification"
+    description = "Requires fresh Root/helper identities and actual public GTK/WebKit Kotlin host execution"
+    if (linuxGtkHostGateEnabled && kotlin.targets.findByName("linuxX64") != null) dependsOn("linuxX64Test")
+    doLast {
+        check(linuxGtkHostGateEnabled && kotlin.targets.findByName("linuxX64") != null) { "Enable -PlinuxGtkHostTests=true and linuxX64 with the current DISPLAY and fresh Root/helper inputs" }
+        val execution = tasks.named("linuxX64Test").get().state
+        check(execution.executed && !execution.skipped && execution.failure == null) { "GTK host gate requires a fresh executed test task" }
+        val required = setOf(
+            "GtkTextInputTest.surroundingDeletionOffsetsDoNotSplitSurrogatePairs",
+            "GtkWindowHostTest.publicGtkWindowRendersObservesFramesLoadsWebViewAndJoinsFinalizers")
+        val found = mutableSetOf<String>()
+        var total = 0
+        val parser = DocumentBuilderFactory.newInstance().apply {
+            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            setFeature("http://xml.org/sax/features/external-general-entities", false)
+            setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+        }.newDocumentBuilder()
+        layout.buildDirectory.dir("test-results/linuxX64Test").get().asFile.listFiles { file -> file.extension == "xml" }?.forEach { file ->
+            val cases = parser.parse(file).getElementsByTagName("testcase")
+            for (index in 0 until cases.length) {
+                val node = cases.item(index) as Element
+                total++
+                check(node.getElementsByTagName("failure").length == 0 && node.getElementsByTagName("error").length == 0 && node.getElementsByTagName("skipped").length == 0) { "GTK host runtime test failed or skipped; inspect its current report" }
+                val owner = node.getAttribute("classname").substringAfterLast('.')
+                val name = node.getAttribute("name")
+                for (test in required) if (test.substringBefore('.') == owner &&
+                    (name == test.substringAfter('.') || name.startsWith(test.substringAfter('.') + "["))) found.add(test)
+            }
+        }
+        check(total > 0 && found.containsAll(required)) { "GTK host gate omitted required current cases: ${required - found}" }
     }
 }
