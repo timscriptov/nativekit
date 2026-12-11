@@ -13,7 +13,6 @@ import com.mcal.ui.runtime.mutableStateOf
 import com.mcal.ui.semantics.*
 import com.mcal.ui.text.PasswordVisualTransformation
 import com.mcal.ui.text.TextRange
-import com.mcal.ui.text.VisualTransformation
 import com.mcal.ui.text.input.TextFieldValue
 import kotlinx.browser.document
 import kotlinx.coroutines.test.runTest
@@ -35,9 +34,13 @@ private class EditingApplication(initial: String, private val editorWidth: Float
         window.setContent {
             Column(Modifier.fillMaxSize().padding(20f), gap = 8f) {
                 Text("Browser shaped editor")
-                if (showEditor.value) TextField(editing.value, { editing.value = it },
-                    Modifier.width(editorWidth).height(56f).testTag("editor").semantics { contentDescription = "Document" },
-                    visualTransformation = if (editorPassword.value) PasswordVisualTransformation() else VisualTransformation.None)
+                if (showEditor.value) {
+                    val modifier = Modifier.width(editorWidth).height(56f).testTag("editor")
+                        .semantics { contentDescription = "Document" }
+                    if (editorPassword.value) TextField(editing.value.text, { editing.value = TextFieldValue(it) },
+                        modifier, visualTransformation = PasswordVisualTransformation())
+                    else TextField(editing.value, { editing.value = it }, modifier)
+                }
                 if (showApply.value) Button("apply", "Apply", Modifier.width(160f).height(48f)) { clicks++ }
                 Switch("sound", "Sound", checked.value, Modifier.width(180f).height(48f)) { checked.value = it }
                 Slider("level", "Volume", level.value, 0f..100f, Modifier.width(240f).height(48f)) { level.value = it }
