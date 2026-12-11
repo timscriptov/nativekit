@@ -1,0 +1,22 @@
+{
+  "crate": "rustls-platform-verifier-android",
+  "version": "0.2.0",
+  "registryChecksum": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+  "vcsCommit": "252e25161a91af476cbea620e29d277592d27ec7",
+  "upstreamUrl": "https://github.com/rustls/rustls-platform-verifier/tree/252e25161a91af476cbea620e29d277592d27ec7",
+  "licenseExpression": "MIT OR Apache-2.0",
+  "files": {
+    "LICENSE-APACHE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "LICENSE-MIT": "1c7cf76689c837a68ed8d704994e52a0f2940c087958f860d17f3186afbdcc0c"
+  },
+  "evidence": {
+    "pathInVcs": "android-release-support",
+    "manifestUrl": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/android-release-support/Cargo.toml",
+    "manifestSha256": "e78f460d378e8fbf3cb90e96a249c8d23cd7cfc97e83cd7b95d979472de4adad",
+    "manifestMatchesCargoTomlOrig": true,
+    "licenseUrls": {
+      "LICENSE-APACHE": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/LICENSE-APACHE",
+      "LICENSE-MIT": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/LICENSE-MIT"
+    }
+  }
+}

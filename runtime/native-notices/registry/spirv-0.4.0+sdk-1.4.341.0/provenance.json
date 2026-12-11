@@ -1,0 +1,20 @@
+{
+  "crate": "spirv",
+  "version": "0.4.0+sdk-1.4.341.0",
+  "registryChecksum": "d9571ea910ebd84c86af4b3ed27f9dbdc6ad06f17c5f96146b2b671e2976744f",
+  "vcsCommit": "8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4",
+  "upstreamUrl": "https://github.com/gfx-rs/rspirv/tree/8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4",
+  "licenseExpression": "Apache-2.0",
+  "files": {
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  "evidence": {
+    "pathInVcs": "spirv",
+    "manifestUrl": "https://raw.githubusercontent.com/gfx-rs/rspirv/8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4/spirv/Cargo.toml",
+    "manifestSha256": "4d19e7aaeba0b0dd52eaa00bb592dfc6015813385fc47badcee396c353cc1d61",
+    "manifestMatchesCargoTomlOrig": true,
+    "licenseUrls": {
+      "LICENSE": "https://raw.githubusercontent.com/gfx-rs/rspirv/8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4/LICENSE"
+    }
+  }
+}

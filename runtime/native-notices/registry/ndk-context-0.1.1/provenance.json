@@ -1,0 +1,22 @@
+{
+  "crate": "ndk-context",
+  "version": "0.1.1",
+  "registryChecksum": "27b02d87554356db9e9a873add8782d4ea6e3e58ea071a9adb9a2e8ddb884a8b",
+  "vcsCommit": "10f2ba388fca20f7349996ebae26ccda7a6fda5c",
+  "upstreamUrl": "https://github.com/rust-windowing/android-ndk-rs/tree/10f2ba388fca20f7349996ebae26ccda7a6fda5c",
+  "licenseExpression": "MIT OR Apache-2.0",
+  "files": {
+    "LICENSE-APACHE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "LICENSE-MIT": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
+  },
+  "evidence": {
+    "pathInVcs": "ndk-context",
+    "manifestUrl": "https://raw.githubusercontent.com/rust-windowing/android-ndk-rs/10f2ba388fca20f7349996ebae26ccda7a6fda5c/ndk-context/Cargo.toml",
+    "manifestSha256": "762e72071e7cdb369e564ddb2e11b2e489ec80ddfbd422bba774fae5818cf5c7",
+    "manifestMatchesCargoTomlOrig": true,
+    "licenseUrls": {
+      "LICENSE-APACHE": "https://raw.githubusercontent.com/rust-windowing/android-ndk-rs/10f2ba388fca20f7349996ebae26ccda7a6fda5c/LICENSE-APACHE",
+      "LICENSE-MIT": "https://raw.githubusercontent.com/rust-windowing/android-ndk-rs/10f2ba388fca20f7349996ebae26ccda7a6fda5c/LICENSE-MIT"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "crate": "ndk-sys",
+  "version": "0.6.0+11769913",
+  "registryChecksum": "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873",
+  "vcsCommit": "49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25",
+  "upstreamUrl": "https://github.com/rust-mobile/ndk/tree/49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25",
+  "licenseExpression": "MIT OR Apache-2.0",
+  "files": {
+    "LICENSE-APACHE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "LICENSE-MIT": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
+  },
+  "evidence": {
+    "pathInVcs": "ndk-sys",
+    "manifestUrl": "https://raw.githubusercontent.com/rust-mobile/ndk/49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25/ndk-sys/Cargo.toml",
+    "manifestSha256": "c860c6b92e9c7fb701d0ab8ba09b2ec6f35c78a3c609fcc32e73581b3e230eb1",
+    "manifestMatchesCargoTomlOrig": true,
+    "licenseUrls": {
+      "LICENSE-APACHE": "https://raw.githubusercontent.com/rust-mobile/ndk/49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25/LICENSE-APACHE",
+      "LICENSE-MIT": "https://raw.githubusercontent.com/rust-mobile/ndk/49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25/LICENSE-MIT"
+    }
+  }
+}

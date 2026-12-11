@@ -1,0 +1,22 @@
+{
+  "crate": "yasna",
+  "version": "0.5.2",
+  "registryChecksum": "e17bb3549cc1321ae1296b9cdc2698e2b6cb1992adfa19a8c72e5b7a738f44cd",
+  "vcsCommit": "b7e65f9a4c317494cce2d18ea02b3d6eaaea7985",
+  "upstreamUrl": "https://github.com/qnighy/yasna.rs/tree/b7e65f9a4c317494cce2d18ea02b3d6eaaea7985",
+  "licenseExpression": "MIT OR Apache-2.0",
+  "files": {
+    "LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+    "LICENSE-MIT": "2a7df90e60fd5512b8bca35d3ce90e068f21c52d962855053fd1d9e2e7ca0f16"
+  },
+  "evidence": {
+    "pathInVcs": "",
+    "manifestUrl": "https://raw.githubusercontent.com/qnighy/yasna.rs/b7e65f9a4c317494cce2d18ea02b3d6eaaea7985/Cargo.toml",
+    "manifestSha256": "63bc1c2f1068769c3d95361fc72fc2e81594a12c9a3f2a36712596297745e0fc",
+    "manifestMatchesCargoTomlOrig": true,
+    "licenseUrls": {
+      "LICENSE-APACHE": "https://raw.githubusercontent.com/qnighy/yasna.rs/b7e65f9a4c317494cce2d18ea02b3d6eaaea7985/LICENSE-APACHE",
+      "LICENSE-MIT": "https://raw.githubusercontent.com/qnighy/yasna.rs/b7e65f9a4c317494cce2d18ea02b3d6eaaea7985/LICENSE-MIT"
+    }
+  }
+}

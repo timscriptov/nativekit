@@ -1,0 +1,22 @@
+{
+  "crate": "webrtc",
+  "version": "0.17.3",
+  "registryChecksum": "d1ec22fdd71074f9c11702d5a50e3abe8503a056af0cd63ae0dcd5498f1f54af",
+  "vcsCommit": "a3c3f4dff44f2c935be3535ae94330770cd50dbd",
+  "upstreamUrl": "https://github.com/webrtc-rs/webrtc/tree/a3c3f4dff44f2c935be3535ae94330770cd50dbd",
+  "licenseExpression": "MIT/Apache-2.0",
+  "files": {
+    "LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+    "LICENSE-MIT": "56cc6c08157f4faf70d351b3a7ceac143399d5359a78c180e06dcd0390784f4d"
+  },
+  "evidence": {
+    "pathInVcs": "webrtc",
+    "manifestUrl": "https://raw.githubusercontent.com/webrtc-rs/webrtc/a3c3f4dff44f2c935be3535ae94330770cd50dbd/webrtc/Cargo.toml",
+    "manifestSha256": "dd0636610be4a6c1cfd571799b9c30cce035c49e62542b419ae3db7f4906399e",
+    "manifestMatchesCargoTomlOrig": true,
+    "licenseUrls": {
+      "LICENSE-APACHE": "https://raw.githubusercontent.com/webrtc-rs/webrtc/a3c3f4dff44f2c935be3535ae94330770cd50dbd/LICENSE-APACHE",
+      "LICENSE-MIT": "https://raw.githubusercontent.com/webrtc-rs/webrtc/a3c3f4dff44f2c935be3535ae94330770cd50dbd/LICENSE-MIT"
+    }
+  }
+}

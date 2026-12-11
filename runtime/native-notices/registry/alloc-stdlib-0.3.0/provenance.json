@@ -1,0 +1,20 @@
+{
+  "crate": "alloc-stdlib",
+  "version": "0.3.0",
+  "registryChecksum": "0b5c1865780388bfa186411ab5f247819487fc4864c6e9c3106611fa347586e1",
+  "vcsCommit": "0a81fd6928ea3b33c8cd484aa4575d50ffb98012",
+  "upstreamUrl": "https://github.com/dropbox/rust-alloc-no-stdlib/tree/0a81fd6928ea3b33c8cd484aa4575d50ffb98012",
+  "licenseExpression": "BSD-3-Clause",
+  "files": {
+    "LICENSE": "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
+  },
+  "evidence": {
+    "pathInVcs": "alloc-stdlib",
+    "manifestUrl": "https://raw.githubusercontent.com/dropbox/rust-alloc-no-stdlib/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/alloc-stdlib/Cargo.toml",
+    "manifestSha256": "13c6e8d5ec2e75ae6b66542498e049e1100e71ef25e29ccb9cb083b40d6279ea",
+    "manifestMatchesCargoTomlOrig": true,
+    "licenseUrls": {
+      "LICENSE": "https://raw.githubusercontent.com/dropbox/rust-alloc-no-stdlib/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE"
+    }
+  }
+}

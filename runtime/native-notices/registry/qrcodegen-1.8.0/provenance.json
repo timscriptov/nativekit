@@ -1,0 +1,21 @@
+{
+  "crate": "qrcodegen",
+  "version": "1.8.0",
+  "registryChecksum": "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142",
+  "vcsCommit": "720f62bddb7226106071d4728c292cb1df519ceb",
+  "upstreamUrl": "https://github.com/nayuki/QR-Code-generator/tree/720f62bddb7226106071d4728c292cb1df519ceb",
+  "licenseExpression": "MIT",
+  "files": {
+    "UPSTREAM-LICENSE-SOURCE.rs": "a4546464799faaea27393dd60a24be08349618fb98333decbaf686d4c98ca410"
+  },
+  "evidence": {
+    "pathInVcs": "rust",
+    "manifestUrl": "https://raw.githubusercontent.com/nayuki/QR-Code-generator/720f62bddb7226106071d4728c292cb1df519ceb/rust/Cargo.toml",
+    "manifestSha256": "0b5936041f75559a5e0bab7ccc2d0f844e84dd87163b2a985328cbcef8d0ead5",
+    "manifestMatchesCargoTomlOrig": true,
+    "licenseUrls": {
+      "UPSTREAM-LICENSE-SOURCE.rs": "https://raw.githubusercontent.com/nayuki/QR-Code-generator/720f62bddb7226106071d4728c292cb1df519ceb/rust/src/lib.rs"
+    },
+    "selection": "Exact unmodified upstream source contains the complete MIT permission and copyright notice in its leading comment; it also matches the locked registry archive source."
+  }
+}

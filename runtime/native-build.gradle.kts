@@ -34,6 +34,10 @@ object NativeRuntimeBuild {
                     result["$module/$relative"]=hash(file)
             }
         }
+        listOf("runtime/native-notices", "rhi/native/wasm-notices/registry", "text/native/wasm-notices/registry", "image/native/wasm-notices/registry").forEach { dir ->
+            val base=File(root,dir)
+            if(base.isDirectory)base.walkTopDown().filter(File::isFile).forEach { file -> result[file.relativeTo(root).invariantSeparatorsPath]=hash(file) }
+        }
         result["runtime/native-build.gradle.kts"]=hash(File(root,"runtime/native-build.gradle.kts"))
         return result
     }
@@ -44,6 +48,96 @@ object NativeRuntimeBuild {
     }
     @Suppress("UNCHECKED_CAST") fun json(file:File):Map<String,Any?> = JsonSlurper().parse(file) as Map<String,Any?>
     fun write(file:File, value:Any) {file.parentFile.mkdirs();file.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(value))+"\n")}
+    /** Exact registry attribution; no synthetic SPDX text or unpinned fallbacks. */
+    fun collectNotices(project:org.gradle.api.Project, root:File, pkg:Map<*,*>, destination:File):Map<String,Any?> {
+        val name=pkg["name"] as String;val version=pkg["version"] as String
+        val source=pkg["source"] as? String;val origin=File(pkg["manifest_path"] as String).parentFile.canonicalFile
+        val license=pkg["license"] as? String
+        val licenseFile=(pkg["license_file"] as? String)?.let(::File)
+        fun within(file:File, base:File)=file.canonicalFile.toPath().startsWith(base.canonicalFile.toPath())
+        fun isLicense(file:File):Boolean {val n=file.name.uppercase();return n.startsWith("LICENSE")||n.startsWith("LICENCE")||n.startsWith("COPYING")||file.parentFile.name.equals("LICENSES",ignoreCase=true)}
+        fun isNotice(file:File):Boolean {val n=file.name.uppercase();return isLicense(file)||n.contains("-LICENSE")||n.contains("-LICENCE")||n.startsWith("NOTICE")||n.startsWith("AUTHORS")||n.startsWith("COPYRIGHT")||n.startsWith("PATENTS")}
+        val lock=File(root,"runtime/Cargo.lock").readText().split(Regex("(?m)^\\[\\[package]]\\r?$")).drop(1).map { block ->
+            block.lineSequence().mapNotNull { line -> Regex("^([a-z_]+) = \"([^\"]*)\"$").matchEntire(line)?.destructured?.let { (k,v)->k to v } }.toMap()
+        }
+        var checksum:String?=null;var verifyEvidence:((File)->Unit)?=null;var gitRoot:File?=null
+        if(source!=null && source.startsWith("registry+")) {
+            val entry=lock.single {it["name"]==name&&it["version"]==version&&it["source"]==source}
+            checksum=entry["checksum"]
+            check(checksum?.matches(Regex("[0-9a-f]{64}"))==true){"Missing locked checksum: $name $version"}
+            val registry=origin.parentFile.parentFile.parentFile
+            val archiveFile=File(registry,"cache/${origin.parentFile.name}/$name-$version.crate")
+            check(archiveFile.isFile && archiveFile.length() in 1L..536870912L && hash(archiveFile)==checksum){"Missing or mismatched locked registry archive: $name $version"}
+            val stored=origin.resolve(".cargo-checksum.json")
+            if(stored.isFile) {val packageHash=json(stored)["package"];check(packageHash==checksum){"Registry package checksum mismatch: $name $version"}}
+            fun archiveMatches(file:File) {
+                check(within(file,origin)){"Registry evidence escapes crate: $name $version"}
+                val relative=file.canonicalFile.relativeTo(origin).invariantSeparatorsPath
+                val output=ByteArrayOutputStream()
+                project.exec {commandLine("tar","-xOzf",archiveFile.absolutePath,"$name-$version/$relative");standardOutput=output}
+                check(output.toByteArray().contentEquals(file.readBytes())){"Registry evidence differs from locked archive: $name $version $relative"}
+            }
+            verifyEvidence=::archiveMatches
+        } else if(source!=null && source.startsWith("git+")) {
+            check(lock.count{it["name"]==name&&it["version"]==version&&it["source"]==source}==1){"Missing locked git dependency: $name $version"}
+            val commit=source.substringAfterLast('#')
+            check(commit.matches(Regex("[0-9a-f]{40}"))){"Missing locked git commit: $name $version"}
+            val checkout=File(command(project,listOf("git","-C",origin.absolutePath,"rev-parse","--show-toplevel"))).canonicalFile
+            gitRoot=checkout
+            check(within(origin,checkout) && command(project,listOf("git","-C",checkout.absolutePath,"rev-parse","HEAD"))==commit){"Git dependency revision mismatch: $name $version"}
+            fun gitMatches(file:File) {
+                check(within(file,checkout)){"Git evidence escapes checkout: $name $version"}
+                val relative=file.canonicalFile.relativeTo(checkout).invariantSeparatorsPath;val out=ByteArrayOutputStream()
+                project.exec{commandLine("git","-C",checkout.absolutePath,"show","$commit:$relative");standardOutput=out}
+                check(out.toByteArray().contentEquals(file.readBytes())){"Git evidence differs from locked commit: $name $version $relative"}
+            }
+            verifyEvidence=::gitMatches
+        } else check(source==null){"Unsupported dependency source: $name $version"}
+        verifyEvidence?.invoke(File(pkg["manifest_path"] as String))
+        if(source?.startsWith("registry+")==true)origin.resolve(".cargo_vcs_info.json").takeIf(File::isFile)?.let{verifyEvidence?.invoke(it)}
+        val candidates=origin.walkTopDown().maxDepth(3).filter{it.isFile&&isNotice(it)}.toMutableSet()
+        fun isPrimary(file:File)=file==licenseFile || (isLicense(file) && (file.parentFile.canonicalFile==origin || file.parentFile.parentFile?.canonicalFile==origin && file.parentFile.name.equals("LICENSES",ignoreCase=true) || gitRoot!=null && file.parentFile.canonicalFile==gitRoot!!.canonicalFile || source==null && file.canonicalFile==File(root,"LICENSE").canonicalFile))
+        if(licenseFile!=null) {
+            val allowed=if(source==null)root else origin
+            check(licenseFile.isFile && within(licenseFile,allowed)){"Invalid license_file: $name $version"}
+            candidates.add(licenseFile)
+        }
+        if(candidates.none(::isPrimary)) gitRoot?.listFiles()?.filter { it.isFile&&isNotice(it) }?.let(candidates::addAll)
+        if(candidates.none(::isPrimary) && source==null && name.startsWith("nativekit-") && license=="MIT") candidates.add(File(root,"LICENSE"))
+        var supplied:File?=null
+        if(candidates.none(::isPrimary)) {
+            val dirs=listOf("runtime/native-notices/registry","rhi/native/wasm-notices/registry","text/native/wasm-notices/registry","image/native/wasm-notices/registry")
+            val supplement=dirs.map{File(root,it)}.mapNotNull { base ->
+                val candidate=File(base,"$name-$version");val proof=candidate.resolve("provenance.json")
+                if(!proof.isFile)null else {
+                    check(within(base,root)&&within(candidate,base)&&within(proof,candidate)&&proof.length() in 1L..1048576L){"Unsafe notice provenance: $name $version"}
+                    candidate
+                }
+            }.firstOrNull() ?: error("Missing license evidence for compiled dependency $name $version")
+            check(source?.startsWith("registry+")==true){"Supplement requires registry source: $name $version"}
+            supplied=supplement
+            val proof=json(supplement.resolve("provenance.json"));val vcs=json(origin.resolve(".cargo_vcs_info.json"));val commit=(vcs["git"] as? Map<*,*>)?.get("sha1")
+            check(proof["crate"]==name&&proof["version"]==version&&proof["licenseExpression"]==license&&proof["registryChecksum"]==checksum&&proof["vcsCommit"]==commit&&commit is String&&commit.matches(Regex("[0-9a-f]{40}"))&&(proof["upstreamUrl"] as? String)?.let{it.startsWith("https://")&&it.contains(commit)}==true){"Invalid notice provenance: $name $version"}
+            val files=proof["files"] as? Map<*,*> ?: error("Missing notice hashes: $name $version")
+            check(files.isNotEmpty() && files.size<=256){ "Invalid notice inventory size: $name $version" }
+            files.forEach { (relative,expected)->
+                check(relative is String && relative.isNotBlank() && !File(relative).isAbsolute && relative.split('/','\\').none{it.isEmpty()||it=="."||it==".."} && expected is String && expected.matches(Regex("[0-9a-f]{64}"))){"Invalid notice path: $name $version"}
+                val file=supplement.resolve(relative);check(file.isFile&&file.length() in 1L..16777216L&&within(file,supplement)&&hash(file)==expected){"Notice hash mismatch: $name $version"}
+                file.copyTo(destination.resolve("upstream/$relative").also{it.parentFile.mkdirs()})
+            }
+            supplement.resolve("provenance.json").copyTo(destination.resolve("upstream/provenance.json").also{it.parentFile.mkdirs()})
+        }
+        check(!license.isNullOrBlank() || licenseFile!=null){"Missing license declaration: $name $version"}
+        check(candidates.size<=1024){"Excess dependency notices: $name $version"}
+        candidates.sortedBy{it.path}.forEach { file ->
+            check(file.length() in 1L..16777216L){"Invalid dependency notice size: $name $version"}
+            check(within(file, if(source==null)root else gitRoot?:origin)){"Notice path escapes source: $name $version"}
+            verifyEvidence?.invoke(file)
+            val relative=when {within(file,origin)->file.canonicalFile.relativeTo(origin).invariantSeparatorsPath;gitRoot!=null->"repository/"+file.canonicalFile.relativeTo(gitRoot!!.canonicalFile).invariantSeparatorsPath;else->"workspace/"+file.canonicalFile.relativeTo(root.canonicalFile).invariantSeparatorsPath}
+            file.copyTo(destination.resolve(relative).also{it.parentFile.mkdirs()})
+        }
+        return mapOf("name" to name,"version" to version,"license" to license,"licenseFile" to licenseFile?.name,"authors" to pkg["authors"],"source" to (source?:"SDK source"),"registryChecksum" to checksum,"supplement" to (supplied!=null))
+    }
     fun fileNames(t:Target)=when(t.kind){"ios"->listOf("libnativekit_runtime.a");"macos"->listOf("libnativekit_runtime.a","libnativekit_runtime.dylib");"windows"->listOf("nativekit_runtime.dll");else->listOf("libnativekit_runtime.so")}
 }
 
@@ -181,13 +275,7 @@ NativeRuntimeBuild.targets.forEach { target ->
             val notices=mutableListOf<Map<String,Any?>>()
             packages.map{it as Map<*,*>}.filter{it["id"] in compiled}.sortedBy{it["name"].toString()+it["version"].toString()}.forEach { pkg ->
                 val name=pkg["name"] as String;val version=pkg["version"] as String
-                val origin=File(pkg["manifest_path"] as String).parentFile
-                val license=pkg["license"] as? String
-                val found=origin.walkTopDown().maxDepth(3).filter{it.isFile && it.name.uppercase().let{n->n.startsWith("LICENSE")||n.startsWith("COPYING")||n.startsWith("NOTICE")}}.toList()
-                val files=if(found.isEmpty() && pkg["source"]==null && name.startsWith("nativekit-") && license=="MIT")listOf(File(root,"LICENSE")) else found
-                check(!license.isNullOrBlank() && files.isNotEmpty()){ "Missing license evidence for compiled dependency $name $version" }
-                files.forEach { file -> val relative=if(file==File(root,"LICENSE"))"LICENSE" else file.relativeTo(origin).invariantSeparatorsPath;val dest=staged.resolve("licenses/crates/$name-$version/$relative");dest.parentFile.mkdirs();file.copyTo(dest,overwrite=true) }
-                notices+=mapOf("name" to name,"version" to version,"license" to license,"source" to (pkg["source"] ?: "SDK source"))
+                notices+=NativeRuntimeBuild.collectNotices(project,root,pkg,staged.resolve("licenses/crates/$name-$version"))
             }
             if(target.android && (inspection["dependencies"] as List<*>).contains("libc++_shared.so")) {
                 val ndk=File(info["ndk"] as? String ?: error("Missing Android NDK provenance"))
