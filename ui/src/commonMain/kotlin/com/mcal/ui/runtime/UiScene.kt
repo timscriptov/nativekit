@@ -500,6 +500,12 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         )
     private var animationTime = 0f
 
+    /** Application-style content; composable calls are grouped by the NativeKit compiler. */
+    @OptIn(com.mcal.ui.InternalUiApi::class)
+    public fun setComposableContent(content: @Composable () -> Unit) {
+        setContent { com.mcal.ui.runtime.internal.CompositionBridge.invokeContent(content) }
+    }
+
     public fun setContent(content: UiScope.() -> Unit) {
         check(!closed) { "Scene is closed" }
         this.content = content
