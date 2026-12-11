@@ -19,6 +19,7 @@ public class CompositionGroupToken internal constructor(
 internal class CompositionThreadState {
     var scope: UiScope? = null
     val groups = ArrayList<CompositionGroupToken>()
+    var readObserver: ((com.mcal.ui.runtime.UiState<*>) -> Unit)? = null
 }
 
 internal expect fun compositionThreadState(): CompositionThreadState

@@ -24,6 +24,7 @@ import kotlin.reflect.typeOf
  */
 @Suppress("FunctionName")
 @UiDsl
+@InternalUiApi
 public class UiScope
 internal constructor(
     private val scene: UiScene,

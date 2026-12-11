@@ -1,3 +1,5 @@
+@file:OptIn(com.mcal.ui.InternalUiApi::class)
+
 package com.mcal.ui.runtime
 
 import com.mcal.ui.UiScope
@@ -43,6 +45,7 @@ import kotlin.math.sin
 /**
  * Single-owner retained runtime. No per-frame composition, layout, text measurement, or GPU calls.
  */
+@com.mcal.ui.InternalUiApi
 public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInput? = null) : AutoCloseable, AsyncCloseable {
     private class NativeEntry(val surface: com.mcal.ui.NativeSurface, var observation: AutoCloseable? = null)
     private val nativeSurfaces = LinkedHashMap<String, NativeEntry>()

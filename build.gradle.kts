@@ -17,6 +17,9 @@ require(requested.isNotEmpty() && requested.all { it in supported || it == "all"
 }
 val selected = if ("all" in requested) supported else requested
 
+// SDK builds use the compiler produced from this checkout, without a published compiler artifact.
+val uiCompilerProjects = setOf("ui", "ui-renderer", "platform", "devtools", "image-editor", "image-ui", "webview", "browser")
+
 allprojects {
     group = "com.github.timscriptov.nativekit"
     version = providers.gradleProperty("releaseVersion").orElse(providers.environmentVariable("VERSION")).orElse("0.1.0-SNAPSHOT").get()
@@ -43,6 +46,23 @@ subprojects {
             }
             applyDefaultHierarchyTemplate()
             sourceSets.getByName("commonTest").dependencies { implementation(kotlin("test")) }
+            if (project.name in uiCompilerProjects) {
+                sourceSets.configureEach { languageSettings.optIn("com.mcal.ui.InternalUiApi") }
+                val compilerJar = rootProject.project(":ui-compiler").layout.buildDirectory
+                    .file("libs/ui-compiler-${rootProject.version}.jar")
+                targets.configureEach {
+                    compilations.configureEach {
+                        compileTaskProvider.configure {
+                            dependsOn(":ui-compiler:jar")
+                            compilerOptions.freeCompilerArgs.addAll(compilerJar.map { file ->
+                                listOf("-Xplugin=${file.asFile.absolutePath}",
+                                    "-P", "plugin:com.mcal.nativekit.ui.compiler:source-root=${project.projectDir.canonicalPath}",
+                                    "-P", "plugin:com.mcal.nativekit.ui.compiler:module-key=${project.group}:${project.name}")
+                            })
+                        }
+                    }
+                }
+            }
             targets.withType<KotlinNativeTarget>().configureEach {
                 compilations.configureEach { compilerOptions.options.optIn.add("kotlinx.cinterop.ExperimentalForeignApi") }
             }

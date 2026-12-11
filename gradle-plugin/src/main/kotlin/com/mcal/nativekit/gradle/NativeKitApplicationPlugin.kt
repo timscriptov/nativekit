@@ -63,6 +63,7 @@ internal fun nativeKitVersion(): String = Properties().apply {
 public class NativeKitBasePlugin : Plugin<Project> {
     override fun apply(project: Project): Unit = with(project) {
         pluginManager.apply("org.jetbrains.kotlin.multiplatform")
+        pluginManager.apply(NativeKitUiCompilerPlugin::class.java)
         val extension = extensions.create("nativekit", NativeKitApplicationExtension::class.java)
         extension.applicationId.convention("com.example.nativekit")
         extension.label.convention("NativeKit")
