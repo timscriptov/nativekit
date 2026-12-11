@@ -53,6 +53,36 @@ class WaylandRunnerTest(unittest.TestCase):
         with patch.object(pathlib.Path, 'is_socket', return_value=False):
             with self.assertRaises(RuntimeError): module.validate_parent_display(':10')
 
+    def test_kotlin_reports_require_both_fresh_cases_without_skips(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory).resolve() / 'platform/test-results/linuxX64Test'
+            path.mkdir(parents=True)
+            report = path / 'TEST-gtk.xml'
+            input_case = '<testcase classname="com.mcal.GtkTextInputTest" name="surroundingDeletionOffsetsDoNotSplitSurrogatePairs"/>'
+            window_case = '<testcase classname="com.mcal.GtkWindowHostTest" name="publicGtkWindowRendersObservesFramesLoadsWebViewAndJoinsFinalizers"/>'
+            report.write_text('<testsuite>' + input_case + window_case + '</testsuite>')
+            self.assertEqual(set(module.verify_kotlin_xml(path, 1)), module.KOTLIN_TESTS)
+            with self.assertRaises(RuntimeError): module.verify_kotlin_xml(path, report.stat().st_mtime + 10)
+            report.write_text('<testsuite>' + input_case + window_case + window_case + '</testsuite>')
+            with self.assertRaises(RuntimeError): module.verify_kotlin_xml(path, 1)
+            report.write_text('<testsuite>' + input_case + window_case.replace('/>', '><skipped/></testcase>') + '</testsuite>')
+            with self.assertRaises(RuntimeError): module.verify_kotlin_xml(path, 1)
+            report.write_text('<!DOCTYPE testsuite><testsuite/>')
+            with self.assertRaises(RuntimeError): module.verify_kotlin_xml(path, 1)
+            marker = path / 'keep.txt'; marker.write_text('keep')
+            module.clear_kotlin_xml(path)
+            self.assertFalse(report.exists()); self.assertTrue(marker.exists())
+
+    def test_kotlin_report_cleanup_rejects_unrelated_or_symlink_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory).resolve()
+            with self.assertRaises(RuntimeError): module.clear_kotlin_xml(root / 'unrelated')
+            path = root / 'platform/test-results/linuxX64Test'; path.mkdir(parents=True)
+            target = root / 'original'; target.write_text('keep')
+            (path / 'TEST-link.xml').symlink_to(target)
+            with self.assertRaises(RuntimeError): module.clear_kotlin_xml(path)
+            self.assertEqual(target.read_text(), 'keep')
+
     def test_compositor_death_aborts_test_wait(self):
         process = SimpleNamespace(poll=lambda: None)
         compositor = SimpleNamespace(poll=lambda: 1)

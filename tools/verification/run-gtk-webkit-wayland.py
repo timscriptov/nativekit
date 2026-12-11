@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import xml.etree.ElementTree as ET
 
 HERE = pathlib.Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('gtk_webkit_prerequisites', HERE / 'gtk-webkit-prerequisites.py')
@@ -74,8 +75,8 @@ def validate_binary(path, expected, since):
 
 
 class Capture:
-    def __init__(self, process, path):
-        self.process, self.path, self.overflow, self.error = process, path, False, None
+    def __init__(self, process, path, limit=MAX_LOG):
+        self.process, self.path, self.overflow, self.error, self.limit = process, path, False, None, limit
         self.output = path.open('xb')
         self.thread = threading.Thread(target=self.drain, daemon=True); self.thread.start()
     def drain(self):
@@ -83,7 +84,7 @@ class Capture:
         try:
             with self.output as output:
                 for data in iter(lambda: self.process.stdout.read(65536), b''):
-                    left = MAX_LOG - used
+                    left = self.limit - used
                     if len(data) > left: self.overflow = True
                     if left > 0: output.write(data[:left]); used += min(len(data), left)
         except BaseException as error:
@@ -148,13 +149,65 @@ def wait_socket(process, path):
     raise RuntimeError('Weston Wayland socket readiness timed out')
 
 
-def wait_tests(process, weston):
-    deadline = time.monotonic() + 300
+def wait_tests(process, weston, seconds=300, label='C ABI'):
+    deadline = time.monotonic() + seconds
     while process.poll() is None:
         if weston.poll() is not None: raise RuntimeError('Weston exited during C ABI tests')
-        if time.monotonic() >= deadline: raise RuntimeError('Wayland C ABI test deadline exceeded')
+        if time.monotonic() >= deadline: raise RuntimeError('Wayland ' + label + ' test deadline exceeded')
         time.sleep(.1)
     return process.returncode
+
+
+KOTLIN_TESTS = {
+    'GtkTextInputTest.surroundingDeletionOffsetsDoNotSplitSurrogatePairs',
+    'GtkWindowHostTest.publicGtkWindowRendersObservesFramesLoadsWebViewAndJoinsFinalizers',
+}
+
+
+def kotlin_xml_directory(path):
+    if not path.is_absolute() or path.is_symlink() or path.resolve() != path:
+        raise RuntimeError('Kotlin XML directory must be an absolute non-symlink path')
+    if path.name != 'linuxX64Test' or path.parent.name != 'test-results' or not (
+        path.parent.parent.name == 'platform' or
+        path.parent.parent.name == 'build' and path.parent.parent.parent.name == 'platform'):
+        raise RuntimeError('Kotlin XML directory must be the platform linuxX64Test results directory')
+    return path
+
+
+def clear_kotlin_xml(path):
+    path = kotlin_xml_directory(path)
+    path.mkdir(parents=True, exist_ok=True)
+    for file in path.glob('*.xml'):
+        if file.is_symlink() or not file.is_file() or not file.name.startswith('TEST-'):
+            raise RuntimeError('Unsafe or unexpected Kotlin test report')
+        file.unlink()
+
+
+def verify_kotlin_xml(path, started):
+    path = kotlin_xml_directory(path)
+    files = sorted(path.glob('*.xml'))
+    if not files or len(files) > 1024: raise RuntimeError('Kotlin GTK XML reports are missing or excessive')
+    found = set(); total = 0; total_bytes = 0
+    for file in files:
+        if file.is_symlink() or not file.is_file() or not file.name.startswith('TEST-') or file.stat().st_mtime < started or not 0 < file.stat().st_size <= 4 * 1024 * 1024:
+            raise RuntimeError('Kotlin GTK XML report is unsafe, stale or oversized')
+        total_bytes += file.stat().st_size
+        if total_bytes > 16 * 1024 * 1024: raise RuntimeError('Kotlin GTK XML reports exceed their byte budget')
+        data = file.read_bytes()
+        if b'<!DOCTYPE' in data.upper() or b'<!ENTITY' in data.upper(): raise RuntimeError('Unsafe Kotlin GTK XML declaration')
+        for case in ET.fromstring(data).iter('testcase'):
+            total += 1
+            if total > 10000 or case.attrib.get('status') in ('notrun', 'disabled') or any(case.find(tag) is not None for tag in ('failure', 'error', 'skipped')):
+                raise RuntimeError('Kotlin GTK host case failed, skipped or exceeds its bound')
+            owner = case.attrib.get('classname', '').rsplit('.', 1)[-1]
+            name = case.attrib.get('name', '')
+            for expected in KOTLIN_TESTS:
+                cls, method = expected.split('.', 1)
+                if owner == cls and (name == method or name.startswith(method + '[')):
+                    if expected in found: raise RuntimeError('Duplicate required Kotlin GTK case')
+                    found.add(expected)
+    if found != KOTLIN_TESTS: raise RuntimeError('Kotlin GTK host report omitted required cases')
+    return sorted(found)
 
 
 def main():
@@ -165,15 +218,20 @@ def main():
         parser.add_argument('--' + option, required=True)
     parser.add_argument('--built-not-before', type=float, required=True)
     parser.add_argument('--parent-display', required=True, help='Local Unix X11 display for Weston only')
+    parser.add_argument('--kotlin-script', type=pathlib.Path, help='Reviewed Kotlin GTK gate shell script')
+    parser.add_argument('--kotlin-sha256', help='SHA256 of reviewed Kotlin gate script')
+    parser.add_argument('--kotlin-xml-dir', type=pathlib.Path, help='Platform linuxX64Test XML results directory')
     args = parser.parse_args()
     if not args.report.is_absolute(): raise RuntimeError('Gate report path must be absolute')
     report = args.report
     paths = {name: pathlib.Path(str(report) + suffix) for name, suffix in [('weston', '.weston.log'), ('ctest', '.ctest.log'), ('junit', '.junit.xml')]}
+    kotlin_requested = any(value is not None for value in (args.kotlin_script, args.kotlin_sha256, args.kotlin_xml_dir))
+    if kotlin_requested: paths['kotlin'] = pathlib.Path(str(report) + '.kotlin.log')
     if report.exists() or report.is_symlink() or any(p.exists() or p.is_symlink() for p in paths.values()):
         raise RuntimeError('Gate report paths must be fresh')
     report.parent.mkdir(parents=True, exist_ok=True)
     record = {'status': 'failed', 'backend': 'X11-hosted Weston/pixman', 'scope': 'real Wayland clients; not physical DRM/GPU', 'tests': [], 'started': time.time()}
-    weston = ctest = weston_log = ctest_log = runtime_dir = None
+    weston = ctest = kotlin = weston_log = ctest_log = kotlin_log = runtime_dir = None
     interrupted = {}
     def interrupt(number, _frame): raise InterruptedError('Signal ' + str(number))
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP): interrupted[number] = signal.signal(number, interrupt)
@@ -183,6 +241,12 @@ def main():
             raise RuntimeError('All gate paths must be absolute')
         root = args.source_root.resolve(strict=True); build = args.build_dir.resolve(strict=True)
         if args.built_not_before <= 0 or args.built_not_before > time.time(): raise RuntimeError('Invalid fresh build timestamp')
+        if kotlin_requested:
+            if args.kotlin_script is None or args.kotlin_sha256 is None or args.kotlin_xml_dir is None or args.kotlin_script.suffix != '.sh':
+                raise RuntimeError('Kotlin payload requires a .sh script, SHA256 and XML results directory')
+            validate_binary(args.kotlin_script, args.kotlin_sha256, 1)
+            kotlin_xml_directory(args.kotlin_xml_dir)
+            record['kotlinScript'] = {'path': str(args.kotlin_script), 'sha256': args.kotlin_sha256}
         record['sources'] = validate_sources(root, args.source_manifest)
         cache = set((build / 'CMakeCache.txt').read_text().splitlines())
         if 'NATIVEKIT_WEBVIEW_TESTS:BOOL=ON' not in cache or 'CMAKE_HOME_DIRECTORY:INTERNAL=' + str(root / 'webview/native') not in cache:
@@ -216,9 +280,26 @@ def main():
             '-R', '^(webview_gtk_integration|gtk_host_integration)$'], env=env, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         ctest_log = Capture(ctest, paths['ctest']); code = wait_tests(ctest, weston)
+        stop_group(ctest); ctest = None
+        ctest_log.finish(); ctest_log = None
         with contextlib.redirect_stdout(io.StringIO()):
             prereq.check_report(paths['junit'], code, record['started'])
         if weston.poll() is not None: raise RuntimeError('Weston exited before test completion')
+        if kotlin_requested:
+            clear_kotlin_xml(args.kotlin_xml_dir)
+            validate_binary(args.kotlin_script, args.kotlin_sha256, 1)
+            kotlin_started = time.time()
+            kotlin = subprocess.Popen(['/bin/bash', str(args.kotlin_script)], cwd=root, env=env,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+            kotlin_log = Capture(kotlin, paths['kotlin'], limit=16 * 1024 * 1024)
+            kotlin_code = wait_tests(kotlin, weston, seconds=600, label='Kotlin GTK')
+            stop_group(kotlin); kotlin = None
+            kotlin_log.finish(); kotlin_log = None
+            if kotlin_code != 0: raise RuntimeError('Kotlin GTK payload failed')
+            if weston.poll() is not None: raise RuntimeError('Weston exited during Kotlin GTK gate')
+            validate_binary(args.kotlin_script, args.kotlin_sha256, 1)
+            record['kotlinTests'] = verify_kotlin_xml(args.kotlin_xml_dir, kotlin_started)
+            record['kotlinXml'] = {file.name: sha(file) for file in sorted(args.kotlin_xml_dir.glob('*.xml'))}
         for path, digest in binaries.values(): validate_binary(path, digest, args.built_not_before)
         validate_sources(root, args.source_manifest)
         record.update(status='passed', tests=sorted(prereq.TESTS))
@@ -226,10 +307,10 @@ def main():
         record.update(status='failed', error=type(error).__name__ + ': ' + str(error)[:512])
     finally:
         for number in interrupted: signal.signal(number, signal.SIG_IGN)
-        for process in (ctest, weston):
+        for process in (kotlin, ctest, weston):
             try: stop_group(process)
             except BaseException as error: record.update(status='failed', cleanupError=type(error).__name__)
-        for capture in (ctest_log, weston_log):
+        for capture in (kotlin_log, ctest_log, weston_log):
             if capture:
                 try: capture.finish()
                 except BaseException as error: record.update(status='failed', logError=type(error).__name__)

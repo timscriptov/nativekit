@@ -139,3 +139,28 @@ timestamps establish the selected inputs and freshness, not by themselves a
 cryptographic proof of the compiler invocation; retain the canonical build
 receipt as that separate evidence. Report paths must not already exist. The
 separate pure test `test_run_gtk_webkit_wayland.py` uses synthetic files only.
+
+To additionally run the public Kotlin GTK host gate under the **same** Weston,
+add all three arguments to the command above:
+
+```text
+--kotlin-script /absolute/reviewed-gtk-wayland-gate.sh
+--kotlin-sha256 REVIEWED_SCRIPT_SHA256
+--kotlin-xml-dir /absolute/path/to/platform/test-results/linuxX64Test
+```
+
+The reviewed script is run once with `/bin/bash` and the SDK root as its working
+directory after both C ABI tests pass. It must invoke the SDK's own
+`:platform:verifyLinuxGtkHostRuntime` gate with `--no-daemon`,
+`-PlinuxGtkHostTests=true`, `-PlinuxGtkHostTestBackend=wayland`, and the
+separately pinned fresh Root/helper inputs. It inherits the private `XDG_RUNTIME_DIR`/`WAYLAND_DISPLAY`, receives
+`GDK_BACKEND=wayland`, and has no `DISPLAY`; no second Weston is started. The
+script hash is checked before and after the payload. Its output is captured in
+a separate bounded `.kotlin.log` and the payload has a 600-second deadline.
+The runner deletes only old `TEST-*.xml` files in the explicitly supplied,
+validated platform results directory before the payload, then requires a zero
+exit and fresh XML containing both required GTK host cases without any failed
+or skipped testcase. The JSON result includes `kotlinTests` only after that
+check; an error or missing report remains a failed gate. The `.sh` payload and
+its hash are controlled by the caller; this runner does not invent Gradle flags
+or replace the platform gate's own checks.
