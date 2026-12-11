@@ -1,9 +1,13 @@
+@file:OptIn(com.mcal.ui.InternalUiApi::class)
+
 package com.mcal.devtools
 
 import com.mcal.lifecycle.Lifecycle
 import com.mcal.lifecycle.LifecycleState
 import com.mcal.savedstate.SavedStateRegistry
 import com.mcal.ui.UiScope
+import com.mcal.ui.InternalUiApi
+import com.mcal.ui.runtime.Composable
 import com.mcal.ui.input.UiInputMode
 import com.mcal.ui.render.UiTextMeasurer
 import com.mcal.ui.render.UiCanvas
@@ -105,15 +109,26 @@ public class PreviewHarness private constructor(
         Unit
     }
     public companion object {
+        /** Previews ordinary composable content through the same scene entry as SDK windows. */
         public suspend fun create(parent: CoroutineScope, width: Float, height: Float, measurer: UiTextMeasurer? = null,
-            content: UiScope.() -> Unit): PreviewHarness {
+            content: @Composable () -> Unit): PreviewHarness =
+            createConfigured(parent, width, height, measurer) { it.setComposableContent(content) }
+
+        /** SDK test/host SPI for the legacy retained-tree DSL; applications use [create]. */
+        @InternalUiApi
+        public suspend fun createWithScope(parent: CoroutineScope, width: Float, height: Float, measurer: UiTextMeasurer? = null,
+            content: UiScope.() -> Unit): PreviewHarness =
+            createConfigured(parent, width, height, measurer) { it.setContent(content) }
+
+        private suspend fun createConfigured(parent: CoroutineScope, width: Float, height: Float, measurer: UiTextMeasurer?,
+            installContent: (UiScene) -> Unit): PreviewHarness {
             require(parent.coroutineContext[Job] != null)
             require(width.isFinite() && height.isFinite() && width >= 0f && height >= 0f)
             val lifecycle = Lifecycle()
             val owner = UiCompositionOwner(lifecycle, parent.coroutineContext, SavedStateRegistry())
             val scene = UiScene(measurer ?: UiTextMeasurer { text, style -> text.length * style.size * .5f })
             try {
-                scene.attachOwner(owner); scene.setContent(content)
+                scene.attachOwner(owner); installContent(scene)
                 lifecycle.moveTo(LifecycleState.Created); lifecycle.moveTo(LifecycleState.Started); lifecycle.moveTo(LifecycleState.Resumed)
                 currentCoroutineContext().ensureActive()
                 return PreviewHarness(scene, lifecycle, RecordingCanvas(), owner, measurer == null, width, height)

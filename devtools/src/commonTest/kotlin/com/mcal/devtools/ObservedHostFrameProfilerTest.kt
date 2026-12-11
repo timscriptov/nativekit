@@ -1,3 +1,5 @@
+@file:OptIn(com.mcal.ui.InternalUiApi::class)
+
 package com.mcal.devtools
 
 import com.mcal.rhi.GraphicsCacheDiagnostics
@@ -20,7 +22,7 @@ class ObservedHostFrameProfilerTest {
     }
 
     @Test fun observesRealScenePhasesInsetsIdleAndRecoveredGraphicsWithoutDrivingWork() = runTest {
-        val preview = PreviewHarness.create(this, 240f, 160f) { Text("observed") }
+        val preview = PreviewHarness.createWithScope(this, 240f, 160f) { Text("observed") }
         val ticks = ArrayDeque(listOf(0L, 0L, 11L, 111L, 118L, 168L, 200L, 225L, 300L, 310L, 317L, 330L))
         val profiler = FrameProfiler(2) { ticks.removeFirst() }
         val oldGraphics = Metrics(1); val newGraphics = Metrics(2)
@@ -61,7 +63,7 @@ class ObservedHostFrameProfilerTest {
     }
 
     @Test fun originalHostExceptionsAbortObservationsWithoutDetachingTheHealthyProfiler() = runTest {
-        val preview = PreviewHarness.create(this, 120f, 80f) { Text("observed") }
+        val preview = PreviewHarness.createWithScope(this, 120f, 80f) { Text("observed") }
         var now = 0L
         val profiler = FrameProfiler(4) { now++ }
         val failures = mutableListOf<Throwable>()
@@ -87,7 +89,7 @@ class ObservedHostFrameProfilerTest {
     }
 
     @Test fun failingProviderPreservesReporterAndOnlyDetachesItsOwnRegistration() = runTest {
-        val preview = PreviewHarness.create(this, 120f, 80f) { Text("observed") }
+        val preview = PreviewHarness.createWithScope(this, 120f, 80f) { Text("observed") }
         var now = 0L
         val profiler = FrameProfiler(4) { now++ }
         val providerFailure = IllegalStateException("graphics unavailable")
@@ -116,11 +118,11 @@ class ObservedHostFrameProfilerTest {
         try {
             // No frame callback can help this cleanup: every scene closes while idle.
             repeat(17) {
-                val preview = PreviewHarness.create(this, 120f, 80f) { Text("idle") }
+                val preview = PreviewHarness.createWithScope(this, 120f, 80f) { Text("idle") }
                 profiler.observe(preview.scene)
                 preview.closeAndJoin()
             }
-            val preview = PreviewHarness.create(this, 120f, 80f) { Text("active") }
+            val preview = PreviewHarness.createWithScope(this, 120f, 80f) { Text("active") }
             var finishes = 0; var detached = 0
             val handle = profiler.observe(preview.scene)
             val other = preview.scene.observeHostFrames(object : UiHostFrameObserver {

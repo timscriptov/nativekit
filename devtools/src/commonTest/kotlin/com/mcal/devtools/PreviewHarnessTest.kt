@@ -1,3 +1,5 @@
+@file:OptIn(com.mcal.ui.InternalUiApi::class)
+
 package com.mcal.devtools
 
 import com.mcal.ui.Modifier
@@ -12,7 +14,7 @@ import kotlin.test.*
 class PreviewHarnessTest {
     @Test fun inspectorAndInputUseRealSceneAndBoundedEvents() = runTest {
         val label = mutableStateOf("before")
-        val preview = PreviewHarness.create(this, 240f, 120f) {
+        val preview = PreviewHarness.createWithScope(this, 240f, 120f) {
             Button({ label.value = "after" }, Modifier.width(160f).height(48f).testTag("button")) { Text(label.value) }
         }
         val inspector = SceneInspector(preview.scene, eventLimit = 2)
@@ -31,7 +33,7 @@ class PreviewHarnessTest {
         } finally { inspector.close(); preview.closeAndJoin() }
     }
     @Test fun boundedIdleDistinguishesContinuousAnimation() = runTest {
-        val preview = PreviewHarness.create(this, 240f, 120f) { Skeleton(Modifier.width(180f).height(48f)) }
+        val preview = PreviewHarness.createWithScope(this, 240f, 120f) { Skeleton(Modifier.width(180f).height(48f)) }
         try {
             assertEquals(IdleResult.AnimationActive, preview.awaitIdle(maximumFrames = 3))
             preview.scene.theme = preview.scene.theme.copy(motionEnabled = false)
@@ -39,7 +41,7 @@ class PreviewHarnessTest {
         } finally { preview.closeAndJoin() }
     }
     @Test fun closeDestroysLifecycleAndRejectsLateInput() = runTest {
-        val preview = PreviewHarness.create(this, 100f, 100f) { Text("sample") }
+        val preview = PreviewHarness.createWithScope(this, 100f, 100f) { Text("sample") }
         preview.closeAndJoin(); preview.closeAndJoin()
         assertEquals(com.mcal.lifecycle.LifecycleState.Destroyed, preview.lifecycle.state.value)
         assertFailsWith<IllegalStateException> { preview.frame() }

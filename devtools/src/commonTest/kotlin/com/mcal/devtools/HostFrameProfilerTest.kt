@@ -1,3 +1,5 @@
+@file:OptIn(com.mcal.ui.InternalUiApi::class)
+
 package com.mcal.devtools
 
 import com.mcal.rhi.GraphicsCacheDiagnostics
@@ -20,7 +22,7 @@ class HostFrameProfilerTest {
 
     @Test fun splitHostFramesMeasureExistingWorkInsetsSkippedDrawAndBoundedCacheHistory() = runTest {
         val text = mutableStateOf("first")
-        val preview = PreviewHarness.create(this, 240f, 160f) {
+        val preview = PreviewHarness.createWithScope(this, 240f, 160f) {
             Button({}, Modifier.width(80f).height(32f).testTag("button")) { Text(text.value) }
         }
         var now = 0L
@@ -82,7 +84,7 @@ class HostFrameProfilerTest {
     }
 
     @Test fun existingFrameConvenienceKeepsItsElapsedPositionAndAddsAnInsetsOverload() = runTest {
-        val preview = PreviewHarness.create(this, 120f, 80f) { Text("profile") }
+        val preview = PreviewHarness.createWithScope(this, 120f, 80f) { Text("profile") }
         val profiler = FrameProfiler()
         try {
             // Original source signatures: omitted elapsed time and a positional fifth Float.
@@ -100,7 +102,7 @@ class HostFrameProfilerTest {
     }
 
     @Test fun errorsCancellationAndAbandonedHostFramesNeverPublishPartialSamples() = runTest {
-        val preview = PreviewHarness.create(this, 120f, 80f) { Text("profile") }
+        val preview = PreviewHarness.createWithScope(this, 120f, 80f) { Text("profile") }
         val profiler = FrameProfiler()
         val graphics = CacheMetrics()
         try {
@@ -152,7 +154,7 @@ class HostFrameProfilerTest {
     }
 
     @Test fun closeAbortsTheBorrowedFrameEvenDuringAHostPhaseWithoutClosingTheScene() = runTest {
-        val preview = PreviewHarness.create(this, 120f, 80f) { Text("profile") }
+        val preview = PreviewHarness.createWithScope(this, 120f, 80f) { Text("profile") }
         val profiler = FrameProfiler()
         val graphics = CacheMetrics()
         try {
