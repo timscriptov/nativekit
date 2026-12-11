@@ -18,6 +18,12 @@ sourceSets.test {
     java.include("**/NativeKitPermissionQueue.java")
 }
 gradlePlugin {
+    plugins.create("nativeKitUiCompiler") {
+        id = "com.mcal.nativekit.ui"
+        implementationClass = "com.mcal.nativekit.gradle.NativeKitUiCompilerPlugin"
+        displayName = "NativeKit composable UI compiler"
+        description = "K2 composition group instrumentation for NativeKit UI"
+    }
     plugins.create("nativeKitApplication") {
         id = "com.mcal.nativekit.application"
         implementationClass = "com.mcal.nativekit.gradle.NativeKitApplicationPlugin"
