@@ -109,6 +109,23 @@ def stop_group(process):
     except ProcessLookupError: pass
 
 
+def create_runtime():
+    # The canonical runner may inherit a very long TMPDIR; Wayland Unix
+    # socket paths must fit sockaddr_un. This directory holds only small
+    # compositor runtime state, not browser caches or build outputs.
+    return tempfile.TemporaryDirectory(prefix='nativekit-wayland-', dir='/tmp')
+
+
+def wayland_environment(runtime, build, inherited):
+    env = dict(inherited, XDG_RUNTIME_DIR=runtime, WAYLAND_DISPLAY='nativekit-gate',
+               GDK_BACKEND='wayland', XDG_SESSION_TYPE='wayland')
+    for key in ('DISPLAY', 'WAYLAND_SOCKET', 'LD_PRELOAD', 'LD_AUDIT',
+                'WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS', 'WEBKIT_EXEC_PATH'):
+        env.pop(key, None)
+    env['LD_LIBRARY_PATH'] = str(build)
+    return env
+
+
 def wait_socket(process, path):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
@@ -171,13 +188,10 @@ def main():
         if not os.access(args.weston, os.X_OK): raise RuntimeError('Weston is not executable')
         record['binaries'] = {key: {'path': str(path), 'sha256': digest} for key, (path, digest) in binaries.items()}
         record['westonSha256'] = args.weston_sha256
-        runtime_dir = tempfile.TemporaryDirectory(prefix='nativekit-wayland-')
+        runtime_dir = create_runtime()
         runtime = runtime_dir.name
         os.chmod(runtime, 0o700)
-        env = dict(os.environ, XDG_RUNTIME_DIR=runtime, WAYLAND_DISPLAY='nativekit-gate', GDK_BACKEND='wayland', XDG_SESSION_TYPE='wayland')
-        for key in ('DISPLAY', 'WAYLAND_SOCKET', 'LD_PRELOAD', 'LD_AUDIT', 'WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS'):
-            env.pop(key, None)
-        env['LD_LIBRARY_PATH'] = str(build)
+        env = wayland_environment(runtime, build, os.environ)
         for name in ('webview', 'gtk'):
             probe = subprocess.run(['ldd', str(binaries[name][0])], env=env, text=True, capture_output=True, timeout=15, check=True)
             match = re.search(r'^\s*libnativekit_webview\.so\s*=>\s*(.*?)\s+\(0x[0-9a-fA-F]+\)', probe.stdout, re.M)

@@ -31,6 +31,19 @@ class WaylandRunnerTest(unittest.TestCase):
             (root / next(iter(module.SOURCES))).write_text('changed')
             with self.assertRaises(RuntimeError): module.validate_sources(root, manifest)
 
+    def test_short_runtime_directory_and_no_webkit_or_x11_override(self):
+        with patch.object(module.tempfile, 'TemporaryDirectory', return_value=object()) as directory:
+            module.create_runtime()
+            self.assertEqual(directory.call_args.kwargs['dir'], '/tmp')
+        env = module.wayland_environment('/tmp/private', pathlib.Path('/build'), {
+            'TMPDIR': '/long/host/cache', 'DISPLAY': ':10', 'WEBKIT_EXEC_PATH': '/old/helpers',
+            'WAYLAND_SOCKET': '4', 'WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS': '1'})
+        self.assertEqual(env['XDG_RUNTIME_DIR'], '/tmp/private')
+        self.assertEqual(env['GDK_BACKEND'], 'wayland')
+        for key in ('DISPLAY', 'WEBKIT_EXEC_PATH', 'WAYLAND_SOCKET', 'WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS'):
+            self.assertNotIn(key, env)
+        self.assertEqual(env['TMPDIR'], '/long/host/cache')
+
     def test_compositor_death_aborts_test_wait(self):
         process = SimpleNamespace(poll=lambda: None)
         compositor = SimpleNamespace(poll=lambda: 1)
