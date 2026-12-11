@@ -31,22 +31,8 @@ kotlin {
     }
 }
 
-// Browser binaries and their notices are consumed as a versioned resource artifact.
-evaluationDependsOn(":runtime")
-val rendererArchive = project(":runtime").tasks.named("fetchRendererWasmRuntime")
-val unpackRenderer = tasks.register<Sync>("unpackRendererWasmResources") {
-    dependsOn(rendererArchive)
-    from(rendererArchive.map { zipTree(it.outputs.files.singleFile) }) {
-        exclude("nativekit/renderer/**/nativekit-renderer.mjs")
-    }
-    from(layout.projectDirectory.dir("src/wasmJsMain/resources"))
-    into(layout.buildDirectory.dir("wasm-resources"))
-}
-val rendererResources = tasks.register<Jar>("wasmResourcesJar") {
-    dependsOn(unpackRenderer)
-    archiveClassifier.set("wasm-resources")
-    from(unpackRenderer)
-}
+// SDK source artifacts compile the current Renderer; published clients consume this JAR.
+apply(from = "renderer-browser-resources.gradle.kts")
 publishing.publications.withType<MavenPublication>().matching { it.name == "kotlinMultiplatform" }.configureEach {
-    artifact(rendererResources)
+    artifact(tasks.named<Jar>("wasmResourcesJar"))
 }
