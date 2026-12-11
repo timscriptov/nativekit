@@ -350,14 +350,16 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         val composition = ui.compositionCount; val layout = ui.layoutCount
         val animated = ui.needsAnimationFrame || controller?.needsFrame == true || ui.isPointerActive
         val changed = controller?.update(seconds) == true
-        ui.prepare(width / scale, height / scale, UiInsets(dom.insetLeft.toFloat(), dom.insetTop.toFloat(),
-            dom.insetRight.toFloat(), dom.insetBottom.toFloat()))
-        accessibility?.update(ui.semantics()) { request ->
-            ui.performAccessibilityAction(request).also { handled -> if (handled) { forceDraw = true; requestFrame() } }
-        }
-        if (forceDraw || animated || changed || composition != ui.compositionCount || layout != ui.layoutCount) {
-            ui.draw(GraphicsCanvas(graphics.beginFrame(ui.theme.colors.surface), { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), seconds)
-            graphics.present(); forceDraw = graphics.lastFrame != WgpuFrame.Presented
+        ui.withHostFrame {
+            ui.prepare(width / scale, height / scale, UiInsets(dom.insetLeft.toFloat(), dom.insetTop.toFloat(),
+                dom.insetRight.toFloat(), dom.insetBottom.toFloat()))
+            accessibility?.update(ui.semantics()) { request ->
+                ui.performAccessibilityAction(request).also { handled -> if (handled) { forceDraw = true; requestFrame() } }
+            }
+            if (forceDraw || animated || changed || composition != ui.compositionCount || layout != ui.layoutCount) {
+                ui.draw(GraphicsCanvas(graphics.beginFrame(ui.theme.colors.surface), { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), seconds)
+                graphics.present(); forceDraw = graphics.lastFrame != WgpuFrame.Presented
+            }
         }
     }
 }

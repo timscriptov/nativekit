@@ -253,25 +253,27 @@ internal class DesktopWindowHost(private val application: NativeKitApplication, 
         val composition = scene.compositionCount; val layout = scene.layoutCount
         val animated = scene.needsAnimationFrame || scene.isPointerActive || controller?.needsFrame == true
         val changed = controller?.update(seconds) == true
-        scene.prepare(size.first / size.third, size.second / size.third, UiInsets())
-        memScoped {
-            val native = checkNotNull(nativeWindow)
-            val x = alloc<IntVar>(); val y = alloc<IntVar>(); val top = alloc<IntVar>(); val left = alloc<IntVar>()
-            val bottom = alloc<IntVar>(); val right = alloc<IntVar>()
-            sdl.position(native, x.ptr, y.ptr)
-            if (sdl.borders(native, top.ptr, left.ptr, bottom.ptr, right.ptr) != 0) { top.value = 0; left.value = 0 }
-            val coordinateScale = if (checkNotNull(gpu).capabilities.backend == WgpuBackend.Metal) 1f else size.third
-            accessibility?.setWindowMetrics(UiRect((x.value + left.value).toFloat(), (y.value + top.value).toFloat(),
-                logical.first.toFloat(), logical.second.toFloat()), coordinateScale,
-                lifecycle.state.value == LifecycleState.Resumed, screenOriginKnown = screenOriginKnown)
-        }
-        accessibility?.update(scene.semantics()) { request ->
-            scene.performAccessibilityAction(request).also { if (it) forceDraw = true }
-        }
-        if (forceDraw || animated || changed || composition != scene.compositionCount || layout != scene.layoutCount) {
-            scene.draw(GraphicsCanvas(graphics.beginFrame(scene.theme.colors.surface), { window?.resolveImage(it) },
-                scene.theme.colors.surfaceContainer), seconds)
-            graphics.present(); forceDraw = graphics.lastFrame != WgpuFrame.Presented
+        scene.withHostFrame {
+            scene.prepare(size.first / size.third, size.second / size.third, UiInsets())
+            memScoped {
+                val native = checkNotNull(nativeWindow)
+                val x = alloc<IntVar>(); val y = alloc<IntVar>(); val top = alloc<IntVar>(); val left = alloc<IntVar>()
+                val bottom = alloc<IntVar>(); val right = alloc<IntVar>()
+                sdl.position(native, x.ptr, y.ptr)
+                if (sdl.borders(native, top.ptr, left.ptr, bottom.ptr, right.ptr) != 0) { top.value = 0; left.value = 0 }
+                val coordinateScale = if (checkNotNull(gpu).capabilities.backend == WgpuBackend.Metal) 1f else size.third
+                accessibility?.setWindowMetrics(UiRect((x.value + left.value).toFloat(), (y.value + top.value).toFloat(),
+                    logical.first.toFloat(), logical.second.toFloat()), coordinateScale,
+                    lifecycle.state.value == LifecycleState.Resumed, screenOriginKnown = screenOriginKnown)
+            }
+            accessibility?.update(scene.semantics()) { request ->
+                scene.performAccessibilityAction(request).also { if (it) forceDraw = true }
+            }
+            if (forceDraw || animated || changed || composition != scene.compositionCount || layout != scene.layoutCount) {
+                scene.draw(GraphicsCanvas(graphics.beginFrame(scene.theme.colors.surface), { window?.resolveImage(it) },
+                    scene.theme.colors.surfaceContainer), seconds)
+                graphics.present(); forceDraw = graphics.lastFrame != WgpuFrame.Presented
+            }
         }
     }
     private fun closeGraphics(recovering: Boolean = false) {

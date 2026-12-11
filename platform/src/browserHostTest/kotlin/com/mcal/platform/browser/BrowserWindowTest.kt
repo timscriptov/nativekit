@@ -7,6 +7,9 @@ import com.mcal.rhi.WgpuBackend
 import com.mcal.ui.Modifier
 import com.mcal.ui.platform.testTag
 import com.mcal.ui.runtime.mutableStateOf
+import com.mcal.ui.runtime.UiHostFrameObserver
+import com.mcal.ui.runtime.UiHostFrameObservation
+import com.mcal.ui.runtime.UiScene
 import kotlinx.browser.document
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
@@ -110,6 +113,39 @@ private fun noGpuFixture(): NoGpuFixture = js("""{
 }""")
 
 class BrowserWindowTest {
+    @Test fun observedHostFrameFollowsPrepareDrawAndPresent() = runTest {
+        verifyBrowserHostSourceAssets()
+        val foreground = foregroundFixture(); val mount = mount(); val application = Demo()
+        val running = NativeKitBrowser.open(application, BrowserWindowOptions(mount))
+        val frames = mutableListOf<MutableList<String>>()
+        val observer = running.window.scene.observeHostFrames(object : UiHostFrameObserver {
+            override fun beginFrame(scene: UiScene): UiHostFrameObservation {
+                val events = mutableListOf<String>(); frames += events
+                return object : UiHostFrameObservation {
+                    override fun onPrepareStart() { events += "prepareStart" }
+                    override fun onPrepareEnd() { events += "prepareEnd" }
+                    override fun onDrawStart() { events += "drawStart" }
+                    override fun onDrawEnd() { events += "drawEnd" }
+                    override fun onFrameFinished() { events += "finished" }
+                    override fun close() { events += "closed" }
+                }
+            }
+        })
+        try {
+            val button = assertNotNull(running.window.scene.bounds("increase"))
+            tap(mount, button.x + 20f, button.y + 20f)
+            val expected = listOf("prepareStart", "prepareEnd", "drawStart", "drawEnd", "finished", "closed")
+            val deadline = nowMillis() + 10_000
+            while (frames.none { it == expected }) {
+                assertTrue(nowMillis() < deadline, "No complete observed host frame: $frames")
+                pause().await()
+            }
+            assertEquals(1, application.count.value)
+        } finally {
+            observer.close(); running.close(); running.awaitClosed(); removeMount(mount); foreground.restore()
+        }
+    }
+
     @Test fun noGpuStillRendersTextAcceptsInputAndResizes() = runTest {
         verifyBrowserHostSourceAssets()
         val unavailable=noGpuFixture();val foreground=foregroundFixture();val mount=mount()
