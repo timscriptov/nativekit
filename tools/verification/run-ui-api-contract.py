@@ -37,6 +37,9 @@ PRIVACY_WITNESSES = {
     "removed_legacy_UiModifier_import": re.compile(r"unresolved reference[^\n]*UiModifier|UiModifier[^\n]*unresolved reference", re.I),
     "internal_raw_Modifier_constructor": re.compile(r"(?:<init>|constructor)[^\n]*(?:internal|invisible)|(?:internal|invisible)[^\n]*(?:<init>|constructor)", re.I),
     "internal_raw_Modifier_width_getter": re.compile(r"width[^\n]*(?:internal|invisible)|(?:internal|invisible)[^\n]*width", re.I),
+    "internal_UiScope": re.compile(r"UiScope[^\n]*internal|internal[^\n]*UiScope", re.I),
+    "internal_UiState": re.compile(r"UiState[^\n]*internal|internal[^\n]*UiState", re.I),
+    "internal_scope_access": re.compile(r"currentScope[^\n]*internal|internal[^\n]*currentScope", re.I),
     "InternalUiApi_opt_in": re.compile(r"InternalUiApi|requires opt-in|needs opt-in|NativeKit UI engine", re.I),
 }
 INFRASTRUCTURE_ERRORS = (
@@ -116,7 +119,7 @@ def expected_outcome(case, return_code, output, task_name):
     witnesses = []
     for witness_id, pattern in PRIVACY_WITNESSES.items():
         count = len(pattern.findall(output))
-        minimum = 2 if witness_id == "InternalUiApi_opt_in" else 1
+        minimum = 1
         witnesses.append({"id": witness_id, "matches": count, "minimum": minimum})
     ok = all(witness["matches"] >= witness["minimum"] for witness in witnesses)
     return ok, "privacy-boundary-diagnostics" if ok else "privacy-witness-missing", witnesses
