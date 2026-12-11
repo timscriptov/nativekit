@@ -46,7 +46,10 @@ private class NativeWebRtcDriver(private val api: RtcApi,id: ULong): WebRtcDrive
     override var capabilities=WebRtcCapabilities("webrtc-rs/0.17.3+Opus+OpenH264",false,true,true,true,true,true,true)
         private set
     suspend fun probe() {
-        val response=try {rtcReply(request("{\"op\":\"capabilities\"}")).jsonObject} catch (_: WebRtcException) {return}
+        val response=try {rtcReply(request("{\"op\":\"capabilities\"}")).jsonObject} catch (error: WebRtcException) {
+            if(error.kind==WebRtcFailure.Configuration || error.kind==WebRtcFailure.Unavailable)return
+            throw error
+        }
         val modes=response["receiveModes"]?.jsonArray?.mapNotNull { item -> WebRtcReceiveMode.entries.firstOrNull{it.name.equals(item.jsonPrimitive.content,true)} }?.toSet() ?: return
         val codecs=response["decodedCodecs"]?.jsonArray?.mapNotNull { item -> WebRtcCodec.entries.firstOrNull{it.mimeType.equals(item.jsonPrimitive.content,true)} }?.toSet() ?: return
         if(WebRtcReceiveMode.Automatic !in modes)return
