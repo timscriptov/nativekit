@@ -14,7 +14,13 @@ layout.buildDirectory.set(layout.projectDirectory.dir("build/$uiContractCase"))
 
 kotlin.sourceSets.getByName("commonMain").apply {
     kotlin.srcDir(layout.projectDirectory.dir("$uiContractCase/src/commonMain/kotlin"))
-    dependencies { implementation(project(":platform")) }
+    dependencies {
+        implementation(project(":platform")) {
+            listOf("linuxx64", "linuxarm64", "mingwx64", "macosarm64", "macosx64").forEach {
+                exclude(group = "com.github.timscriptov.nativekit", module = "platform-sdl2-$it")
+            }
+        }
+    }
 }
 
 // This external-consumer fixture is never an SDK publication.
