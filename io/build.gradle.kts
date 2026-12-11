@@ -18,7 +18,10 @@ kotlin {
         val native = sourceSets.getByName("nativeMain")
         val posix = sourceSets.create("posixMain") { dependsOn(native) }
         targets.withType<KotlinNativeTarget>().configureEach {
-            if (name != "mingwX64") compilations.getByName("main").defaultSourceSet.dependsOn(posix)
+            if (name != "mingwX64") {
+                compilations.getByName("main").defaultSourceSet.dependsOn(posix)
+                compilations.getByName("main").defaultSourceSet.kotlin.srcDir("src/unixTargetMain/kotlin")
+            }
         }
     }
     if (providers.gradleProperty("ioBrowserTests").orNull == "true") {

@@ -22,6 +22,9 @@ internal class Sdl : AutoCloseable {
     private val version = symbol("SDL_GetVersion").reinterpret<CFunction<(CPointer<nk_sdl_version>) -> Unit>>()
     private val create = symbol("SDL_CreateWindow").reinterpret<CFunction<(CPointer<ByteVar>, Int, Int, Int, Int, UInt) -> COpaquePointer?>>()
     val destroy = symbol("SDL_DestroyWindow").reinterpret<CFunction<(COpaquePointer) -> Unit>>()
+    val show = symbol("SDL_ShowWindow").reinterpret<CFunction<(COpaquePointer) -> Unit>>()
+    val position = symbol("SDL_GetWindowPosition").reinterpret<CFunction<(COpaquePointer, CPointer<IntVar>, CPointer<IntVar>) -> Unit>>()
+    val borders = symbol("SDL_GetWindowBordersSize").reinterpret<CFunction<(COpaquePointer, CPointer<IntVar>, CPointer<IntVar>, CPointer<IntVar>, CPointer<IntVar>) -> Int>>()
     val size = symbol("SDL_GetWindowSize").reinterpret<CFunction<(COpaquePointer, CPointer<IntVar>, CPointer<IntVar>) -> Unit>>()
     val pixels = symbol("SDL_GetWindowSizeInPixels").reinterpret<CFunction<(COpaquePointer, CPointer<IntVar>, CPointer<IntVar>) -> Unit>>()
     val resize = symbol("SDL_SetWindowSize").reinterpret<CFunction<(COpaquePointer, Int, Int) -> Unit>>()
@@ -71,7 +74,8 @@ internal class Sdl : AutoCloseable {
     }
     fun message(): String = error()?.toKString().orEmpty()
     fun createWindow(title: String, width: Int, height: Int): COpaquePointer = memScoped {
-        checkNotNull(create(title.cstr.ptr, 0x2fff0000, 0x2fff0000, width, height, 0x2024u)) { message() }
+        // Accessibility adapters must attach to a hidden HWND before the first show/focus.
+        checkNotNull(create(title.cstr.ptr, 0x2fff0000, 0x2fff0000, width, height, 0x2028u)) { message() }
     }
     fun surface(window: COpaquePointer): WgpuSurface = desktopSurface(this, window)
     fun windowInfo(window: COpaquePointer, info: COpaquePointer, versionInfo: CPointer<nk_sdl_version>) {

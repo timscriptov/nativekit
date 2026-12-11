@@ -1,0 +1,12 @@
+{
+  "name": "uuid",
+  "version": "1.29.3",
+  "checksum": "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/uuid/1.29.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

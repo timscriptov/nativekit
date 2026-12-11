@@ -1,0 +1,11 @@
+{
+  "name": "slab",
+  "version": "0.4.12",
+  "checksum": "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5",
+  "license": "MIT",
+  "source": "https://crates.io/api/v1/crates/slab/0.4.12/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

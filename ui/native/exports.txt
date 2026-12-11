@@ -1,0 +1,6 @@
+nk_ui_a11y_abi_version
+nk_ui_a11y_last_error
+nk_ui_a11y_create
+nk_ui_a11y_update
+nk_ui_a11y_poll
+nk_ui_a11y_dispose

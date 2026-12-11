@@ -1,0 +1,163 @@
+{
+  "winapi-i686-pc-windows-gnu@0.4.0": {
+    "checksum": "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6",
+    "repository": "https://github.com/retep998/winapi-rs",
+    "revision": "9497609ef44cc9bcd16cd2411c0ee6ccaf5483aa",
+    "path_in_vcs": "i686",
+    "reason": "Exact non-generated crate payload verified against every upstream Git blob, including import libraries; archive has no .cargo_vcs_info.json"
+  },
+  "winapi-x86_64-pc-windows-gnu@0.4.0": {
+    "checksum": "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f",
+    "repository": "https://github.com/retep998/winapi-rs",
+    "revision": "9497609ef44cc9bcd16cd2411c0ee6ccaf5483aa",
+    "path_in_vcs": "x86_64",
+    "reason": "Exact non-generated crate payload verified against every upstream Git blob, including import libraries; archive has no .cargo_vcs_info.json"
+  },
+  "precis-core@0.1.11": {
+    "checksum": "9c2e7b31f132e0c6f8682cfb7bf4a5340dbe925b7986618d0826a56dfe0c8e56",
+    "repository": "https://github.com/sancane/precis",
+    "revision": "8b3739983d6865319512cf8b8e864432933975ea",
+    "path_in_vcs": "precis-core",
+    "reason": "Recorded Cargo VCS revision was unavailable in the prior audit and was not retried; identical authored code and narrowly validated publication metadata at this official historical commit. Cargo.toml.orig is retained and compared, not excluded.",
+    "publicationMetadata": {
+      "dependencies": [
+        {
+          "section": "dev-dependencies",
+          "name": "precis-tools",
+          "version": "0.1.9"
+        },
+        {
+          "section": "build-dependencies",
+          "name": "precis-tools",
+          "version": "0.1.9"
+        }
+      ]
+    },
+    "evidence": {
+      "tree": {
+        "file": "source-audits/precis-core-0.1.11/tree.json",
+        "sha256": "806339d4a5be1a30c96ab778f63c8f8db9501d10dc163adb7bd443fcc422ec8b",
+        "url": "https://api.github.com/repos/sancane/precis/git/trees/8b3739983d6865319512cf8b8e864432933975ea?recursive=1"
+      },
+      "manifest": {
+        "file": "source-audits/precis-core-0.1.11/upstream-Cargo.toml",
+        "sha256": "5be405a1f5f58b98d605dba4e5811ca0f6c53f64160f1f2ca1baee9ee47eb582",
+        "url": "https://raw.githubusercontent.com/sancane/precis/8b3739983d6865319512cf8b8e864432933975ea/precis-core/Cargo.toml"
+      },
+      "workspace": {
+        "file": "source-audits/precis-core-0.1.11/workspace-Cargo.toml",
+        "sha256": "8586a7e5a4d28d455bedc558d17d91a407be66a2696cab3a55d1fb956bd2f597",
+        "url": "https://raw.githubusercontent.com/sancane/precis/8b3739983d6865319512cf8b8e864432933975ea/Cargo.toml"
+      },
+      "precis-tools": {
+        "file": "source-audits/precis-core-0.1.11/precis-tools-Cargo.toml",
+        "sha256": "3c878fe961bea4c876724c35178b10314358c9e621526717ae9bb6a5887cff5d",
+        "url": "https://raw.githubusercontent.com/sancane/precis/8b3739983d6865319512cf8b8e864432933975ea/precis-tools/Cargo.toml"
+      },
+      "LICENSE": {
+        "file": "source-audits/precis-core-0.1.11/LICENSE",
+        "sha256": "606cadf0688adef1a020306dbe835e654f632aba8973bc5fa8dd81b74e61d4dd",
+        "url": "https://raw.githubusercontent.com/sancane/precis/8b3739983d6865319512cf8b8e864432933975ea/LICENSE"
+      },
+      "archiveOriginal": {
+        "file": "source-audits/precis-core-0.1.11/archive-Cargo.toml.orig",
+        "sha256": "3ab3b24747ed81aa688d36aaee3ceb150e2f429725d2e713232a6ae8b61868ab",
+        "url": "https://crates.io/api/v1/crates/precis-core/0.1.11/download#Cargo.toml.orig"
+      },
+      "archiveNormalized": {
+        "file": "source-audits/precis-core-0.1.11/archive-Cargo.toml",
+        "sha256": "c9927bdde82a58488bce9b258b2a88102c4ae5403deb10d023f41e348be202fa",
+        "url": "https://crates.io/api/v1/crates/precis-core/0.1.11/download#Cargo.toml"
+      },
+      "manifestDiff": {
+        "file": "source-audits/precis-core-0.1.11/manifest.diff",
+        "sha256": "9ab7a6e3493242e0b76447c02e1a0bf5c4a135b10e438056fdef975226417de0"
+      },
+      "inventory": {
+        "file": "source-audits/precis-core-0.1.11/inventory.json",
+        "sha256": "fde923db50325691461271107a6dcb64c1220cb6ac2f4e853bf31089dbcdddd8"
+      }
+    },
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  },
+  "precis-profiles@0.1.13": {
+    "checksum": "31e2768890a47af73a032af9f0cedbddce3c9d06cf8de201d5b8f2436ded7674",
+    "repository": "https://github.com/sancane/precis",
+    "revision": "ec2cce9c85efa44bb1486566132968d6f4fa14dc",
+    "path_in_vcs": "precis-profiles",
+    "reason": "Recorded Cargo VCS revision was unavailable in the prior audit and was not retried; identical authored code and narrowly validated publication metadata at this official historical commit. Cargo.toml.orig is retained and compared, not excluded.",
+    "publicationMetadata": {
+      "dependencies": [
+        {
+          "section": "build-dependencies",
+          "name": "precis-tools",
+          "version": "0.1.9"
+        },
+        {
+          "section": "dependencies",
+          "name": "precis-core",
+          "version": "0.1.11"
+        }
+      ],
+      "packageVersion": {
+        "from": "0.1.12",
+        "to": "0.1.13"
+      }
+    },
+    "evidence": {
+      "tree": {
+        "file": "source-audits/precis-profiles-0.1.13/tree.json",
+        "sha256": "292586b45d097d45c7f3a4f76f84b753ddfce1a8cf51ea99f466d266b0ed39aa",
+        "url": "https://api.github.com/repos/sancane/precis/git/trees/ec2cce9c85efa44bb1486566132968d6f4fa14dc?recursive=1"
+      },
+      "manifest": {
+        "file": "source-audits/precis-profiles-0.1.13/upstream-Cargo.toml",
+        "sha256": "17c99b0be2e4ccf0ce3d0605c6e02167cab5454e0864bbd7bfb6c2d71cd4739d",
+        "url": "https://raw.githubusercontent.com/sancane/precis/ec2cce9c85efa44bb1486566132968d6f4fa14dc/precis-profiles/Cargo.toml"
+      },
+      "workspace": {
+        "file": "source-audits/precis-profiles-0.1.13/workspace-Cargo.toml",
+        "sha256": "8586a7e5a4d28d455bedc558d17d91a407be66a2696cab3a55d1fb956bd2f597",
+        "url": "https://raw.githubusercontent.com/sancane/precis/ec2cce9c85efa44bb1486566132968d6f4fa14dc/Cargo.toml"
+      },
+      "precis-tools": {
+        "file": "source-audits/precis-profiles-0.1.13/precis-tools-Cargo.toml",
+        "sha256": "3c878fe961bea4c876724c35178b10314358c9e621526717ae9bb6a5887cff5d",
+        "url": "https://raw.githubusercontent.com/sancane/precis/ec2cce9c85efa44bb1486566132968d6f4fa14dc/precis-tools/Cargo.toml"
+      },
+      "LICENSE": {
+        "file": "source-audits/precis-profiles-0.1.13/LICENSE",
+        "sha256": "606cadf0688adef1a020306dbe835e654f632aba8973bc5fa8dd81b74e61d4dd",
+        "url": "https://raw.githubusercontent.com/sancane/precis/ec2cce9c85efa44bb1486566132968d6f4fa14dc/LICENSE"
+      },
+      "archiveOriginal": {
+        "file": "source-audits/precis-profiles-0.1.13/archive-Cargo.toml.orig",
+        "sha256": "4066a8c4d527310a0c3d60660bb6efbbb135a255f63d296fad770520a372f731",
+        "url": "https://crates.io/api/v1/crates/precis-profiles/0.1.13/download#Cargo.toml.orig"
+      },
+      "archiveNormalized": {
+        "file": "source-audits/precis-profiles-0.1.13/archive-Cargo.toml",
+        "sha256": "20ab36bbcb131ab5c6436139b5f4c7dcf9d6ae80cc19561fa81ab8f9afa1eccf",
+        "url": "https://crates.io/api/v1/crates/precis-profiles/0.1.13/download#Cargo.toml"
+      },
+      "manifestDiff": {
+        "file": "source-audits/precis-profiles-0.1.13/manifest.diff",
+        "sha256": "0098c92aa25f795a88c1df7654b1293b8d302e9408ca15b1ab954a402ab64861"
+      },
+      "inventory": {
+        "file": "source-audits/precis-profiles-0.1.13/inventory.json",
+        "sha256": "94dbc2929ad06ed4339d9e9a1ba4612bdd7360cc5a52f960cdf854950d39a8ee"
+      },
+      "precis-core": {
+        "file": "source-audits/precis-profiles-0.1.13/precis-core-Cargo.toml",
+        "sha256": "5be405a1f5f58b98d605dba4e5811ca0f6c53f64160f1f2ca1baee9ee47eb582",
+        "url": "https://raw.githubusercontent.com/sancane/precis/ec2cce9c85efa44bb1486566132968d6f4fa14dc/precis-core/Cargo.toml"
+      }
+    },
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  }
+}

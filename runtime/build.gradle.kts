@@ -8,6 +8,9 @@ import org.gradle.api.publish.maven.MavenPublication
 
 plugins { base; `maven-publish` }
 
+apply(from = "sdl-macos.gradle.kts")
+apply(from = "native-build.gradle.kts")
+
 @CacheableTask
 abstract class FetchRuntimeArchive : DefaultTask() {
     @get:Input abstract val downloadUrl: Property<String>
@@ -116,7 +119,11 @@ targets.forEach { target ->
     }
     publishing.publications.create<MavenPublication>(target) {
         artifactId = "runtime-${target.lowercase()}"
-        artifact(archive.flatMap { it.archive }) { extension = "zip"; builtBy(archive) }
+        if (providers.gradleProperty("nativekit.buildRuntimeFromSource").orNull == "true") {
+            artifact(tasks.named("package${target.replaceFirstChar(Char::uppercaseChar)}Runtime")) { extension = "zip" }
+        } else {
+            artifact(archive.flatMap { it.archive }) { extension = "zip"; builtBy(archive) }
+        }
         pom {
             this.name.set("NativeKit runtime for $target")
             description.set("Rust/wgpu renderer, text engine, QR and ZIP codecs, native ABI 1, for $target")

@@ -1,0 +1,12 @@
+{
+  "name": "substring",
+  "version": "1.4.5",
+  "checksum": "42ee6433ecef213b2e72f587ef64a2f5943e7cd16fbd82dbe8bc07486c534c86",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/substring/1.4.5/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

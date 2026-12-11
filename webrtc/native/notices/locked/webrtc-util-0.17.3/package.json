@@ -1,0 +1,12 @@
+{
+  "name": "webrtc-util",
+  "version": "0.17.3",
+  "checksum": "3b5fefd16348c0923d686d02a8d0c3eed16115190fdb64ee163ee4310bbf57e1",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/webrtc-util/0.17.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

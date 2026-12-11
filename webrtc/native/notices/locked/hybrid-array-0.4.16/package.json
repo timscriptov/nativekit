@@ -1,0 +1,11 @@
+{
+  "name": "hybrid-array",
+  "version": "0.4.16",
+  "checksum": "bddab54b28b8a2c2c8b5c976a5a325b3f166910cf5b0f64f0a415e9317072a89",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/hybrid-array/0.4.16/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

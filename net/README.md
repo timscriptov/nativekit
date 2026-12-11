@@ -29,6 +29,54 @@ Import the streaming helpers from `com.mcal.io`. `destination` is an owned
 memory limit. Requests validate URLs and headers before network I/O. URL
 credentials and caller-controlled body framing are rejected.
 
+HTTP field names are ASCII tokens. Header values in the original `HttpHeaders`
+constructor and getters are byte strings: each character U+0000..U+00FF maps to
+one wire byte, without implicit UTF-8 conversion. This preserves existing binary
+field values. For protocols that specify UTF-8, use
+`HttpHeaders().plusUtf8("X-Name", "café-你好")` and `headers.getUtf8("X-Name")`;
+the latter throws `HttpHeaderEncodingException` for malformed UTF-8. Use
+`headerValueFromBytes` and `headerValueBytes` for exact byte access. These helpers
+reject invalid field bytes and injection attempts; UTF-8 text helpers also reject
+Unicode controls. They apply the
+header size limit to encoded bytes. Do not pass an already encoded byte string to
+`plusUtf8`: it expects Unicode text. `rfc8187FilenameParameter` creates an ASCII
+`filename*=UTF-8''...` parameter for use in `Content-Disposition`.
+
+The browser uses Fetch's byte-string header rules. CORS still determines which
+request fields may be sent and which response fields are visible; browsers also
+combine some repeated response fields and do not support custom WebSocket headers.
+
+The opt-in wire tests use the real local HTTP fixture in
+`src/testFixtures/http_server.py`; its `/header-echo` endpoint returns the raw
+request field bytes in the body and echoes them in a response field. The fixture
+must be started and managed by the test operator, who supplies its HTTP URL in
+`NATIVEKIT_NET_TEST_URL`. With a freshly built combined Linux runtime and its
+independently recorded SHA-256, run:
+
+```sh
+NATIVEKIT_NET_TEST_URL="$FIXTURE_HTTP_URL" ./gradlew :net:linuxX64Test \
+  -PnetNativeTests=true -PnetTestRuntime=/absolute/fresh/libnativekit_runtime.so \
+  -PnetTestRuntimeSha256=LOWERCASE_SHA256 \
+  --tests '*NativeHttpClientTest.nonAsciiByteStringHeaderRoundTripsAsExactBytes*'
+```
+
+The gate verifies the runtime hash before execution, preloads it, and checks its
+actual Linux mappings while rejecting a competing standalone Net library. The
+browser counterpart requires installed Chrome and the same running fixture:
+
+```sh
+CHROME_BIN=/absolute/path/to/chrome NATIVEKIT_NET_TEST_URL="$FIXTURE_HTTP_URL" \
+  ./gradlew :net:wasmJsBrowserTest -PnetBrowserTests=true --rerun-tasks \
+  --tests '*BrowserHttpClientTest.nonAsciiByteStringHeaderRoundTripsAsExactBytes*'
+```
+
+The browser HTTP driver is compiled from `BrowserFetch.kt` and
+`BrowserHttpClient.kt` into the test Wasm; it has no separately staged Net
+resources JAR. `--rerun-tasks` rebuilds the test driver instead of using an old
+published artifact. These tests cover exact UTF-8 bytes, legacy single-byte
+values and malformed UTF-8; the fixture must permit and expose the test headers
+through CORS. A successful test on one host does not establish other OS behavior.
+
 Responses and WebSocket connections share the `maximumOpenResponses` budget.
 Each response owns its body and a slot. Close it even
 after EOF. Completed, closed responses retire from the client rather than

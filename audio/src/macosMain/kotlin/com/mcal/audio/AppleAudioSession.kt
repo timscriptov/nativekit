@@ -28,12 +28,13 @@ private class MacAudioSessionDriver : DefaultAudioSessionDriver() {
         val description = NSBundle.mainBundle.objectForInfoDictionaryKey("NSMicrophoneUsageDescription") as? String
         if (description.isNullOrBlank()) throw AudioException(AudioFailure.InvalidInput, "Host Info.plist requires NSMicrophoneUsageDescription before microphone access")
         return suspendCancellableCoroutine { continuation ->
+            val live=closed;val target=permission
             AVCaptureDevice.requestAccessForMediaType(AVMediaTypeAudio) { granted ->
                 val result = if (granted) AudioMicrophonePermission.Granted else AudioMicrophonePermission.Denied
-                if (!closed.value) permission.value = result
-                continuation.resume(result)
+                if (!live.value) target.value = result
+                if(continuation.isActive)continuation.resume(result)
             }
         }
     }
-    override suspend fun close() { closed.value = true }
+    override suspend fun close() { closed.value = true;super.close() }
 }

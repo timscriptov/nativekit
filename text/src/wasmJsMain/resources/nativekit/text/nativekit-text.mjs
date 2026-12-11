@@ -53,6 +53,8 @@ function engineBridge(engine) {
     return Object.freeze({
         addFont(bytes) { return reply(() => engine.addFont(bytes)); },
         layout(text, family, style) { return reply(() => engine.layout(text, family, style)); },
+        layoutOptions(text, family, style, options) { return reply(() => engine.layout(text, family, style, options)); },
+        attachments(low, high) { return reply(() => engine.attachments(join(low, high))); },
         glyphs(low, high) { return reply(() => engine.glyphs(join(low, high))); },
         boundaries(low, high) { return reply(() => ({integers: engine.boundaries(join(low, high))})); },
         caret(low, high, offset, affinity) { return reply(() => ({caret: engine.caret(join(low, high), offset, affinity)})); },

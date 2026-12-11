@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/retep998/winapi-rs",
+  "revision": "9497609ef44cc9bcd16cd2411c0ee6ccaf5483aa",
+  "recordedVcs": null,
+  "archive": "https://crates.io/api/v1/crates/winapi-i686-pc-windows-gnu/0.4.0/download",
+  "checksum": "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6",
+  "reason": "Archive omitted VCS metadata; pinned upstream revision verified against its entire non-generated payload",
+  "notices": {
+    "LICENSE-MIT": {
+      "kind": "exact-upstream-revision",
+      "url": "https://raw.githubusercontent.com/retep998/winapi-rs/9497609ef44cc9bcd16cd2411c0ee6ccaf5483aa/LICENSE-MIT",
+      "sha256": "5b19674a1db628a475850a131956ed49521b744e3dda8f5a94141f9aba681219"
+    },
+    "LICENSE-APACHE": {
+      "kind": "exact-upstream-revision",
+      "url": "https://raw.githubusercontent.com/retep998/winapi-rs/9497609ef44cc9bcd16cd2411c0ee6ccaf5483aa/LICENSE-APACHE",
+      "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1"
+    }
+  },
+  "sourceEquivalence": {
+    "method": "Every non-generated archive file, including import libraries, matched the exact upstream Git blob SHA-1",
+    "matchedFiles": 1390,
+    "pathInVcs": "i686",
+    "tree": "9497609ef44cc9bcd16cd2411c0ee6ccaf5483aa"
+  }
+}

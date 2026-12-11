@@ -1,0 +1,11 @@
+{
+  "name": "chacha20",
+  "version": "0.9.1",
+  "checksum": "c3613f74bd2eac03dad61bd53dbe620703d4371614fe0bc3b9f04dd36fe4e818",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/chacha20/0.9.1/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

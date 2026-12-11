@@ -1,0 +1,12 @@
+{
+  "name": "serdect",
+  "version": "0.4.3",
+  "checksum": "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/serdect/0.4.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

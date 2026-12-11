@@ -1,0 +1,12 @@
+{
+  "name": "primeorder",
+  "version": "0.14.0",
+  "checksum": "5c9f42978c78a00e3d68f69fc03e57a234debae69da4020a4fb588fcdcd07b06",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/primeorder/0.14.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

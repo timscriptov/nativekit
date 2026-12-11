@@ -1,0 +1,12 @@
+{
+  "name": "wnaf",
+  "version": "0.14.1",
+  "checksum": "795ca18b3fdb5e62bf982199278341ddcf7ebf7d32e25e212ad05d496e95f6fa",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/wnaf/0.14.1/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

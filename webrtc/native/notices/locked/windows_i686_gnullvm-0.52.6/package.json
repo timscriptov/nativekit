@@ -1,0 +1,12 @@
+{
+  "name": "windows_i686_gnullvm",
+  "version": "0.52.6",
+  "checksum": "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/windows_i686_gnullvm/0.52.6/download",
+  "notices": [
+    "license-apache-2.0",
+    "license-mit"
+  ],
+  "noticeStatus": "collected"
+}

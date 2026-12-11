@@ -7,6 +7,7 @@ private typealias Create=CFunction<(CPointer<ByteVar>?,ULong,CPointer<ULongVar>)
 private typealias Destroy=CFunction<(ULong)->Int>
 private typealias AddFont=CFunction<(ULong,CPointer<ByteVar>,ULong,CPointer<UIntVar>)->Int>
 private typealias Layout=CFunction<(ULong,CPointer<ByteVar>?,ULong,CPointer<ByteVar>?,ULong,COpaquePointer,CPointer<ULongVar>)->Int>
+private typealias LayoutOptions=CFunction<(ULong,CPointer<ByteVar>?,ULong,CPointer<ByteVar>?,ULong,COpaquePointer,CPointer<ByteVar>?,ULong,CPointer<ULongVar>)->Int>
 private typealias Release=CFunction<(ULong,ULong)->Int>
 private typealias Metrics=CFunction<(ULong,ULong,COpaquePointer)->Int>
 private typealias Records=CFunction<(ULong,ULong,COpaquePointer?,ULong,CPointer<ULongVar>)->Int>
@@ -22,6 +23,8 @@ private class Api(val library:TextLibrary) {
  val destroy=library.symbol("nk_text_destroy").reinterpret<Destroy>()
  val addFont=library.symbol("nk_text_add_font").reinterpret<AddFont>()
  val layout=library.symbol("nk_text_layout").reinterpret<Layout>()
+ val layoutOptions by lazy { runCatching { library.symbol("nk_text_layout_options").reinterpret<LayoutOptions>() }.getOrNull() }
+ val attachments by lazy { runCatching { library.symbol("nk_text_attachments").reinterpret<Records>() }.getOrNull() }
  val release=library.symbol("nk_text_layout_destroy").reinterpret<Release>()
  val metrics=library.symbol("nk_text_metrics").reinterpret<Metrics>()
  val glyphs=library.symbol("nk_text_glyphs").reinterpret<Records>()
@@ -43,17 +46,25 @@ public class NativeTextEngine private constructor(private val api:Api,private va
   alive();require(bytes.isNotEmpty());val faces=alloc<UIntVar>()
   bytes.usePinned{api.check(api.addFont(handle,it.addressOf(0),bytes.size.toULong(),faces.ptr))}
  }
- override fun layout(text:String,style:TextStyle):TextLayout=memScoped {
+ override fun layout(text:String,style:TextStyle):TextLayout=layout(text,style,TextLayoutOptions())
+ override fun layout(text:String,style:TextStyle,options:TextLayoutOptions):TextLayout=memScoped {
   alive()
   val raw=allocArray<FloatVar>(8);raw[0]=style.size;raw[1]=style.lineHeight;raw[2]=style.scale;raw[3]=style.width ?: 0f
   val flags=raw.reinterpret<UIntVar>();flags[4]=style.weight.toUInt();flags[5]=if(style.italic)1u else 0u;flags[6]=style.wrap.ordinal.toUInt();flags[7]=0u
   val data=text.encodeToByteArray(throwOnInvalidSequence=true);val family=style.family.encodeToByteArray(throwOnInvalidSequence=true);val out=alloc<ULongVar>();out.value=0u
-  data.usePinned{value->family.usePinned{name->api.check(api.layout(handle,if(data.isEmpty())null else value.addressOf(0),data.size.toULong(),if(family.isEmpty())null else name.addressOf(0),family.size.toULong(),raw,out.ptr))}}
+  data.usePinned{value->family.usePinned{name->
+   if(options.isEmpty)api.check(api.layout(handle,if(data.isEmpty())null else value.addressOf(0),data.size.toULong(),if(family.isEmpty())null else name.addressOf(0),family.size.toULong(),raw,out.ptr))
+   else {
+    val operation=api.layoutOptions ?: throw TextEngineException(-7,"Native text runtime has no attributed/attachment layout capability")
+    if(options.attachments.isNotEmpty()&&api.attachments==null)throw TextEngineException(-7,"Native text runtime has no attachment query capability")
+    val encoded=options.encode();encoded.usePinned{bytes->api.check(operation(handle,if(data.isEmpty())null else value.addressOf(0),data.size.toULong(),if(family.isEmpty())null else name.addressOf(0),family.size.toULong(),raw,bytes.addressOf(0),encoded.size.toULong(),out.ptr))}
+   }
+  }}
   val id=out.value
   try {
    val info=allocArray<UIntVar>(6);api.check(api.metrics(handle,id,info));val f=info.reinterpret<FloatVar>()
    val metrics=TextMetrics(f[0],f[1],info[2].toInt(),info[3].toInt(),info[4].toInt())
-   NativeLayout(text,style,metrics,info[5].toInt(),id).also{layouts+=it}
+   NativeLayout(text,style,metrics,info[5].toInt(),id,options.attachments.isNotEmpty()).also{layouts+=it}
   }catch(error:Throwable){try{api.check(api.release(handle,id))}catch(cleanup:Throwable){error.addSuppressed(cleanup)};throw error}
  }
  override fun glyph(key:GlyphKey):GlyphBitmap=memScoped {
@@ -76,12 +87,20 @@ public class NativeTextEngine private constructor(private val api:Api,private va
   if(status != -3){closed=true;layouts.forEach{it.discard()};layouts.clear();try{api.library.close()}catch(cleanup:Throwable){if(error==null)throw cleanup else error.addSuppressed(cleanup)}}
   error?.let{throw it}
  }
- private inner class NativeLayout(override val text:String,override val style:TextStyle,override val metrics:TextMetrics,private val boundaryCount:Int,val id:ULong):TextLayout {
+ private inner class NativeLayout(override val text:String,override val style:TextStyle,override val metrics:TextMetrics,private val boundaryCount:Int,val id:ULong,private val hasAttachments:Boolean):TextLayout {
   val owner:NativeTextEngine get()=this@NativeTextEngine
   private var disposed=false
   private var glyphCache:List<TextGlyph>?=null;private var boundaryCache:List<Int>?=null
   fun live(){alive();check(!disposed){"Text layout is closed"}}
   fun discard(){disposed=true;glyphCache=null;boundaryCache=null}
+  override val attachments:List<TextPlacedAttachment> get()=memScoped {
+   live();if(!hasAttachments)return@memScoped emptyList()
+   val operation=api.attachments ?: throw TextEngineException(-7,"Attachment query unavailable")
+   val count=alloc<ULongVar>();api.check(operation(handle,id,null,0u,count.ptr));require(count.value<=2048uL)
+   val total=count.value.toInt();val records=allocArray<UIntVar>(total*8)
+   api.check(operation(handle,id,records,total.toULong(),count.ptr));check(count.value==total.toULong())
+   List(total){index->val p=(records+index*8)!!;val f=p.reinterpret<FloatVar>();TextPlacedAttachment(p[0].toInt(),p[1].toInt(),p[2].toInt(),TextRect(f[4],f[5],f[6],f[7]))}
+  }
   override val glyphs:List<TextGlyph> get(){
    live();return glyphCache ?: memScoped {
     val records=allocArray<ULongVar>(metrics.glyphCount*3);val count=alloc<ULongVar>()

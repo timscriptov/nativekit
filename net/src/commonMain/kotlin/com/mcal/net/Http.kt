@@ -14,6 +14,8 @@ public class NetworkException(
     public val httpStatus: Int? = null,
 ) : IoException(message, cause)
 
+/** Values are wire byte strings: each character U+0000..U+00FF represents exactly one byte.
+ * Use [plusUtf8] and [getUtf8] when a field's protocol explicitly defines UTF-8 text. */
 public class HttpHeaders(entries: List<Pair<String, String>> = emptyList()) {
     public val entries: List<Pair<String, String>> = entries.toList()
     init {
@@ -26,6 +28,59 @@ public class HttpHeaders(entries: List<Pair<String, String>> = emptyList()) {
     public operator fun get(name: String): String? = entries.firstOrNull { it.first.equals(name, true) }?.second
     public fun getAll(name: String): List<String> = entries.filter { it.first.equals(name, true) }.map { it.second }
     public fun plus(name: String, value: String): HttpHeaders = HttpHeaders(entries + (name to value))
+    /** Encodes Unicode once as UTF-8; existing byte-string values are never reinterpreted. */
+    public fun plusUtf8(name: String, text: String): HttpHeaders = plus(name, utf8HeaderValue(text))
+    /** Strict UTF-8 decoding; malformed wire bytes throw [HttpHeaderEncodingException]. */
+    public fun getUtf8(name: String): String? = get(name)?.let(::decodeUtf8HeaderValue)
+    public fun getAllUtf8(name: String): List<String> = getAll(name).map(::decodeUtf8HeaderValue)
+}
+
+/** A header text cannot be encoded or decoded without losing information. */
+public class HttpHeaderEncodingException(message: String, cause: Throwable? = null) : IllegalArgumentException(message, cause)
+
+/** Convert raw HTTP field bytes to the portable byte-string representation without transcoding. */
+public fun headerValueFromBytes(bytes: ByteArray): String {
+    require(bytes.size <= 64 * 1024) { "HTTP header value exceeds 65536 bytes" }
+    require(bytes.all { byte -> val value = byte.toInt() and 255; value == 9 || value in 32..255 && value != 127 }) { "Invalid HTTP header value byte" }
+    return buildString(bytes.size) { bytes.forEach { append((it.toInt() and 255).toChar()) } }
+}
+/** Obtain exact field bytes from a byte string; no Unicode encoding is performed. */
+public fun headerValueBytes(value: String): ByteArray {
+    require(value.length <= 64 * 1024 && value.all { it == '\t' || it.code in 32..255 && it.code != 127 }) { "Invalid HTTP header byte string" }
+    return ByteArray(value.length) { value[it].code.toByte() }
+}
+/** Encode text as UTF-8 and represent its bytes as a header byte string. */
+public fun utf8HeaderValue(text: String): String {
+    require(text.length <= 64 * 1024) { "HTTP header text exceeds the byte limit" }
+    require(text.all { it == '\t' || it.code >= 32 && it.code !in 127..159 }) { "Invalid control character in HTTP header text" }
+    val bytes = try { text.encodeToByteArray(throwOnInvalidSequence = true) }
+    catch (error: CharacterCodingException) { throw HttpHeaderEncodingException("Header text contains an unpaired surrogate", error) }
+    return headerValueFromBytes(bytes)
+}
+/** Decode a UTF-8 header byte string strictly, without replacement characters. */
+public fun decodeUtf8HeaderValue(value: String): String {
+    val bytes = headerValueBytes(value)
+    val text = try { bytes.decodeToString(throwOnInvalidSequence = true) }
+    catch (error: CharacterCodingException) { throw HttpHeaderEncodingException("Header bytes are not valid UTF-8", error) }
+    if (text.any { it != '\t' && (it.code < 32 || it.code in 127..159) })
+        throw HttpHeaderEncodingException("Header text contains a control character")
+    return text
+}
+/** RFC 8187 extended filename parameter, safe to append to Content-Disposition. */
+public fun rfc8187FilenameParameter(filename: String): String {
+    require(filename.none { it.code < 32 || it.code in 127..159 }) { "Invalid control character in filename" }
+    val bytes = headerValueBytes(utf8HeaderValue(filename))
+    val digits = "0123456789ABCDEF"
+    val result = buildString {
+        append("filename*=UTF-8''")
+        for (byte in bytes) {
+            val n = byte.toInt() and 255
+            val allowed = n in 65..90 || n in 97..122 || n in 48..57 || n.toChar() in "!#\$&+-.^_`|~"
+            if (allowed) append(n.toChar()) else { append('%'); append(digits[n shr 4]); append(digits[n and 15]) }
+        }
+    }
+    require(result.length <= 64 * 1024) { "Encoded filename parameter exceeds 65536 bytes" }
+    return result
 }
 
 public data class HttpClientOptions(

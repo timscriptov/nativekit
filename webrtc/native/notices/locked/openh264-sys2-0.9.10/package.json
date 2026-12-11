@@ -1,0 +1,10 @@
+{
+  "name": "openh264-sys2",
+  "version": "0.9.10",
+  "checksum": "b8de206369120cab1be98e587adad1389e2ec00b63c62cdb3c13238000c1290a",
+  "license": "BSD-2-Clause",
+  "source": "https://crates.io/api/v1/crates/openh264-sys2/0.9.10/download",
+  "notices": [
+    "upstream/LICENSE"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "zerotrie",
+  "version": "0.2.5",
+  "checksum": "4ea269c3bd32f0a32c321907a2ae912ba6f4649bb0fc764a15627e99a7095a3f",
+  "license": "Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/zerotrie/0.2.5/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "hkdf",
+  "version": "0.13.0",
+  "checksum": "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/hkdf/0.13.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

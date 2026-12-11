@@ -1,0 +1,14 @@
+{
+  "name": "aws-lc-rs",
+  "version": "1.19.0",
+  "checksum": "048006790404103c488e6c5616b3e7e702a71292aadda08e8f7698a9e0d2eb53",
+  "license": "ISC AND (Apache-2.0 OR ISC)",
+  "source": "https://crates.io/api/v1/crates/aws-lc-rs/1.19.0/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected",
+  "noticeSha256": {
+    "LICENSE": "b50b376e7d24a0598488b730c3034ffcd0b58dd36c0913a24b9903a3cfd04bf7"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "wasm-bindgen-macro",
+  "version": "0.2.130",
+  "checksum": "6e931a02a39abdbf66966fc35902b5ed58344750a70885bed4ebb3d8eaf28ed9",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/wasm-bindgen-macro/0.2.130/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

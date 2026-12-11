@@ -1,0 +1,12 @@
+{
+  "name": "regex",
+  "version": "1.13.2",
+  "checksum": "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/regex/1.13.2/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

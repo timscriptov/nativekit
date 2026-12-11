@@ -1,0 +1,10 @@
+{
+  "name": "litemap",
+  "version": "0.8.3",
+  "checksum": "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae",
+  "license": "Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/litemap/0.8.3/download",
+  "notices": [
+    "LICENSE"
+  ]
+}

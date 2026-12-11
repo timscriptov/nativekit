@@ -1,0 +1,11 @@
+{
+  "name": "der-parser",
+  "version": "9.0.0",
+  "checksum": "5cd0a5c643689626bec213c4d8bd4d96acc8ffdb4ad4bb6bc16abf27d5f4b553",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/der-parser/9.0.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

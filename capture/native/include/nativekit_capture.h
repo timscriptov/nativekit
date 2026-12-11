@@ -6,6 +6,13 @@
 extern "C" {
 #endif
 uint32_t nk_capture_abi_version(void);
+/* Additive probe. Worker-thread calls: version, flags, cameras, microphones, reserved[4].
+ * flags photo1, AAC/M4A2, H264/AAC MP4=4, audio pause8, video pause16, flip32.
+ * Device enumeration is current; encoder combinations are proven by a cached real packet/mux probe.
+ */
+int32_t nk_capture_capabilities(uint64_t out[8]);
+/* Exact UTF-8 device/caps/encoder manifest. NULL/0 queries byte count, no terminator. */
+int32_t nk_capture_probe_json(uint8_t *out,size_t capacity);
 /* kind=0 camera preview, kind=1 microphone/AAC, kind=2 H.264/AAC video. Output paths must not exist. */
 uint64_t nk_capture_open(uint32_t kind,const uint8_t *path,size_t length,uint32_t rear,uint32_t rotation);
 /* out: duration_ms, peak 0..255, phase (0 opening,1 active,2 paused,3 finished,4 failed,5 cancelled). */

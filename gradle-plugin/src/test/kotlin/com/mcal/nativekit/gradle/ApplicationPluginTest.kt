@@ -1,6 +1,5 @@
 package com.mcal.nativekit.gradle
 
-import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.Assume.assumeTrue
 import java.io.File
@@ -44,10 +43,7 @@ class ApplicationPluginTest {
                     }
                 """.trimIndent())
             }
-            val result = GradleRunner.create().withProjectDir(root).withPluginClasspath()
-                .withArguments("generateNativeKitAndroidLauncher", "generateNativeKitBrowserLauncher", "--max-workers=1", "--stacktrace",
-                    "--gradle-user-home", System.getProperty("gradle.user.home", "${System.getProperty("user.home")}/.gradle"),
-                    "-Dorg.gradle.jvmargs=-Xmx1g -XX:ActiveProcessorCount=1")
+            val result = pluginTestRunner(root, "generateNativeKitAndroidLauncher", "generateNativeKitBrowserLauncher")
                 .build()
             assertEquals(TaskOutcome.SUCCESS, result.task(":generateNativeKitAndroidLauncher")?.outcome)
             assertEquals(TaskOutcome.SUCCESS, result.task(":generateNativeKitBrowserLauncher")?.outcome)

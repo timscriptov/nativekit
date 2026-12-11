@@ -1,0 +1,13 @@
+{
+  "name": "unicode-ident",
+  "version": "1.0.27",
+  "checksum": "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563",
+  "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/unicode-ident/1.0.27/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "LICENSE-UNICODE"
+  ],
+  "noticeStatus": "collected"
+}

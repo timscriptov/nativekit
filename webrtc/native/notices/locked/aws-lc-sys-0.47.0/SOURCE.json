@@ -1,0 +1,30 @@
+{
+  "repository": "https://github.com/aws/aws-lc-rs",
+  "revision": "5d496f88b40f327e28315deecc1a5a1fd1e81e95",
+  "recordedVcs": {
+    "git": {
+      "sha1": "5d496f88b40f327e28315deecc1a5a1fd1e81e95"
+    },
+    "path_in_vcs": "aws-lc-sys"
+  },
+  "archive": "https://crates.io/api/v1/crates/aws-lc-sys/0.47.0/download",
+  "checksum": "8bfbe32ac36b3c428696ce315464181bc4029d689fd58e3f2a4e58c252242f52",
+  "reason": "Exact locked archive and recorded upstream revision",
+  "notices": {
+    "LICENSE": {
+      "kind": "locked-registry-archive",
+      "path": "LICENSE",
+      "sha256": "728536b4160e051f86d7c9c388f704866b3d512cd7df97ac3516c65279523c4e"
+    },
+    "aws-lc/LICENSE": {
+      "kind": "locked-registry-archive",
+      "path": "aws-lc/LICENSE",
+      "sha256": "977c541bd25ffe36975dde25c028c0cd15ddf3d08243983b58e8a6a3d9447523"
+    },
+    "aws-lc/third_party/fiat/LICENSE": {
+      "kind": "locked-registry-archive",
+      "path": "aws-lc/third_party/fiat/LICENSE",
+      "sha256": "43e358d7b6eb109d0f51f7b3a090fd82607965767c25fadee39e922475de2061"
+    }
+  }
+}

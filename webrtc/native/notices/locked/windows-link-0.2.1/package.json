@@ -1,0 +1,12 @@
+{
+  "name": "windows-link",
+  "version": "0.2.1",
+  "checksum": "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/windows-link/0.2.1/download",
+  "notices": [
+    "license-apache-2.0",
+    "license-mit"
+  ],
+  "noticeStatus": "collected"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "rend",
+  "version": "0.5.4",
+  "checksum": "663ba70707f96e871406fe10d68128412e619b06d1d47cb91c3a4c6501176240",
+  "license": "MIT",
+  "source": "https://crates.io/api/v1/crates/rend/0.5.4/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

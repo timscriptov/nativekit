@@ -1,0 +1,11 @@
+{
+  "name": "parking_lot_core",
+  "version": "0.9.12",
+  "checksum": "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/parking_lot_core/0.9.12/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

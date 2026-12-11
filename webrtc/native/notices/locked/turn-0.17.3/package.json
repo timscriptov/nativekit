@@ -1,0 +1,12 @@
+{
+  "name": "turn",
+  "version": "0.17.3",
+  "checksum": "2d99e003b4c5118d91b258844f1e0f96e32677bd6523205d4b3c0a4dbf684485",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/turn/0.17.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

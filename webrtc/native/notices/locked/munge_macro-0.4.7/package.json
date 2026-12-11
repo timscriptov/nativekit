@@ -1,0 +1,10 @@
+{
+  "name": "munge_macro",
+  "version": "0.4.7",
+  "checksum": "4568f25ccbd45ab5d5603dc34318c1ec56b117531781260002151b8530a9f931",
+  "license": "MIT",
+  "source": "https://crates.io/api/v1/crates/munge_macro/0.4.7/download",
+  "notices": [
+    "LICENSE"
+  ]
+}

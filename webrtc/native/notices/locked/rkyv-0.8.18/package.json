@@ -1,0 +1,11 @@
+{
+  "name": "rkyv",
+  "version": "0.8.18",
+  "checksum": "d9776093b7ca170454ab1406954f7b7d97a57c51dc6c0642957fb2ef25c2d399",
+  "license": "MIT",
+  "source": "https://crates.io/api/v1/crates/rkyv/0.8.18/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

@@ -1,0 +1,15 @@
+{
+  "name": "precis-profiles",
+  "version": "0.1.13",
+  "checksum": "31e2768890a47af73a032af9f0cedbddce3c9d06cf8de201d5b8f2436ded7674",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/precis-profiles/0.1.13/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected",
+  "noticeSha256": {
+    "LICENSE": "606cadf0688adef1a020306dbe835e654f632aba8973bc5fa8dd81b74e61d4dd"
+  },
+  "noticeProvenance": "identical-authored-code-validated-publication-metadata"
+}

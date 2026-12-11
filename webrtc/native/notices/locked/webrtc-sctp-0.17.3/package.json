@@ -1,0 +1,12 @@
+{
+  "name": "webrtc-sctp",
+  "version": "0.17.3",
+  "checksum": "190e2985eddccc80353de2441c6878ef84ffe2e12beef5aba2e9d4207ffff1e5",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/webrtc-sctp/0.17.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

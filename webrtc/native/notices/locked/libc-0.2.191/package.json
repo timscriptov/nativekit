@@ -1,0 +1,11 @@
+{
+  "name": "libc",
+  "version": "0.2.191",
+  "checksum": "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/libc/0.2.191/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

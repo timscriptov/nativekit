@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/r-efi/r-efi",
+  "revision": "c0371abfefa6e779867c378f62f750747e320ca9",
+  "recordedVcs": {
+    "git": {
+      "sha1": "c0371abfefa6e779867c378f62f750747e320ca9"
+    },
+    "path_in_vcs": ""
+  },
+  "archive": "https://crates.io/api/v1/crates/r-efi/7.2.0/download",
+  "checksum": "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4",
+  "reason": "Exact locked archive and recorded upstream revision",
+  "notices": {
+    "AUTHORS": {
+      "kind": "locked-registry-archive",
+      "path": "AUTHORS",
+      "sha256": "cfb1806058da831762bbfd08d2f44da0f4cba49339e0782d8985ed84d42de75e"
+    }
+  }
+}

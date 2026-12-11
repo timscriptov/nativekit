@@ -1,0 +1,11 @@
+{
+  "name": "errno",
+  "version": "0.3.15",
+  "checksum": "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/errno/0.3.15/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

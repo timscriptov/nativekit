@@ -1,0 +1,11 @@
+{
+  "name": "inout",
+  "version": "0.1.4",
+  "checksum": "879f10e63c20629ecabbb64a8010319738c66a5cd0c29b02d63d272b03751d01",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/inout/0.1.4/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

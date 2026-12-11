@@ -1,0 +1,2 @@
+headers = nativekit_webview.h
+package = com.mcal.webview.native

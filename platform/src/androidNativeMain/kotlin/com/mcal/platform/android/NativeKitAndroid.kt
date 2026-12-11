@@ -1,6 +1,8 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, com.mcal.webview.WebViewHostApi::class)
 package com.mcal.platform.android
 
+import com.mcal.storage.AndroidSecretStorage
+import com.mcal.storage.AndroidSecretStorageHostApi
 import com.mcal.input.InputDispatcher
 import com.mcal.capture.android.AndroidCaptureFactory
 import com.mcal.capture.android.AndroidCaptureHostApi
@@ -18,7 +20,7 @@ import com.mcal.rhi.*
 import com.mcal.text.*
 import com.mcal.ui.geometry.UiInsets
 import com.mcal.ui.input.UiInputController
-import com.mcal.ui.render.UiTextMeasurer
+import com.mcal.ui.render.TextEngineUiTextMeasurer
 import com.mcal.ui.renderer.GraphicsCanvas
 import com.mcal.ui.runtime.UiScene
 import kotlinx.cinterop.*
@@ -28,12 +30,17 @@ import platform.posix.CLOCK_MONOTONIC
 import platform.posix.clock_gettime
 import platform.posix.timespec
 import kotlin.coroutines.EmptyCoroutineContext
+import com.mcal.webview.WebViewHostKind
 
 /** Used by the generated NativeActivity entrypoint, never by commonMain application code. */
-@OptIn(AndroidStorageHostApi::class)
+@OptIn(AndroidStorageHostApi::class,AndroidSecretStorageHostApi::class)
 public object NativeKitAndroid {
     public fun start(activity: COpaquePointer, application: NativeKitApplication) {
-        try { AndroidStorage.initialize(activity); AndroidWindowHost(activity, application).start() }
+        try {
+            val identity=application.requireIdentity()
+            AndroidStorage.initialize(activity);AndroidSecretStorage.initialize(activity)
+            AndroidWindowHost(activity,application,identity).start()
+        }
         catch (error: Throwable) {
             androidLog(error.stackTraceToString())
             ANativeActivity_finish(activity.reinterpret())
@@ -42,7 +49,9 @@ public object NativeKitAndroid {
 }
 
 @OptIn(AndroidCaptureHostApi::class, AudioHostApi::class)
-private class AndroidWindowHost(private val activity: COpaquePointer, private val application: NativeKitApplication) {
+private class AndroidWindowHost(private val activity: COpaquePointer, private val application: NativeKitApplication,private val identity:ApplicationIdentity) {
+    private var imageResources:WindowImageResources?=null
+    private var startup:Job?=null
     private val host: AndroidActivity
     private val input = InputDispatcher()
     private val translator = AndroidInputTranslator(input)
@@ -56,6 +65,8 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
     private var capture: AndroidCaptureFactory? = null
     private var services: AndroidSystemServices? = null
     private var audioFocus: AndroidAudioFocus? = null
+    private var accessibility: AndroidAccessibility? = null
+    private var webViewHost: PlatformWebViewHost? = null
     private var device: WgpuGraphicsDevice? = null
     private var surface: COpaquePointer? = null
     private var resumed = false
@@ -85,12 +96,9 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
             val editing = AndroidTextInput(activity) { forceDraw = true; schedule() }
             textInput = editing
             editing.setActive(false)
-            val ui = UiScene(UiTextMeasurer { value, style ->
-                val layout = fontEngine.layout(value, TextStyle(size = style.size,
-                    family = style.fontFamily ?: "sans", weight = if (style.emphasized) 700 else 400, italic = style.italic))
-                try { layout.metrics.width } finally { layout.close() }
-            }, editing)
+            val ui = UiScene(TextEngineUiTextMeasurer(fontEngine) { size.third.takeIf { it > 0f } ?: 1f }, editing)
             scene = ui
+            accessibility = AndroidAccessibility(activity, ui) { forceDraw = true; schedule() }
             val devices = AndroidCaptureFactory(activity, ownerScope, dispatcher) { layout ->
                 if (layout) { window?.clearImageCache(); ui.invalidate() }
                 forceDraw = true; schedule()
@@ -98,30 +106,46 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
             capture = devices
             val system = AndroidSystemServices(activity, dispatcher); services = system
             audioFocus = AndroidAudioFocus(activity, dispatcher)
-            val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle, devices,
-                system = system,
-                prepareAudio = { AndroidAudio.initialize(activity) },
-                requestAudioInput = {
-                    try { devices.requestMicrophoneAccess() }
-                    catch (error: CaptureException) {
-                        val code = when (error.code) {
-                            CaptureErrorCode.PermissionDenied, CaptureErrorCode.PermissionBlocked -> AudioFailure.PermissionDenied
-                            CaptureErrorCode.Inactive, CaptureErrorCode.Interrupted -> AudioFailure.Interrupted
-                            CaptureErrorCode.Unsupported, CaptureErrorCode.Configuration -> AudioFailure.Unsupported
-                            else -> AudioFailure.Backend
-                        }
-                        throw AudioException(code, error.message ?: "Android microphone access failed", error)
+            val looper = checkNotNull(ALooper_forThread())
+            val webHost = PlatformWebViewHost(WebViewHostKind.AndroidActivity, activity.rawValue.toLong(),
+                dispatcher = dispatcher, scale = { host.density() },
+                checkThread = { check(ALooper_forThread() == looper) { "Web views belong to the Android main looper" } })
+            webViewHost = webHost
+            startup=ownerScope.launch(start=CoroutineStart.UNDISPATCHED) {
+                try {
+                    val images=WindowImageResources(ownerScope,lifecycle,identity);imageResources=images
+                    images.open()
+                    if(destroyed){images.closeAndJoin();return@launch}
+                    val appWindow = ApplicationWindow(ui, input, ownerScope, lifecycle, devices,
+                        system = system,
+                        webViewHost = webHost,
+                        imageResources = imageResources,
+                        prepareAudio = { AndroidAudio.initialize(activity) },
+                        requestAudioInput = {
+                            try { devices.requestMicrophoneAccess() }
+                            catch (error: CaptureException) {
+                                val code = when (error.code) {
+                                    CaptureErrorCode.PermissionDenied, CaptureErrorCode.PermissionBlocked -> AudioFailure.PermissionDenied
+                                    CaptureErrorCode.Inactive, CaptureErrorCode.Interrupted -> AudioFailure.Interrupted
+                                    CaptureErrorCode.Unsupported, CaptureErrorCode.Configuration -> AudioFailure.Unsupported
+                                    else -> AudioFailure.Backend
+                                }
+                                throw AudioException(code, error.message ?: "Android microphone access failed", error)
+                            }
+                        }) {
+                        dispatcher.dispatch(EmptyCoroutineContext, Runnable { if (!destroyed) host.finish() })
                     }
-                }) {
-                dispatcher.dispatch(EmptyCoroutineContext, Runnable { if (!destroyed) host.finish() })
+                    window = appWindow
+                    controller = UiInputController(ui, input, onBack = {
+                        if (!ui.dismissModal() && !appWindow.onBack()) appWindow.close()
+                    })
+                    if(lifecycle.state.value==LifecycleState.Initialized)lifecycle.moveTo(LifecycleState.Created)
+                    created = true
+                    application.create(appWindow)
+                    forceDraw=true;schedule()
+                }catch(error:CancellationException){throw error}
+                catch(error:Throwable){androidLog(error.stackTraceToString());host.finish()}
             }
-            window = appWindow
-            controller = UiInputController(ui, input, onBack = {
-                if (!ui.dismissModal() && !appWindow.onBack()) appWindow.close()
-            })
-            lifecycle.moveTo(LifecycleState.Created)
-            created = true
-            application.create(appWindow)
         } catch (error: Throwable) {
             androidLog(error.stackTraceToString())
             host.finish()
@@ -202,6 +226,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
     fun frame(nanos: Long, redraw: Boolean = false) {
         if (destroyed || !resumed && !redraw) return
         try {
+            webViewHost?.pump()
             val native = surface ?: return
             val width = ANativeWindow_getWidth(native.reinterpret())
             val height = ANativeWindow_getHeight(native.reinterpret())
@@ -226,6 +251,7 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
                         out[2].coerceIn(0, width) / density, out[3].coerceIn(0, height) / density)
                 }
                 ui.prepare(width / density, height / density, insets)
+                accessibility?.update(density)
                 if (forceDraw || animated || changed || previousComposition != ui.compositionCount || previousLayout != ui.layoutCount) {
                     ui.draw(GraphicsCanvas(graphics.beginFrame(ui.theme.colors.surface),
                         { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), dt)
@@ -239,7 +265,13 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
     private fun close() {
         destroyed = true; resumed = false
         fun release(block: () -> Unit) { try { block() } catch (error: Throwable) { androidLog(error.stackTraceToString()) } }
+        release { window?.saveStateBeforeClose() }
+        release { startup?.cancel() }
+        release { scene?.close() }
+        release { imageResources?.stop() }
         release { lifecycle.moveTo(LifecycleState.Destroyed) }
+        release { webViewHost?.dispose() }; webViewHost = null
+        release { accessibility?.close() }; accessibility = null
         release { audioFocus?.close() }; audioFocus = null
         val system = services; services = null
         release { system?.close() }
@@ -251,11 +283,17 @@ private class AndroidWindowHost(private val activity: COpaquePointer, private va
         release { detach() }
         release { input.close() }
         val fonts = text; text = null
+        val closingImages=imageResources;imageResources=null
+        val closingScene = scene
+        val webOwner = window?.webViews
         val tasks = scope
         // The native surface must be released before onDestroy returns. App cancellation may
         // suspend, so retain the CPU/font owner until its children finish on the process looper.
         CoroutineScope(AndroidUiDispatcher.main()).launch {
             tasks?.coroutineContext?.get(Job)?.join()
+            try { closingScene?.closeAndJoin() } catch (error: Throwable) { androidLog(error.stackTraceToString()) }
+            try { closingImages?.closeAndJoin() } catch (error:Throwable) { androidLog(error.stackTraceToString()) }
+            try { webOwner?.closeAndJoin() } catch (error: Throwable) { androidLog(error.stackTraceToString()) }
             try { system?.awaitClosed() } catch (error: Throwable) { androidLog(error.stackTraceToString()) }
             release { fonts?.close() }
             release { if (created) application.closed() }

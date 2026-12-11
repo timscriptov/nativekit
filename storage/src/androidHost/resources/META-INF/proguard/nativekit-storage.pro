@@ -1,0 +1,1 @@
+-keep class com.mcal.storage.NativeKitSecrets { public <init>(android.content.Context); public *; }

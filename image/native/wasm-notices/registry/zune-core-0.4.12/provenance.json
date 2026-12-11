@@ -1,0 +1,19 @@
+{
+  "crate": "zune-core",
+  "version": "0.4.12",
+  "registryChecksum": "3f423a2c17029964870cfaabb1f13dfab7d092a62a29a89264f4d36990ca414a",
+  "vcsCommit": "f8fbb123d5ed04441e8324a555bfcda0cb1bd28f",
+  "upstreamUrl": "https://github.com/etemesi254/zune-image",
+  "licenseExpression": "MIT OR Apache-2.0 OR Zlib",
+  "files": {
+    "LICENSE-ZLIB": "7fa429541e55b1509909e058f2d21a37467e4958ec713b357f6e0cf9dc4ee352",
+    "LICENSE.md": "c6dff146a9f31848ac296faa5a08a4253caf2c384c86f906dc99e7fc0a39cc8c"
+  },
+  "evidence": {
+    "licenseUrl": "https://raw.githubusercontent.com/etemesi254/zune-image/f8fbb123d5ed04441e8324a555bfcda0cb1bd28f/LICENSE-ZLIB",
+    "projectNoticeUrl": "https://raw.githubusercontent.com/etemesi254/zune-image/f8fbb123d5ed04441e8324a555bfcda0cb1bd28f/LICENSE.md",
+    "manifestUrl": "https://raw.githubusercontent.com/etemesi254/zune-image/f8fbb123d5ed04441e8324a555bfcda0cb1bd28f/crates/zune-core/Cargo.toml",
+    "manifestSha256": "cc3fa616bb3dd673abbdebce2d8b2a1a1ecb6a3dd9654313d6fcc0ab2d3c5f84",
+    "selection": "Zlib is one of the crate's declared alternatives; LICENSE.md preserves the upstream project notice. The registry Cargo.toml.orig matches the commit manifest byte for byte."
+  }
+}

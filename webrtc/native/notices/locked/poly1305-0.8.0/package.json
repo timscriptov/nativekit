@@ -1,0 +1,11 @@
+{
+  "name": "poly1305",
+  "version": "0.8.0",
+  "checksum": "8159bd90725d2df49889a078b54f4f79e87f1f8a8444194cdca81d38f5393abf",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/poly1305/0.8.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

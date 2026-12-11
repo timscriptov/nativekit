@@ -1,0 +1,11 @@
+{
+  "name": "elliptic-curve",
+  "version": "0.14.3",
+  "checksum": "900f37e7e18d74a2347389af6cd69e3a30d5cc9e697f40004865679aa75e9c7c",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/elliptic-curve/0.14.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

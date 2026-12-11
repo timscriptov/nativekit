@@ -1,0 +1,11 @@
+{
+  "name": "base64ct",
+  "version": "1.8.3",
+  "checksum": "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/base64ct/1.8.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

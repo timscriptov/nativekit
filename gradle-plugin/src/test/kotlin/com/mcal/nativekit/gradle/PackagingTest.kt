@@ -52,12 +52,18 @@ class PackagingTest {
         task.notifications.set(false); task.generate()
         assertFalse("POST_NOTIFICATIONS" in manifest.readText())
         for (name in androidHostSources) assertTrue(File(task.directory.get().asFile,"java/com/mcal/nativekit/launcher/$name.java").isFile)
+        val secureHost = File(task.directory.get().asFile, "java/com/mcal/storage/NativeKitSecrets.java")
+        assertTrue(secureHost.isFile)
+        assertTrue("getApplicationContext()" in secureHost.readText())
+        assertTrue("-keep class com.mcal.storage.NativeKitSecrets" in File(task.directory.get().asFile, "nativekit-android.pro").readText())
+        assertTrue(File(task.directory.get().asFile, "java/com/mcal/nativekit/webview/NativeKitWebView.java").isFile)
     }
     @Test fun launcherEscapesLabelsAndRequiresAClassNameRatherThanInjectedCode() {
         val project = ProjectBuilder.builder().build()
         val task = project.tasks.create("launcher", GenerateAndroidLauncher::class.java)
         task.directory.set(File(project.projectDir, "launcher"))
         task.applicationFactory.set("example.DemoApplication")
+        task.applicationId.set("example.photos")
         task.label.set("My & your <app> \"test\"")
         task.generate()
         val xml = DocumentBuilderFactory.newInstance().newDocumentBuilder()
@@ -72,6 +78,8 @@ class PackagingTest {
             File(task.directory.get().asFile, "nativekit-android.pro").readText())
         val source = File(task.directory.get().asFile, "kotlin/NativeKitAndroidEntry.kt").readText()
         assertTrue("example.DemoApplication()" in source)
+        assertTrue("ApplicationIdentity(\"example.photos\", \"public\")" in source)
+        assertFalse("AndroidSecretStorage.initialize" in source)
         task.applicationFactory.set("example.DemoApplication(); error(\"injected\")")
         assertFailsWith<IllegalArgumentException> { task.generate() }
     }
@@ -95,13 +103,16 @@ class PackagingTest {
     @Test fun verifiedRuntimeIncludesLicensesAndRejectsTraversal() {
         val project = ProjectBuilder.builder().build()
         val file = File(project.projectDir, "runtime.zip")
-        val files = mapOf("lib/libnativekit_runtime.so" to byteArrayOf(1, 2),
+        val runtime = syntheticAndroidElf()
+        val files = mapOf("lib/libnativekit_runtime.so" to runtime,
             "licenses/component/LICENSE" to "MIT".encodeToByteArray(), "include/private.h" to byteArrayOf(9))
         val task = project.tasks.create("runtime", PrepareAndroidRuntime::class.java)
         task.archive.set(file); task.abi.set("arm64-v8a")
         task.directory.set(File(project.projectDir, "output")); task.sha256.set(archive(file, files))
         task.unpack()
-        assertContentEquals(byteArrayOf(1, 2), File(task.directory.get().asFile, "jni/arm64-v8a/libnativekit_runtime.so").readBytes())
+        assertContentEquals(runtime, File(task.directory.get().asFile, "jni/arm64-v8a/libnativekit_runtime.so").readBytes())
+        assertEquals(setOf("libc.so"), androidElfDependencies(File(task.directory.get().asFile, "jni/arm64-v8a/libnativekit_runtime.so")))
+        assertFalse(File(task.directory.get().asFile, "jni/arm64-v8a/libc++_shared.so").exists())
         assertEquals("MIT", File(task.directory.get().asFile, "assets/licenses/nativekit/arm64-v8a/licenses/component/LICENSE").readText())
         assertFalse(File(task.directory.get().asFile, "include").exists())
         task.sha256.set(archive(file, files + ("licenses/../../../../../../../../outside.txt" to byteArrayOf(8))))

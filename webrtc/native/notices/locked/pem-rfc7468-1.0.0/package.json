@@ -1,0 +1,11 @@
+{
+  "name": "pem-rfc7468",
+  "version": "1.0.0",
+  "checksum": "a6305423e0e7738146434843d1694d621cce767262b2a86910beab705e4493d9",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/pem-rfc7468/1.0.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

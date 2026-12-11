@@ -18,90 +18,73 @@ internal actual fun platformAudioSessionDriver(changed: (AudioSessionState) -> U
  * a runtime cannot silently replace another live runtime's category/route policy.
  */
 private object IosAudioSessions {
-    val lock = SynchronizedObject()
-    val active = mutableMapOf<IosAudioSessionDriver, Pair<String?, ULong>>()
+    private val session = AVAudioSession.sharedInstance()
+    private fun checked(operation: (CPointer<ObjCObjectVar<NSError?>>) -> Boolean) = memScoped {
+        val error = alloc<ObjCObjectVar<NSError?>>(); error.value = null
+        if (!operation(error.ptr)) throw AudioException(AudioFailure.Backend,error.value?.localizedDescription ?: "Apple audio session operation failed")
+    }
+    val coordinator = AppleAudioPolicyCoordinator { policy ->
+        if (policy == null) checked { session.setActive(false,withOptions=AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation,error=it) }
+        else {
+            var flags=0uL
+            if(policy.mix)flags=flags or AVAudioSessionCategoryOptionMixWithOthers
+            if(policy.speaker)flags=flags or AVAudioSessionCategoryOptionDefaultToSpeaker
+            if(policy.bluetooth)flags=flags or AVAudioSessionCategoryOptionAllowBluetooth
+            checked { session.setCategory(if(policy.recording)AVAudioSessionCategoryPlayAndRecord else AVAudioSessionCategoryPlayback,withOptions=flags,error=it) }
+            checked { session.setActive(true,error=it) }
+        }
+    }
+    private val lock=SynchronizedObject()
+    private val clients=LinkedHashSet<IosAudioSessionDriver>()
+    private val center=NSNotificationCenter.defaultCenter
+    private val tokens=mutableListOf<NSObjectProtocol>()
+    init {
+        tokens+=center.addObserverForName(AVAudioSessionInterruptionNotification,session,null){notification->
+            val type=(notification?.userInfo?.get(AVAudioSessionInterruptionTypeKey)as?NSNumber)?.unsignedLongLongValue
+            if(type==AVAudioSessionInterruptionTypeBegan)notify(AudioSessionState.Interrupted(false),true)
+            else if(type==AVAudioSessionInterruptionTypeEnded){
+                val flags=(notification?.userInfo?.get(AVAudioSessionInterruptionOptionKey)as?NSNumber)?.unsignedLongLongValue?:0uL
+                notify(AudioSessionState.Interrupted(flags and AVAudioSessionInterruptionOptionShouldResume!=0uL),false)
+            }
+        }
+        tokens+=center.addObserverForName(AVAudioSessionMediaServicesWereResetNotification,session,null){notify(AudioSessionState.Interrupted(false),true)}
+        tokens+=center.addObserverForName(AVAudioSessionMediaServicesWereLostNotification,session,null){notify(AudioSessionState.Interrupted(false),true)}
+    }
+    private fun notify(state:AudioSessionState,retire:Boolean){
+        if(retire)coordinator.interrupted()
+        val snapshot=synchronized(lock){clients.toList()}
+        snapshot.forEach{it.notification(state)}
+    }
+    fun register(driver:IosAudioSessionDriver){synchronized(lock){clients.add(driver)}}
+    fun unregister(driver:IosAudioSessionDriver){synchronized(lock){clients.remove(driver)}}
+
 }
 private class IosAudioSessionDriver(private val changed: (AudioSessionState) -> Unit) : AudioSessionDriver {
     private val session = AVAudioSession.sharedInstance()
+    override val policyActive:Boolean get()=IosAudioSessions.coordinator.active(this)
     override val capabilities = AudioSessionCapabilities(true, true, true, true)
     private val permission = MutableStateFlow(readPermission())
     override val microphonePermission: StateFlow<AudioMicrophonePermission> = permission.asStateFlow()
     private val closed = atomic(false)
-    private var configuration: Pair<String?, ULong> = AVAudioSessionCategoryPlayback to 0uL
-    private val center = NSNotificationCenter.defaultCenter
-    private val tokens = mutableListOf<NSObjectProtocol>()
-    init {
-        tokens += center.addObserverForName(AVAudioSessionInterruptionNotification, session, null) { notification ->
-            if (!closed.value) {
-                val type = (notification?.userInfo?.get(AVAudioSessionInterruptionTypeKey) as? NSNumber)?.unsignedLongLongValue
-                if (type == AVAudioSessionInterruptionTypeBegan) {
-                    synchronized(IosAudioSessions.lock) { IosAudioSessions.active.remove(this) }
-                    changed(AudioSessionState.Interrupted(false))
-                } else if (type == AVAudioSessionInterruptionTypeEnded) {
-                    val flags = (notification?.userInfo?.get(AVAudioSessionInterruptionOptionKey) as? NSNumber)?.unsignedLongLongValue ?: 0uL
-                    changed(AudioSessionState.Interrupted(flags and AVAudioSessionInterruptionOptionShouldResume != 0uL))
-                }
-            }
-        }
-        tokens += center.addObserverForName(AVAudioSessionMediaServicesWereResetNotification, session, null) {
-            if (!closed.value) {
-                synchronized(IosAudioSessions.lock) { IosAudioSessions.active.remove(this) }
-                changed(AudioSessionState.Interrupted(false))
-            }
-        }
-        tokens += center.addObserverForName(AVAudioSessionMediaServicesWereLostNotification, session, null) {
-            if (!closed.value) {
-                synchronized(IosAudioSessions.lock) { IosAudioSessions.active.remove(this) }
-                changed(AudioSessionState.Interrupted(false))
-            }
-        }
-    }
+    private val gate=SynchronizedObject()
+    private var configuration=AppleAudioRequest(AudioSessionOptions(),false)
+    init { IosAudioSessions.register(this) }
+    fun notification(state:AudioSessionState){if(!closed.value)changed(state)}
     private fun readPermission(): AudioMicrophonePermission = when (session.recordPermission) {
         AVAudioSessionRecordPermissionGranted -> AudioMicrophonePermission.Granted
         AVAudioSessionRecordPermissionDenied -> AudioMicrophonePermission.Denied
         else -> AudioMicrophonePermission.Unknown
     }
     private fun alive() { if (closed.value) throw closed() }
-    private fun checked(operation: (CPointer<ObjCObjectVar<NSError?>>) -> Boolean) = memScoped {
-        val error = alloc<ObjCObjectVar<NSError?>>()
-        error.value = null
-        if (!operation(error.ptr)) throw AudioException(AudioFailure.Backend, error.value?.localizedDescription ?: "Apple audio session operation failed")
-    }
     override suspend fun configure(options: AudioSessionOptions, input: Boolean) {
-        alive()
-        val recording = options.category == AudioSessionCategory.PlayAndRecord || options.category == AudioSessionCategory.Automatic && input
-        if (!recording && (options.defaultToSpeaker || options.allowBluetooth))
-            throw AudioException(AudioFailure.Unsupported, "Speaker and Bluetooth input options require a recording session category")
-        var flags = 0uL
-        if (options.mixWithOthers) flags = flags or AVAudioSessionCategoryOptionMixWithOthers
-        if (options.defaultToSpeaker) flags = flags or AVAudioSessionCategoryOptionDefaultToSpeaker
-        if (options.allowBluetooth) flags = flags or AVAudioSessionCategoryOptionAllowBluetooth
-        val next = (if (recording) AVAudioSessionCategoryPlayAndRecord else AVAudioSessionCategoryPlayback) to flags
-        synchronized(IosAudioSessions.lock) {
-            if (IosAudioSessions.active.any { it.key !== this && it.value != next })
-                throw AudioException(AudioFailure.DeviceBusy, "Another SDK runtime owns a different Apple audio session policy")
-            checked { session.setCategory(next.first, withOptions = next.second, error = it) }
-            configuration = next
-            if (IosAudioSessions.active.containsKey(this)) IosAudioSessions.active[this] = next
+        synchronized(gate) {
+            alive(); val next=AppleAudioRequest(options,input)
+            IosAudioSessions.coordinator.configure(this,next)
+            configuration=next
         }
     }
-    override suspend fun activate() {
-        alive()
-        synchronized(IosAudioSessions.lock) {
-            if (IosAudioSessions.active.any { it.key !== this && it.value != configuration })
-                throw AudioException(AudioFailure.DeviceBusy, "Another SDK runtime owns a different Apple audio session policy")
-            checked { session.setActive(true, error = it) }
-            IosAudioSessions.active[this] = configuration
-        }
-    }
-    override suspend fun deactivate() {
-        synchronized(IosAudioSessions.lock) {
-            val owned = IosAudioSessions.active.remove(this) != null
-            if (owned && IosAudioSessions.active.isEmpty()) checked {
-                session.setActive(false, withOptions = AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, error = it)
-            }
-        }
-    }
+    override suspend fun activate() { synchronized(gate) { alive(); IosAudioSessions.coordinator.activate(this,configuration) } }
+    override suspend fun deactivate() { synchronized(gate) { IosAudioSessions.coordinator.remove(this) } }
     override suspend fun requestMicrophonePermission(): AudioMicrophonePermission {
         alive()
         permission.value = readPermission()
@@ -109,15 +92,18 @@ private class IosAudioSessionDriver(private val changed: (AudioSessionState) -> 
         val description = NSBundle.mainBundle.objectForInfoDictionaryKey("NSMicrophoneUsageDescription") as? String
         if (description.isNullOrBlank()) throw AudioException(AudioFailure.InvalidInput, "Host Info.plist requires NSMicrophoneUsageDescription before microphone access")
         return suspendCancellableCoroutine { continuation ->
+            val live=closed;val target=permission
             session.requestRecordPermission { granted ->
                 val result = if (granted) AudioMicrophonePermission.Granted else AudioMicrophonePermission.Denied
-                if (!closed.value) permission.value = result
-                continuation.resume(result)
+                if (!live.value) target.value = result
+                if(continuation.isActive)continuation.resume(result)
             }
         }
     }
     override suspend fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        try { deactivate() } finally { for (token in tokens) center.removeObserver(token); tokens.clear() }
+        val dispose=synchronized(gate) { closed.compareAndSet(false,true) }
+        if(!dispose)return
+        IosAudioSessions.unregister(this)
+        deactivate()
     }
 }

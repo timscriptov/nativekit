@@ -1,0 +1,11 @@
+{
+  "name": "crypto-common",
+  "version": "0.1.7",
+  "checksum": "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/crypto-common/0.1.7/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

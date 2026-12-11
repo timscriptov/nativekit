@@ -1,0 +1,10 @@
+{
+  "name": "bytecheck",
+  "version": "0.8.3",
+  "checksum": "26333eeac754f0ad8a6bcd0eb0ac012156302e4e16b852b72ee399aea4f12c29",
+  "license": "MIT",
+  "source": "https://crates.io/api/v1/crates/bytecheck/0.8.3/download",
+  "notices": [
+    "LICENSE"
+  ]
+}

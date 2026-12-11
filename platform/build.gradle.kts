@@ -1,6 +1,7 @@
 @file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
 
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -16,14 +17,20 @@ plugins { alias(libs.plugins.kotlin.multiplatform) }
 val usePrebuiltSdlInterop = providers.gradleProperty("usePrebuiltSdlInterop").orNull == "true"
 val sdkKotlinCompilerVersion = libs.versions.kotlin.get()
 val sdlPins = Properties().apply { rootProject.file("runtime/native-artifacts.properties").inputStream().use(::load) }
+val unavailableDesktopPublications = mutableSetOf<String>()
 val verifyDesktopPublications = tasks.register("verifyDesktopPublications") {
     group = "verification"
     description = "Checks that desktop host publications carry their transitive SDL ABI without classifier collisions"
+    doFirst {
+        check(unavailableDesktopPublications.isEmpty()) {
+            "Desktop publication verification requires a supported host for: ${unavailableDesktopPublications.sorted().joinToString()}; these targets were not verified"
+        }
+    }
 }
 tasks.register("verifyLinuxPublications") { dependsOn(verifyDesktopPublications) }
 kotlin {
     targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().matching {
-        it.name == "linuxX64" || it.name == "linuxArm64" || it.name == "mingwX64"
+        it.name in setOf("linuxX64", "linuxArm64", "mingwX64", "macosArm64", "macosX64")
     }.configureEach {
         val targetName = name
         val definitionName = if (targetName == "mingwX64") "sdl2-windows" else "sdl2"
@@ -34,7 +41,7 @@ kotlin {
             definitionFile.set(project.file("src/nativeInterop/cinterop/$definitionName.def"))
             includeDirs(project.file("src/nativeInterop/include"))
         }
-        if (usePrebuiltSdlInterop) {
+        if (usePrebuiltSdlInterop && !targetName.startsWith("macos")) {
             evaluationDependsOn(":runtime")
             val fetch = rootProject.project(":runtime").tasks.named("fetch${targetName.replaceFirstChar(Char::uppercaseChar)}SdlInterop")
             val archive = providers.provider { fetch.get().outputs.files.singleFile }
@@ -156,7 +163,14 @@ kotlin {
             configurations.named("${targetName}ApiElements") {
                 extendsFrom(abiDependencies)
             }
-            val metadata = tasks.named<GenerateModuleMetadata>("generateMetadataFileFor${capital}Publication")
+            val metadataName = "generateMetadataFileFor${capital}Publication"
+            // KGP omits publications for native targets disabled on this host. Their absence
+            // must not prevent compiling other targets; the publication verifier stays strict.
+            if (metadataName !in tasks.names) {
+                unavailableDesktopPublications += targetName
+                return@afterEvaluate
+            }
+            val metadata = tasks.named<GenerateModuleMetadata>(metadataName)
             metadata.configure {
                 inputs.property("nativeKitTransitiveSdlAbi", abiModule)
                 doLast {
@@ -195,7 +209,10 @@ kotlin {
                         check(manifest.getProperty("native_targets") == when (targetName) {
                             "mingwX64" -> "mingw_x64"
                             "linuxArm64" -> "linux_arm64"
-                            else -> "linux_x64"
+                            "linuxX64" -> "linux_x64"
+                            "macosArm64" -> "macos_arm64"
+                            "macosX64" -> "macos_x64"
+                            else -> error("Unknown desktop target: $targetName")
                         })
                     }
                     logger.lifecycle("Verified desktop publication and transitive SDL ABI for $targetName")
@@ -210,33 +227,77 @@ kotlin {
         api(project(":capture"))
         api(project(":audio"))
         api(project(":media"))
+        api(project(":webview"))
+        api(project(":savedstate"))
+        api(project(":image-ui"))
+        api(project(":storage"))
         api(libs.coroutines)
     }
     sourceSets.matching { it.name == "wasmJsMain" }.configureEach { dependencies { implementation(libs.kotlinx.browser) } }
     sourceSets.getByName("commonTest").dependencies { implementation(libs.coroutines.test); implementation(libs.atomicfu) }
     val desktopTargets = targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
-        .filter { it.name in setOf("linuxX64", "linuxArm64", "mingwX64") }
+        .filter { it.name in setOf("linuxX64", "linuxArm64", "mingwX64", "macosArm64", "macosX64") }
     if (desktopTargets.isNotEmpty()) {
         val common = sourceSets.getByName("commonMain")
         val native = sourceSets.maybeCreate("nativeMain").apply { if (common !in dependsOn) dependsOn(common) }
         val desktop = sourceSets.maybeCreate("desktopMain").apply { dependsOn(native) }
         if (desktopTargets.any { it.name.startsWith("linux") }) {
             val linux = sourceSets.maybeCreate("linuxMain").apply { dependsOn(desktop) }
+            // Both hosts share one public KLIB. GTK/WebKit code is resolved from the
+            // optional helper only when selected; this CInterop carries structs only.
+            val host = sourceSets.maybeCreate("linuxGtkMain").apply {
+                dependsOn(linux)
+            }
             desktopTargets.filter { it.name.startsWith("linux") }.forEach {
                 val leaf = it.compilations.getByName("main").defaultSourceSet
-                if (linux !in leaf.dependsOn) leaf.dependsOn(linux)
+                if (host !in leaf.dependsOn) leaf.dependsOn(host)
+                it.compilations.getByName("main").cinterops.create("gtkHost") {
+                    definitionFile.set(project.file("src/nativeInterop/cinterop/gtk-host.def"))
+                    includeDirs(rootProject.file("webview/native/linux"))
+                }
             }
         }
         desktopTargets.filter { it.name == "mingwX64" }.forEach { it.compilations.getByName("main").defaultSourceSet.dependsOn(desktop) }
+        desktopTargets.filter { it.name.startsWith("macos") }.forEach {
+            sourceSets.getByName("macosMain").dependsOn(desktop)
+        }
     }
     if (providers.gradleProperty("linuxHostTests").orNull == "true" && targets.findByName("linuxX64") != null) {
         sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/linuxHostTest/kotlin")
         val assets = layout.buildDirectory.dir("linux-test-assets")
+        val runtimePath=providers.gradleProperty("linuxHostTestRuntime").orNull
+        val runtimeSha=providers.gradleProperty("linuxHostTestRuntimeSha256").orNull
+        require((runtimePath==null)==(runtimeSha==null)) { "Set both linuxHostTestRuntime and linuxHostTestRuntimeSha256 for a fresh Linux host runtime" }
+        val freshRuntime=runtimePath?.let { path ->
+            val file=File(path)
+            require(file.isAbsolute && path.isNotBlank()) { "linuxHostTestRuntime must be an absolute path" }
+            require(runtimeSha!!.matches(Regex("[0-9a-f]{64}"))) { "linuxHostTestRuntimeSha256 must be a lowercase SHA-256" }
+            file.canonicalFile
+        }
+        fun hostRuntimeSha(file: java.io.File): String {
+            val digest=MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input -> val bytes=ByteArray(65536);while(true){val n=input.read(bytes);if(n<0)break;digest.update(bytes,0,n)} }
+            return digest.digest().joinToString(""){"%02x".format(it)}
+        }
         val prepareAssets = tasks.register<Sync>("prepareLinuxHostTestResources") {
-            dependsOn(":runtime:fetchLinuxX64Runtime")
             into(assets)
-            from(providers.provider { rootProject.project(":runtime").tasks.getByName("fetchLinuxX64Runtime")
-                .outputs.files.files.map { rootProject.zipTree(it) } })
+            if(freshRuntime!=null) {
+                inputs.file(freshRuntime).withPropertyName("freshHostRuntime").withPathSensitivity(PathSensitivity.NONE)
+                inputs.property("freshHostRuntimeSha256",runtimeSha!!)
+                from(freshRuntime) { into("lib");rename { "libnativekit_runtime.so" } }
+                doFirst {
+                    check(freshRuntime.isFile && freshRuntime.length()>0) { "Fresh Linux host runtime is missing" }
+                    check(hostRuntimeSha(freshRuntime)==runtimeSha) { "Fresh Linux host runtime SHA-256 mismatch" }
+                }
+                doLast {
+                    val staged=assets.get().asFile.resolve("lib/libnativekit_runtime.so")
+                    check(staged.isFile && hostRuntimeSha(staged)==runtimeSha) { "Staged Linux host runtime SHA-256 mismatch" }
+                }
+            } else {
+                dependsOn(":runtime:fetchLinuxX64Runtime")
+                from(providers.provider { rootProject.project(":runtime").tasks.getByName("fetchLinuxX64Runtime")
+                    .outputs.files.files.map { rootProject.zipTree(it) } })
+            }
             from(rootProject.layout.projectDirectory.dir("text/src/resources"))
         }
         tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
@@ -249,15 +310,16 @@ kotlin {
         sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/browserHostTest/kotlin")
         evaluationDependsOn(":rhi")
         val rendererResources=rootProject.project(":rhi").tasks.named("wasmResourcesJar")
+        evaluationDependsOn(":text")
+        evaluationDependsOn(":image")
+        val textResources=rootProject.project(":text").tasks.named("wasmResourcesJar")
+        val imageResources=rootProject.project(":image").tasks.named("imageResourcesJar")
         val assets = layout.buildDirectory.dir("browser-test-assets")
         val prepareAssets = tasks.register<Sync>("prepareBrowserHostTestResources") {
-            dependsOn(":runtime:fetchTextWasmRuntime", rendererResources)
+            dependsOn(textResources, imageResources, rendererResources)
             into(assets)
-            from(providers.provider {
-                listOf("fetchTextWasmRuntime").flatMap { name ->
-                    rootProject.project(":runtime").tasks.getByName(name).outputs.files.files.map { rootProject.zipTree(it) }
-                }
-            })
+            from(textResources.map { rootProject.zipTree(it.outputs.files.singleFile) }) { exclude("META-INF/**") }
+            from(imageResources.map { rootProject.zipTree(it.outputs.files.singleFile) }) { exclude("META-INF/**") }
             from(rendererResources.map { rootProject.zipTree(it.outputs.files.singleFile) }) { exclude("META-INF/**") }
             from(rootProject.layout.projectDirectory.dir("text/src/resources"))
             if (providers.gradleProperty("mediaHostTests").orNull == "true") {

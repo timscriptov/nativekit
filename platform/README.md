@@ -1,15 +1,23 @@
 # Application host
 
-The SDK supplies Android, browser and Linux window hosts. A Windows SDL host
-exists in source; Windows launcher packaging and Apple hosts remain under
-development. Several system services are also incomplete.
+The SDK supplies Android, browser and Linux window hosts. Windows and macOS SDL
+hosts exist in source; their launcher packaging remains under development.
+An initial UIKit rendering, touch, text and accessibility host is also present
+in source. iOS capture is not yet wired. Apple host and
+service execution has not been validated.
 
 `ApplicationWindow.system` exposes a common service boundary. Browser hosts
 can request notification permission, show notifications, open links, select files
 and receive dropped files. Android hosts open links, request notification
 permission, show notifications, select documents and receive dropped files, copying
 up to 16 files and 256 MiB in total into owned private cache files; Linux and
-Windows desktop hosts can open links through SDL. Other host services are incomplete; unavailable operations report that
+Windows desktop hosts can open links and receive dropped files through SDL;
+Linux also sends notifications and selects files through desktop services over
+the session D-Bus. Windows selects files through a native dialog and displays
+tray notifications; MIME filters use registered file extensions. The macOS
+source host uses AppKit file selection and notifications. Wayland picker dialogs currently have no exported
+parent window handle. The UIKit source host supplies notification permission,
+document selection and file drops with bounded temporary copies. Other host services are incomplete; unavailable operations report that
 condition instead of reporting success. Browser prompts and link opening are
 subject to browser permission and user-activation rules. Each selected or
 delivered file is an owned random-access source and must be closed. Dropped
@@ -73,6 +81,13 @@ licenses. NativeKit supplies an SDL2 window and event loop, Xlib/Wayland surface
 descriptors, input/IME/clipboard handling and visibility/focus lifecycle. SDL2 is
 a dynamically loaded system runtime (2.26 or newer); applications need no SDL
 headers, native launcher or platform-specific application source.
+
+An optional GTK-enabled SDK build also supplies a GTK host with separate native
+renderer and WebKit overlay children. `LinuxWindowOptions.hostBackend` selects
+SDL, GTK, or capability-probed Auto; SDL remains the default. Auto may fall back
+only before a scene or renderer is created. GTK source and capability probing do
+not establish that Wayland, input, IME, accessibility or WebKit execution has
+passed host validation; those gates remain pending.
 
 Coroutines resume on the window/GPU owner. Closing destroys the lifecycle,
 cancels application work and pumps its finalizers before releasing GPU/font

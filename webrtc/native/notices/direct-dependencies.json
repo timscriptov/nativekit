@@ -1,0 +1,72 @@
+[
+  {
+    "name": "bytes",
+    "version": "1.12.2",
+    "checksum": "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c",
+    "license": "MIT",
+    "source": "https://crates.io/api/v1/crates/bytes/1.12.2/download"
+  },
+  {
+    "name": "openh264",
+    "version": "0.9.10",
+    "checksum": "5a30840cd2b2cd6ae39af2544f66adf55357f68e0e4938a096fe0e9f8f412b59",
+    "license": "BSD-2-Clause",
+    "source": "https://crates.io/api/v1/crates/openh264/0.9.10/download"
+  },
+  {
+    "name": "openh264-sys2",
+    "version": "0.9.10",
+    "checksum": "b8de206369120cab1be98e587adad1389e2ec00b63c62cdb3c13238000c1290a",
+    "license": "BSD-2-Clause",
+    "source": "https://crates.io/api/v1/crates/openh264-sys2/0.9.10/download"
+  },
+  {
+    "name": "opus",
+    "version": "0.4.0",
+    "checksum": "33718946cc77d4032911d4efe03a66dbcbfbd2bb16c3da06aaeadcc637c32216",
+    "license": "MIT/Apache-2.0",
+    "source": "https://crates.io/api/v1/crates/opus/0.4.0/download"
+  },
+  {
+    "name": "opusic-sys",
+    "version": "0.7.3",
+    "checksum": "2804e694ef0de3b4cbb254de565053b7cb48d3398df7fd60c6c62bed40c5372a",
+    "license": "BSD-3-Clause",
+    "source": "https://crates.io/api/v1/crates/opusic-sys/0.7.3/download"
+  },
+  {
+    "name": "rustls",
+    "version": "0.23.48",
+    "checksum": "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8",
+    "license": "Apache-2.0 OR ISC OR MIT",
+    "source": "https://crates.io/api/v1/crates/rustls/0.23.48/download"
+  },
+  {
+    "name": "serde",
+    "version": "1.0.230",
+    "checksum": "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://crates.io/api/v1/crates/serde/1.0.230/download"
+  },
+  {
+    "name": "serde_json",
+    "version": "1.0.157",
+    "checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://crates.io/api/v1/crates/serde_json/1.0.157/download"
+  },
+  {
+    "name": "tokio",
+    "version": "1.54.1",
+    "checksum": "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3",
+    "license": "MIT",
+    "source": "https://crates.io/api/v1/crates/tokio/1.54.1/download"
+  },
+  {
+    "name": "webrtc",
+    "version": "0.17.3",
+    "checksum": "d1ec22fdd71074f9c11702d5a50e3abe8503a056af0cd63ae0dcd5498f1f54af",
+    "license": "MIT/Apache-2.0",
+    "source": "https://crates.io/api/v1/crates/webrtc/0.17.3/download"
+  }
+]

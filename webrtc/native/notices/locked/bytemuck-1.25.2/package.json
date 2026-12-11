@@ -1,0 +1,12 @@
+{
+  "name": "bytemuck",
+  "version": "1.25.2",
+  "checksum": "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797",
+  "license": "Zlib OR Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/bytemuck/1.25.2/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "LICENSE-ZLIB"
+  ]
+}

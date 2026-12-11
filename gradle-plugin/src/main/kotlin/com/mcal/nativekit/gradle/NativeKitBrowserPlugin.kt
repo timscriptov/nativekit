@@ -19,11 +19,14 @@ import java.util.zip.ZipFile
 @CacheableTask
 public abstract class GenerateBrowserLauncher : DefaultTask() {
     @get:Input public abstract val applicationFactory: Property<String>
+    @get:Input public abstract val applicationId: Property<String>
     @get:Input public abstract val label: Property<String>
     @get:OutputDirectory public abstract val directory: DirectoryProperty
 
+    init { applicationId.convention("com.example.nativekit") }
     @TaskAction public fun generate() {
         val factory = applicationFactory.get()
+        val id = validatedLauncherId(applicationId.get())
         require(factory.matches(Regex("[A-Za-z_][A-Za-z_0-9]*(\\.[A-Za-z_][A-Za-z_0-9]*)+"))) {
             "nativekit.applicationFactory must be the qualified name of a commonMain application class"
         }
@@ -34,8 +37,9 @@ public abstract class GenerateBrowserLauncher : DefaultTask() {
             parentFile.mkdirs()
             writeText("""
                 package com.mcal.nativekit.launcher
+                import com.mcal.platform.withIdentity
                 fun main() {
-                    com.mcal.platform.browser.NativeKitBrowser.launchPage { $factory() }
+                    com.mcal.platform.browser.NativeKitBrowser.launchPage { $factory().withIdentity(com.mcal.platform.ApplicationIdentity("$id", "public")) }
                 }
             """.trimIndent() + "\n")
         }
@@ -169,6 +173,7 @@ public class NativeKitBrowserPlugin : Plugin<Project> {
         val main = target.compilations.getByName("main")
         val launcher = tasks.register("generateNativeKitBrowserLauncher", GenerateBrowserLauncher::class.java) {
             it.applicationFactory.set(extension.applicationFactory)
+            it.applicationId.set(extension.applicationId)
             it.label.set(extension.label)
             it.directory.set(layout.buildDirectory.dir("generated/nativekit/browser-launcher"))
         }
@@ -192,7 +197,7 @@ public class NativeKitBrowserPlugin : Plugin<Project> {
                 add(dependencies.create("com.github.timscriptov.nativekit:rhi:$version:wasm-resources@jar"))
                 add(dependencies.create("com.github.timscriptov.nativekit:text:$version:wasm-resources@jar"))
                 add(dependencies.create("com.github.timscriptov.nativekit:text:$version:resources@jar"))
-                for (optional in listOf("qr", "zip", "media")) if (optional in modules) {
+                for (optional in listOf("qr", "zip", "media", "webrtc", "image")) if (optional in modules) {
                     add(dependencies.create("com.github.timscriptov.nativekit:$optional:$version:resources@jar"))
                 }
             }
@@ -209,12 +214,16 @@ public class NativeKitBrowserPlugin : Plugin<Project> {
                 "nativekit/text/nativekit-text.wasm", "nativekit/text/nativekit-text-engine.mjs",
                 "fonts/Inter.ttf", "fonts/JetBrainsMono-Regular.ttf", "fonts/NotoSerif.ttf",
                 "fonts/NotoSansArabic.ttf", "fonts/NotoSansHebrew.ttf",
-            ) + if ("media" in modules) listOf(
+            ) + (if ("media" in modules) listOf(
                 "nativekit/media/nativekit-media.mjs", "nativekit/media/nativekit-media-worker.mjs",
                 "nativekit/media/nativekit-media-engine.mjs", "nativekit/media/nativekit-video-color.mjs", "nativekit/media/nativekit-media.wasm",
                 "nativekit/media/LICENSE.txt", "nativekit/media/SOURCE.txt", "nativekit/media/Cargo.lock",
                 "nativekit/media/licenses/dependencies.json",
-            ) else emptyList() })
+            ) else emptyList()) + (if ("webrtc" in modules) listOf(
+                "nativekit/webrtc/nativekit-webrtc.mjs",
+            ) else emptyList()) + (if ("image" in modules) listOf(
+                "nativekit/image/nativekit-image.mjs", "nativekit/image/nativekit-image-worker.mjs", "nativekit/image/nativekit-image.wasm",
+            ) else emptyList()) })
             it.directory.set(layout.buildDirectory.dir("generated/nativekit/browser-resources"))
         }
         main.defaultSourceSet.resources.srcDir(prepare.flatMap { it.directory })

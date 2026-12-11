@@ -28,6 +28,8 @@ public data class WebViewCapabilities(
     public val navigateHistory: Boolean,
     public val privateBrowsing: Boolean,
     public val interceptNavigation: Boolean,
+    /** Whether NavigationRequest.mainFrame is supplied reliably by the system engine. */
+    public val navigationMainFrame: Boolean = interceptNavigation,
 )
 
 /**
@@ -45,10 +47,17 @@ public interface WebView : AutoCloseable {
     public fun goBack(): Boolean
     public fun goForward(): Boolean
     public fun setBounds(bounds: WebViewBounds)
+    /** Clip in the same owner coordinates as setBounds; null restores the full view. */
+    public fun setClip(bounds: WebViewBounds?)
     public fun setVisible(visible: Boolean)
     public fun requestFocus()
+    public fun clearFocus()
+    /** Focus changes are delivered on the UI owner; closing an observation detaches it immediately. */
+    public fun observeFocus(callback: (Boolean) -> Unit): AutoCloseable
     /** JSON result; null represents JavaScript undefined. Implementations preserve cancellation. */
     public suspend fun evaluateJavaScript(script: String): String?
+    /** Detaches callbacks immediately, then joins backend finalizers. */
+    public suspend fun closeAndJoin() { close() }
 }
 
 public class WebViewException(public val code: Int, message: String) : IllegalStateException(message)
@@ -58,4 +67,8 @@ internal fun checkUrl(url: String) {
     require(url.startsWith("https://", true) || url.startsWith("http://", true) || url == "about:blank") {
         "WebView loads HTTP(S) documents; use loadHtml for local content"
     }
+}
+
+internal fun checkWebText(value: String) {
+    require('\u0000' !in value) { "WebView text cannot contain a NUL character" }
 }

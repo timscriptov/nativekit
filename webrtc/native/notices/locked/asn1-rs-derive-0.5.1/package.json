@@ -1,0 +1,11 @@
+{
+  "name": "asn1-rs-derive",
+  "version": "0.5.1",
+  "checksum": "965c2d33e53cb6b267e148a4cb0760bc01f4904c1cd4bb4002a085bb016d1490",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/asn1-rs-derive/0.5.1/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

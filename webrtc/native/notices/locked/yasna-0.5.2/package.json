@@ -1,0 +1,12 @@
+{
+  "name": "yasna",
+  "version": "0.5.2",
+  "checksum": "e17bb3549cc1321ae1296b9cdc2698e2b6cb1992adfa19a8c72e5b7a738f44cd",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/yasna/0.5.2/download",
+  "notices": [
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "noticeStatus": "collected"
+}

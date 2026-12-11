@@ -1,0 +1,11 @@
+{
+  "name": "base16ct",
+  "version": "1.0.0",
+  "checksum": "fd307490d624467aa6f74b0eabb77633d1f758a7b25f12bceb0b22e08d9726f6",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/base16ct/1.0.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

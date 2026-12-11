@@ -1,0 +1,11 @@
+{
+  "name": "redox_syscall",
+  "version": "0.5.18",
+  "checksum": "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d",
+  "license": "MIT",
+  "source": "https://crates.io/api/v1/crates/redox_syscall/0.5.18/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

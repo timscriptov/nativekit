@@ -1,0 +1,11 @@
+{
+  "name": "futures-macro",
+  "version": "0.3.34",
+  "checksum": "9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/futures-macro/0.3.34/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

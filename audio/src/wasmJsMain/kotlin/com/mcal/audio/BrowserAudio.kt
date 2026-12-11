@@ -26,6 +26,7 @@ private class BrowserAudio(options: AudioRuntimeOptions) : AudioRuntime {
     val lifetime = AudioLifetime(options)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     override val session = SdkAudioSession(scope, { lifetime.closeChildren() }, activateBeforeOpen = false) { _ -> object : DefaultAudioSessionDriver() {
+        override val policyActive:Boolean get()=bridge.active()
         override suspend fun activate() { if (!bridge.activate().await().toBoolean()) throw AudioException(AudioFailure.Interrupted, "Browser audio requires user activation") }
     } }
     private val deviceGate = Mutex()
@@ -48,14 +49,14 @@ private class BrowserAudio(options: AudioRuntimeOptions) : AudioRuntime {
         lifetime.alive(); audioDevices(Json.parseToJsonElement(text).jsonObject).also(deviceMonitor::publish)
     }
     private suspend fun stream(input: Boolean, options: AudioStreamOptions): BrowserAudioStream = openAudio(lifetime, scope, options) { lease ->
-        session.open(input) {
+        session.openStream(input) { inputPolicy ->
         var stream: BrowserAudioStream? = null
         try {
             val request = buildJsonObject {
                 put("queueFrames",options.queueFrames);options.deviceId?.let { put("deviceId",it) }
                 options.sampleRate?.let { put("sampleRate",it) };options.channels?.let { put("channels",it) }
             }.toString()
-            stream = lifetime.create { BrowserAudioStream(this,bridge.stream(input,request),lease) }
+            stream = lifetime.create { BrowserAudioStream(this,bridge.stream(input,request),lease,inputPolicy) }
             stream.initialize();stream
         } catch (error: Throwable) { withContext(NonCancellable) { stream?.closeAndJoin() };throw error }
     }
@@ -67,7 +68,7 @@ private class BrowserAudio(options: AudioRuntimeOptions) : AudioRuntime {
         scope.coroutineContext[Job]?.join();session.closeAndJoin();bridge.close().await()
     }
 }
-private class BrowserAudioStream(private val owner: BrowserAudio, private val bridge: AudioJsStream, private val lease: AudioLease) : AudioOutput, AudioInput {
+private class BrowserAudioStream(private val owner: BrowserAudio, private val bridge: AudioJsStream, private val lease: AudioLease, private val inputPolicy: AudioInputLease?) : AudioOutput, AudioInput {
     private lateinit var metadata: AudioHead
     override val format: PcmFormat get() = metadata.format
     override val deviceId: String get() = metadata.deviceId
@@ -152,8 +153,12 @@ private class BrowserAudioStream(private val owner: BrowserAudio, private val br
         try{
             val closed=bridge.close();owner.pulse.signal();observer.cancelAndJoin()
             gate.withLock { closed.await();updateState() }
+            inputPolicy?.closeAndJoin()
             owner.lifetime.retire(this@BrowserAudioStream);lease.release();fresh.complete(Unit)
-        }catch(error:Throwable){fresh.completeExceptionally(error);throw error}
+        }catch(error:Throwable){
+            try { inputPolicy?.closeAndJoin() } catch(close:Throwable){if(error!==close)error.addSuppressed(close)}
+            fresh.completeExceptionally(error);throw error
+        }
         Unit
     }
 }

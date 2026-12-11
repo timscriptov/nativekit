@@ -1,0 +1,13 @@
+{
+  "name": "unicode-normalization",
+  "version": "0.1.26",
+  "checksum": "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d",
+  "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/unicode-normalization/0.1.26/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "LICENSE-UNICODE"
+  ],
+  "noticeStatus": "collected"
+}

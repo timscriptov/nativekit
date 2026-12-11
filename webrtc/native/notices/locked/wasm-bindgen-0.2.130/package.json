@@ -1,0 +1,12 @@
+{
+  "name": "wasm-bindgen",
+  "version": "0.2.130",
+  "checksum": "a0181c14ddd6c7b8b0b0132a5f1ea2f32be0d893cd3ea97b6e3b28886b8a3d1c",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/wasm-bindgen/0.2.130/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

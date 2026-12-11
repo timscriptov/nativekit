@@ -1,0 +1,16 @@
+{
+  "name": "ring",
+  "version": "0.17.14",
+  "checksum": "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7",
+  "license": "Apache-2.0 AND ISC",
+  "source": "https://crates.io/api/v1/crates/ring/0.17.14/download",
+  "notices": [
+    "LICENSE",
+    "LICENSE-BoringSSL",
+    "LICENSE-other-bits",
+    "src/polyfill/once_cell/LICENSE-APACHE",
+    "src/polyfill/once_cell/LICENSE-MIT",
+    "third_party/fiat/LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

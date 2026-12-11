@@ -1,0 +1,10 @@
+{
+  "name": "icu_collections",
+  "version": "2.4.0",
+  "checksum": "fe090a42a0d3140fed8c63263ed1fecc02422cb2f4bfe55cd8de2de1b8e105dd",
+  "license": "Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/icu_collections/2.4.0/download",
+  "notices": [
+    "LICENSE"
+  ]
+}

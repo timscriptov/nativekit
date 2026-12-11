@@ -1,0 +1,12 @@
+{
+  "name": "smol_str",
+  "version": "0.2.2",
+  "checksum": "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/smol_str/0.2.2/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

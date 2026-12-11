@@ -1,0 +1,12 @@
+{
+  "name": "time-macros",
+  "version": "0.2.32",
+  "checksum": "7e689342a48d2ea927c87ea50cabf8594854bf940e9310208848d680d668ed85",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/time-macros/0.2.32/download",
+  "notices": [
+    "LICENSE-Apache",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

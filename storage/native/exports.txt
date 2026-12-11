@@ -1,0 +1,6 @@
+nk_storage_secret_abi_version
+nk_storage_secret_backend
+nk_storage_secret_get
+nk_storage_secret_set
+nk_storage_secret_delete
+nk_storage_secret_copy_error

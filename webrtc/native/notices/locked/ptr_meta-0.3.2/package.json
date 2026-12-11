@@ -1,0 +1,11 @@
+{
+  "name": "ptr_meta",
+  "version": "0.3.2",
+  "checksum": "743da816b98c921cdbe8628ef7381b76f25ecf4da599fc80aca90eae7ef70cc0",
+  "license": "MIT",
+  "source": "https://crates.io/api/v1/crates/ptr_meta/0.3.2/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "yoke-derive",
+  "version": "0.8.4",
+  "checksum": "ec8ebde2db3681e8c9980cc27822030e68752690ddfa9473e739aeb4dbde6d71",
+  "license": "Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/yoke-derive/0.8.4/download",
+  "notices": [
+    "LICENSE"
+  ],
+  "noticeStatus": "collected"
+}

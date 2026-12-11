@@ -52,29 +52,33 @@ internal class AndroidFocusDriver(private val notify: (AudioSessionState) -> Uni
     private val gate = SynchronizedObject()
     private var focused = false
     private var recording = false
+    private var activeRecording: Boolean? = null
     private var closed = false
     private var token: Long? = null
     private var broker: AndroidFocusBroker? = null
     private var pending: CompletableDeferred<Unit>? = null
+    override val policyActive:Boolean get()=synchronized(gate){!closed&&focused&&token!=null&&activeRecording==recording}
     override suspend fun configure(options: AudioSessionOptions, input: Boolean) {
         if (options.mixWithOthers || options.defaultToSpeaker || options.allowBluetooth)
             throw AudioException(AudioFailure.Unsupported, "Android session route/mixing options are unavailable")
+        if(input&&options.category==AudioSessionCategory.Playback)throw AudioException(AudioFailure.DeviceBusy,"An explicit Playback session cannot own input")
         synchronized(gate) {
             if (closed) throw closed()
             recording = input || options.category == AudioSessionCategory.PlayAndRecord
         }
     }
     override suspend fun activate() {
-        if (synchronized(gate) { token != null && focused && !closed }) return
+        if (synchronized(gate) { token != null && focused && !closed && activeRecording == recording }) return
         deactivate()
         val wait = synchronized(gate) {
             if (closed) throw closed()
             CompletableDeferred<Unit>().also { pending = it }
         }
+        val intended=synchronized(gate){recording}
         val registration = AndroidAudioFocus.register(this)
         synchronized(gate) { token = registration.first; broker = registration.second }
         try {
-            val result = registration.second.request(registration.first, recording)
+            val result = registration.second.request(registration.first, intended)
             if (!AndroidAudioFocus.attached(registration.second)) throw AudioException(AudioFailure.Interrupted, "Android audio focus host detached")
             when (result) {
                 1 -> { synchronized(gate) { focused = true }; wait.complete(Unit) }
@@ -82,6 +86,10 @@ internal class AndroidFocusDriver(private val notify: (AudioSessionState) -> Uni
                 else -> wait.completeExceptionally(AudioException(AudioFailure.DeviceBusy, "Android audio focus request denied"))
             }
             wait.await()
+            synchronized(gate) {
+                if(closed||token!=registration.first||!focused)throw AudioException(AudioFailure.Interrupted,"Android audio focus ownership changed during activation")
+                activeRecording=intended
+            }
         } catch (error: Throwable) {
             withContext(NonCancellable) {
                 try { deactivate() } catch (close: Throwable) { if (close !== error) error.addSuppressed(close) }
@@ -104,14 +112,14 @@ internal class AndroidFocusDriver(private val notify: (AudioSessionState) -> Uni
         }
     }
     fun detached() {
-        val wait = synchronized(gate) { focused = false; broker = null; token = null; pending.also { pending = null } }
+        val wait = synchronized(gate) { focused = false; activeRecording = null; broker = null; token = null; pending.also { pending = null } }
         wait?.completeExceptionally(AudioException(AudioFailure.Interrupted, "Android audio focus host detached"))
         notify(AudioSessionState.Interrupted(false))
     }
     override suspend fun deactivate() {
         val old = synchronized(gate) {
             val old = token?.let { it to broker }
-            token = null; broker = null; focused = false
+            token = null; broker = null; focused = false; activeRecording = null
             pending?.cancel(); pending = null
             old
         }

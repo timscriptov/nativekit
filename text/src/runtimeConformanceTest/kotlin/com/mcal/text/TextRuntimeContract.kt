@@ -50,6 +50,50 @@ internal class TextRuntimeContract(private val fonts:List<ByteArray>) {
             }
         } }
     }
+    suspend fun visualCaretMovementUsesGraphemesAndWrappedBidiGeometry() {
+        TextRuntime.open().use { runtime -> runtime.create(fonts).use { engine ->
+            engine.layout("a\u0301b\nسلام xyz", TextStyle(width=60f, wrap=TextWrap.WordOrGlyph)).use { layout ->
+                val graph = TextCaretGraph(layout)
+                val first = layout.caret(0)
+                val right = graph.move(first, TextCaretDirection.Right)
+                assertEquals(2, right.offset)
+                val below = graph.move(first, TextCaretDirection.Down)
+                assertTrue(below.y > first.y)
+                assertTrue(below.offset in layout.graphemeBoundaries)
+                val start = graph.move(below, TextCaretDirection.LineStart)
+                val end = graph.move(below, TextCaretDirection.LineEnd)
+                assertTrue(start.x <= below.x && below.x <= end.x)
+                assertEquals(start.y, end.y)
+                for (offset in layout.graphemeBoundaries) for (affinity in CaretAffinity.entries) {
+                    val caret = layout.caret(offset, affinity)
+                    for (direction in TextCaretDirection.entries) {
+                        val next = graph.move(caret, direction)
+                        assertTrue(next.offset in layout.graphemeBoundaries)
+                        assertTrue(next.x.isFinite() && next.y.isFinite())
+                    }
+                }
+            }
+        } }
+    }
+    suspend fun attributedFontsAndInlineAttachmentsShareNativeAndWasmGeometry() {
+        TextRuntime.open().use { runtime -> runtime.create(fonts).use { engine ->
+            val source="a👨‍👩‍👧‍👦b"
+            val style=TextStyle(width=40f,wrap=TextWrap.WordOrGlyph)
+            val options=TextLayoutOptions(fontRuns=listOf(TextFontRun(0,1,italic=true)),
+                attachments=listOf(TextInlineAttachment(1,12,34f,27f)))
+            engine.layout(source,style,options).use { layout ->
+                assertEquals(source,layout.text);assertEquals(listOf(0,1,12,13),layout.graphemeBoundaries)
+                val attachment=layout.attachments.single()
+                assertEquals(1,attachment.start);assertEquals(12,attachment.end)
+                assertEquals(34f,attachment.bounds.width,.01f)
+                assertTrue(layout.caret(1).height>=27f)
+                assertTrue(layout.metrics.lineCount>1)
+                assertTrue(layout.selection(1,12).any { kotlin.math.abs(it.width-34f)<.01f })
+                assertTrue(layout.glyphs.none { it.start<12&&it.end>1 })
+            }
+            assertFailsWith<TextEngineException>{engine.layout("a\u0301",TextStyle(),TextLayoutOptions(fontRuns=listOf(TextFontRun(1,2,italic=true))))}
+        } }
+    }
     suspend fun failedCreationDoesNotDisposeTheFactoryOrAnotherEngine() {
         TextRuntime.open().use { runtime ->
             assertFailsWith<TextEngineException>{runtime.create(listOf(byteArrayOf(1,2,3)))}

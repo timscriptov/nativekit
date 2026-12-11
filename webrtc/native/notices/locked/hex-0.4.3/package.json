@@ -1,0 +1,11 @@
+{
+  "name": "hex",
+  "version": "0.4.3",
+  "checksum": "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/hex/0.4.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

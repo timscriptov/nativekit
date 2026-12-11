@@ -3,7 +3,33 @@ package com.mcal.ui.text
 import com.mcal.ui.input.UiTextEditingState
 
 /** Selection/caret are editor state, independent of the controlled String and recomposition. */
-internal class UiTextEditor(initial: String) {
+internal class UiTextEditor(initial: String, private val graphemes: (String) -> List<Int>? = { null }) {
+    var affinity = com.mcal.text.CaretAffinity.After
+    var preferredX: Float? = null
+    private var boundaryText: String? = null
+    private var boundaryCache: List<Int>? = null
+    private fun boundaries(value: String): List<Int>? {
+        if (boundaryText != value) { boundaryText = value; boundaryCache = graphemes(value) }
+        return boundaryCache
+    }
+    fun snap(value: String, at: Int, after: Boolean = false): Int {
+        val points = boundaries(value) ?: return boundary(value, at)
+        val index = at.coerceIn(0, value.length)
+        val found = points.binarySearch(index)
+        if (found >= 0) return points[found]
+        val insertion = -found - 1
+        return points[if (after) insertion.coerceAtMost(points.lastIndex) else (insertion - 1).coerceAtLeast(0)]
+    }
+    fun previous(at: Int): Int {
+        val points = boundaries(text) ?: return previous(text, at)
+        val index = points.binarySearch(at.coerceIn(0, text.length))
+        return points[if (index >= 0) (index - 1).coerceAtLeast(0) else (-index - 2).coerceAtLeast(0)]
+    }
+    fun next(at: Int): Int {
+        val points = boundaries(text) ?: return next(text, at)
+        val index = points.binarySearch(at.coerceIn(0, text.length))
+        return points[if (index >= 0) (index + 1).coerceAtMost(points.lastIndex) else (-index - 1).coerceAtMost(points.lastIndex)]
+    }
     var text = initial
         private set
 
@@ -40,7 +66,7 @@ internal class UiTextEditor(initial: String) {
         while (
             prefix < text.length && prefix < value.length && text[prefix] == value[prefix]
         ) prefix++
-        prefix = boundary(text, prefix)
+        prefix = snap(text, prefix)
         var suffix = 0
         while (
             suffix < text.length - prefix &&
@@ -58,14 +84,14 @@ internal class UiTextEditor(initial: String) {
         val start = remap(anchor)
         val end = remap(caret)
         text = value
-        anchor = boundary(value, start)
-        caret = boundary(value, end)
+        anchor = snap(value, start)
+        caret = snap(value, end)
         localChange()
     }
 
     fun select(start: Int, end: Int = start) {
-        val a = boundary(text, start)
-        val c = boundary(text, end)
+        val a = snap(text, start)
+        val c = snap(text, end)
         if (anchor == a && caret == c) return
         anchor = a
         caret = c
@@ -75,12 +101,12 @@ internal class UiTextEditor(initial: String) {
     fun move(index: Int, extend: Boolean) = select(if (extend) anchor else index, index)
 
     fun selectWord(at: Int) {
-        var start = boundary(text, at)
-        if (start == text.length && start > 0) start = previous(text, start)
-        var end = next(text, start)
+        var start = snap(text, at)
+        if (start == text.length && start > 0) start = previous(start)
+        var end = next(start)
         if (start < text.length && word(text[start])) {
-            while (start > 0 && word(text[previous(text, start)])) start = previous(text, start)
-            while (end < text.length && word(text[end])) end = next(text, end)
+            while (start > 0 && word(text[previous(start)])) start = previous(start)
+            while (end < text.length && word(text[end])) end = next(end)
         }
         select(start, end)
     }
@@ -88,20 +114,20 @@ internal class UiTextEditor(initial: String) {
     fun replace(value: String) {
         val range = selection
         text = text.substring(0, range.min) + value + text.substring(range.max)
-        caret = boundary(text, range.min + value.length)
+        caret = snap(text, range.min + value.length)
         anchor = caret
         localChange()
     }
 
     fun delete(backwards: Boolean, wholeWord: Boolean = false) {
-        if(backwards && !wholeWord && anchor==caret && caret>0){
+        if(backwards && !wholeWord && anchor==caret && caret>0 && boundaries(text) == null){
             val edit=runCatching{com.mcal.emoji.EmojiUnicode.eraseBefore(text,caret)}.getOrNull()
             if(edit!=null){text=edit.text;caret=edit.cursor;anchor=caret;localChange();return}
         }
         if (anchor == caret) {
             val end =
                 if (wholeWord) wordOffset(backwards)
-                else if (backwards) previous(text, caret) else next(text, caret)
+                else if (backwards) previous(caret) else next(caret)
             select(caret, end)
         }
         replace("")
@@ -110,13 +136,13 @@ internal class UiTextEditor(initial: String) {
     fun wordOffset(backwards: Boolean): Int {
         var index = caret
         if (backwards) {
-            while (index > 0 && text[previous(text, index)].isWhitespace()) index =
-                previous(text, index)
-            while (index > 0 && !text[previous(text, index)].isWhitespace()) index =
-                previous(text, index)
+            while (index > 0 && text[previous(index)].isWhitespace()) index =
+                previous(index)
+            while (index > 0 && !text[previous(index)].isWhitespace()) index =
+                previous(index)
         } else {
-            while (index < text.length && !text[index].isWhitespace()) index = next(text, index)
-            while (index < text.length && text[index].isWhitespace()) index = next(text, index)
+            while (index < text.length && !text[index].isWhitespace()) index = next(index)
+            while (index < text.length && text[index].isWhitespace()) index = next(index)
         }
         return index
     }
@@ -131,8 +157,8 @@ internal class UiTextEditor(initial: String) {
     ): Boolean {
         if (expectedEpoch != epoch || sequence <= acknowledged) return false
         text = value
-        anchor = boundary(value, start)
-        caret = boundary(value, end)
+        anchor = snap(value, start)
+        caret = snap(value, end)
         this.composition = normalizeComposition(value, composition)
         preedit = null
         acknowledged = sequence
@@ -165,7 +191,7 @@ internal class UiTextEditor(initial: String) {
             original.text.substring(0, start) +
                 value +
                 original.text.substring(original.selection.max)
-        anchor = boundary(text, start + cursor.coerceIn(0, value.length))
+        anchor = snap(text, start + cursor.coerceIn(0, value.length))
         caret = anchor
         localChange()
         preedit = original
@@ -179,15 +205,17 @@ internal class UiTextEditor(initial: String) {
         composition = null
         preedit = null
         epoch++
+        preferredX = null
         acknowledged = 0L
     }
 
+    private fun normalizeComposition(text: String, range: TextRange?): TextRange? = range?.let {
+        val start = snap(text, it.min)
+        val end = snap(text, it.max, after = true)
+        if (end > start) TextRange(start, end) else null
+    }
+
     companion object {
-        private fun normalizeComposition(text: String, range: TextRange?): TextRange? = range?.let {
-            val start = boundary(text, it.min)
-            val end = boundary(text, it.max)
-            if (end > start) TextRange(start, end) else null
-        }
 
         private fun word(char: Char) = char.isLetterOrDigit() || char == '_'
 

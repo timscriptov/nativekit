@@ -1,0 +1,12 @@
+{
+  "name": "rusticata-macros",
+  "version": "4.1.0",
+  "checksum": "faf0c4a6ece9950b9abdb62b1cfcf2a68b3b67a10ba445b3bb85be2a293d0632",
+  "license": "MIT/Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/rusticata-macros/4.1.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

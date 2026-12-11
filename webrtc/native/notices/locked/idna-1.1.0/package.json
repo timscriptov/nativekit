@@ -1,0 +1,11 @@
+{
+  "name": "idna",
+  "version": "1.1.0",
+  "checksum": "3b0875f23caa03898994f6ddc501886a45c7d3d62d04d2d90788d47be1b1e4de",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/idna/1.1.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

@@ -12,6 +12,8 @@ use std::{
 };
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod desktop;
 mod levels;
 mod output;
 mod packets;
@@ -22,6 +24,8 @@ type Result<T> = std::result::Result<T, String>;
 const RUN: u8 = 0;
 const FINISH: u8 = 1;
 const CANCEL: u8 = 2;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const COMMITTED: u8 = 3;
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static FRAME_SERIAL: AtomicU64 = AtomicU64::new(1);
 static SESSIONS: OnceLock<Mutex<HashMap<u64, Arc<Session>>>> = OnceLock::new();
@@ -74,6 +78,8 @@ struct Shared {
     progress: Mutex<Progress>,
     complete: Condvar,
     frame: Mutex<Option<Frame>>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    publication: Mutex<()>,
 }
 impl Shared {
     fn new(rotation: u32) -> Self {
@@ -84,10 +90,23 @@ impl Shared {
             progress: Mutex::new(Progress::default()),
             complete: Condvar::new(),
             frame: Mutex::new(None),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            publication: Mutex::new(()),
         }
     }
     fn cancelled(&self) -> bool {
         self.command.load(Ordering::Acquire) == CANCEL
+    }
+    fn cancel(&self) {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        {
+            let _publication = lock(&self.publication);
+            if self.command.load(Ordering::Acquire) != COMMITTED {
+                self.command.store(CANCEL, Ordering::Release);
+            }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        self.command.store(CANCEL, Ordering::Release);
     }
     fn finishing(&self) -> bool {
         self.command.load(Ordering::Acquire) != RUN
@@ -205,7 +224,15 @@ pub unsafe extern "C" fn nk_capture_open(
                             android::record_video(work.clone(), &path, rear != 0)
                         }
                     }
-                    #[cfg(not(target_os = "android"))]
+                    #[cfg(any(target_os = "linux", target_os = "windows"))]
+                    {
+                        desktop::run(work.clone(), kind, &path, rear != 0)
+                    }
+                    #[cfg(not(any(
+                        target_os = "android",
+                        target_os = "linux",
+                        target_os = "windows"
+                    )))]
                     {
                         let _ = (kind, path, rear);
                         Err::<(), String>("No capture device driver on this platform".into())
@@ -350,7 +377,7 @@ pub extern "C" fn nk_capture_rotation(id: u64, rotation: u32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn nk_capture_cancel(id: u64) {
     let _ = guarded(|| {
-        session(id)?.shared.command.store(CANCEL, Ordering::Release);
+        session(id)?.shared.cancel();
         Ok(0)
     });
 }
@@ -400,7 +427,7 @@ pub extern "C" fn nk_capture_close(id: u64) {
     let _ = guarded(|| {
         let session = { lock(sessions()).remove(&id) };
         if let Some(session) = session {
-            session.shared.command.store(CANCEL, Ordering::Release);
+            session.shared.cancel();
             session.wait();
         }
         Ok(0)
@@ -530,4 +557,50 @@ mod tests {
         assert_eq!(nk_capture_pause(u64::MAX, 1), -1);
         nk_capture_close(u64::MAX);
     }
+}
+
+/// Additive desktop probe: ABI version, flags, camera count, microphone count, four reserved words.
+/// Flags: photo=1, AAC/M4A=2, H264/AAC MP4=4, audio pause=8, video pause=16, flip=32.
+/// # Safety
+/// out identifies eight writable u64 words. This probe may instantiate encoders; run on a worker.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_capture_capabilities(out: *mut u64) -> i32 {
+    guarded(|| {
+        if out.is_null() {
+            return Err("Missing capture capability buffer".into());
+        }
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let values = desktop::capabilities()?.0;
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        let values = [1u64, 0, 0, 0, 0, 0, 0, 0];
+        unsafe {
+            std::ptr::copy_nonoverlapping(values.as_ptr(), out, 8);
+        }
+        Ok(0)
+    })
+}
+/// Exact device/encoder probe manifest. Null out with capacity=0 queries its UTF-8 byte length.
+/// # Safety
+/// Non-null out identifies capacity writable bytes; caller copies synchronously.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_capture_probe_json(out: *mut u8, capacity: usize) -> i32 {
+    guarded(|| {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let manifest = desktop::capabilities()?.1;
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        let manifest = "{\"abi\":1,\"backend\":\"sdk-platform-permission-owner\"}".to_owned();
+        if manifest.len() > 1024 * 1024 {
+            return Err("Capture probe manifest exceeds its budget".into());
+        }
+        if out.is_null() && capacity == 0 {
+            return Ok(manifest.len() as i32);
+        }
+        if out.is_null() || capacity < manifest.len() {
+            return Err("Capture probe manifest buffer is too small".into());
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(manifest.as_ptr(), out, manifest.len());
+        }
+        Ok(manifest.len() as i32)
+    })
 }

@@ -1,7 +1,6 @@
 package com.mcal.nativekit.gradle
 
 import groovy.json.JsonOutput
-import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import java.io.File
 import java.nio.file.Files
@@ -35,7 +34,7 @@ class BrowserResourceIntegrationTest {
                 }
             }
         }
-        module("platform",listOf("media-wasm-js")); module("media-wasm-js"); module("media"); module("rhi"); module("text")
+        module("platform",listOf("media-wasm-js", "image-wasm-js")); module("media-wasm-js"); module("media"); module("image-wasm-js"); module("image"); module("rhi"); module("text")
         val renderer=Properties().apply {
             NativeKitBrowserPlugin::class.java.getResourceAsStream("/nativekit-runtime.properties")!!.use(::load)
         }.getProperty("rendererWasm.release").removePrefix("renderer-wasm-")
@@ -45,6 +44,7 @@ class BrowserResourceIntegrationTest {
         resources("media","resources",listOf("nativekit-media.mjs","nativekit-media-worker.mjs","nativekit-media-engine.mjs","nativekit-video-color.mjs",
             "LICENSE.txt","SOURCE.txt","Cargo.lock","licenses/dependencies.json").map { "nativekit/media/$it" } +
             if (complete) listOf("nativekit/media/nativekit-media.wasm") else emptyList())
+        resources("image", "resources", listOf("nativekit/image/nativekit-image.mjs", "nativekit/image/nativekit-image-worker.mjs", "nativekit/image/nativekit-image.wasm"))
         File(root,"settings.gradle").writeText("rootProject.name = 'nativekit-browser-resources-test'\n")
         File(root,"build.gradle").writeText("""
             plugins { id 'com.mcal.nativekit.browser' }
@@ -55,11 +55,8 @@ class BrowserResourceIntegrationTest {
             }
         """.trimIndent())
     }
-    private fun runner(root: File)=GradleRunner.create().withProjectDir(root).withPluginClasspath()
+    private fun runner(root: File)=pluginTestRunner(root, "wasmJsProcessResources", "--offline")
         .withEnvironment(System.getenv().toMutableMap().apply { remove("ANDROID_HOME"); remove("ANDROID_SDK_ROOT") })
-        .withArguments("wasmJsProcessResources","--offline","--max-workers=1","--stacktrace",
-            "--gradle-user-home",System.getProperty("gradle.user.home","${System.getProperty("user.home")}/.gradle"),
-            "-Dorg.gradle.jvmargs=-Xmx1g -XX:ActiveProcessorCount=1")
     @Test fun transitiveMediaPacksItsDriverAndNoticesWithoutApplicationAdapters() {
         val root=Files.createTempDirectory("nativekit-browser-media-").toFile()
         try {
@@ -68,6 +65,7 @@ class BrowserResourceIntegrationTest {
             val resources=File(root,"build/processedResources/wasmJs/main")
             assertTrue(File(resources,"nativekit/media/nativekit-media.wasm").isFile)
             assertTrue(File(resources,"nativekit/media/nativekit-media-worker.mjs").isFile)
+            assertTrue(File(resources,"nativekit/image/nativekit-image.wasm").isFile)
             assertTrue(File(resources,"nativekit/media/licenses/dependencies.json").isFile)
             assertTrue(File(resources,"index.html").isFile)
             assertFalse(File(root,"src/wasmJsMain").exists()); assertFalse(File(root,"local.properties").exists())

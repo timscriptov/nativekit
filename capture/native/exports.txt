@@ -1,0 +1,14 @@
+nk_capture_abi_version
+nk_capture_capabilities
+nk_capture_probe_json
+nk_capture_open
+nk_capture_poll
+nk_capture_frame_info
+nk_capture_frame_copy
+nk_capture_pause
+nk_capture_rotation
+nk_capture_cancel
+nk_capture_finish
+nk_capture_close
+nk_capture_error
+nk_capture_jpeg

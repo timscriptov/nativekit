@@ -1,0 +1,12 @@
+{
+  "name": "socket2",
+  "version": "0.6.5",
+  "checksum": "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/socket2/0.6.5/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

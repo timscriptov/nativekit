@@ -34,7 +34,8 @@ internal class SdlTextInput(private val sdl: Sdl) : UiTextInput {
     override fun setClipboard(text: String) { memScoped { check(sdl.setClipboard(text.cstr.ptr) == 0) { sdl.message() } } }
 }
 
-internal class SdlInput(private val sdl: Sdl, private val input: InputDispatcher, private val scene: UiScene) : AutoCloseable {
+internal class SdlInput(private val sdl: Sdl, private val input: InputDispatcher, private val scene: UiScene,
+    private val dropFile: (String) -> Unit) : AutoCloseable {
     private data class Pad(val handle: COpaquePointer, val controller: Boolean)
     private val pads = mutableMapOf<Int, Pad>()
     private val keyboard = DeviceId(1)
@@ -84,7 +85,11 @@ internal class SdlInput(private val sdl: Sdl, private val input: InputDispatcher
             } } finally { sdl.free(event.editExt.text) }
             return
         }
-        if (event.type == 0x1000u || event.type == 0x1001u) { sdl.free(event.drop.file); return }
+        if (event.type == 0x1000u || event.type == 0x1001u) {
+            try { if (event.type == 0x1000u) event.drop.file?.let { dropFile(it.toKString()) } }
+            finally { sdl.free(event.drop.file) }
+            return
+        }
         when (event.type) {
             0x605u, 0x653u -> { connect(event.cdevice.which); return }
             0x606u, 0x654u -> { disconnect(event.cdevice.which); return }

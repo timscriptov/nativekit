@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/aws/aws-lc-rs",
+  "revision": "5d496f88b40f327e28315deecc1a5a1fd1e81e95",
+  "recordedVcs": {
+    "git": {
+      "sha1": "5d496f88b40f327e28315deecc1a5a1fd1e81e95"
+    },
+    "path_in_vcs": "aws-lc-rs"
+  },
+  "archive": "https://crates.io/api/v1/crates/aws-lc-rs/1.19.0/download",
+  "checksum": "048006790404103c488e6c5616b3e7e702a71292aadda08e8f7698a9e0d2eb53",
+  "reason": "Exact locked archive and recorded upstream revision",
+  "notices": {
+    "LICENSE": {
+      "kind": "locked-registry-archive",
+      "path": "LICENSE",
+      "sha256": "b50b376e7d24a0598488b730c3034ffcd0b58dd36c0913a24b9903a3cfd04bf7"
+    }
+  }
+}

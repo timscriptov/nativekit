@@ -1,0 +1,12 @@
+{
+  "name": "serde_core",
+  "version": "1.0.230",
+  "checksum": "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/serde_core/1.0.230/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

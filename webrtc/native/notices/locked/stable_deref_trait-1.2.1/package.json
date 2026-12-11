@@ -1,0 +1,12 @@
+{
+  "name": "stable_deref_trait",
+  "version": "1.2.1",
+  "checksum": "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/stable_deref_trait/1.2.1/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "crypto-bigint",
+  "version": "0.7.12",
+  "checksum": "c20ddcb723ddbfd26159cd407e040dcfd3b07b1021a0d9548a8a63d3bdd47ddd",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/crypto-bigint/0.7.12/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

@@ -10,6 +10,7 @@ import kotlin.time.TimeSource
 
 /** Application code uses the inherited window scope and common audio API. */
 private class AudioApplication : NativeKitApplication {
+    override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
     val ready = CompletableDeferred<AudioOutput>()
     var output: AudioOutput? = null
     var stopped = false

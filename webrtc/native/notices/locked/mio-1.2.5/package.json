@@ -1,0 +1,10 @@
+{
+  "name": "mio",
+  "version": "1.2.5",
+  "checksum": "20521a903f02b0a573cd6840e9d0a5a0cc043d361fe924092cd70f8556cc9c4a",
+  "license": "MIT",
+  "source": "https://crates.io/api/v1/crates/mio/1.2.5/download",
+  "notices": [
+    "LICENSE"
+  ]
+}

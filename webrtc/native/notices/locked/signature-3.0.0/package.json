@@ -1,0 +1,12 @@
+{
+  "name": "signature",
+  "version": "3.0.0",
+  "checksum": "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/signature/3.0.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

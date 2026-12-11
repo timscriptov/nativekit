@@ -1,0 +1,11 @@
+{
+  "name": "ecdsa",
+  "version": "0.17.1",
+  "checksum": "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/ecdsa/0.17.1/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

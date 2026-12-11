@@ -1,4 +1,4 @@
-@file:OptIn(com.mcal.capture.browser.BrowserCaptureHostApi::class)
+@file:OptIn(com.mcal.capture.browser.BrowserCaptureHostApi::class, com.mcal.webview.WebViewHostApi::class)
 package com.mcal.platform.browser
 
 import com.mcal.input.InputDispatcher
@@ -11,10 +11,14 @@ import com.mcal.text.*
 import com.mcal.ui.geometry.UiInsets
 import com.mcal.ui.input.PrimaryModifier
 import com.mcal.ui.input.UiInputController
-import com.mcal.ui.render.UiTextMeasurer
+import com.mcal.ui.render.TextEngineUiTextMeasurer
 import com.mcal.ui.renderer.GraphicsCanvas
 import com.mcal.ui.runtime.UiScene
+import com.mcal.ui.semantics.BrowserUiAccessibilityBridge
+import kotlinx.browser.document
 import kotlinx.coroutines.*
+import org.w3c.dom.HTMLElement
+import com.mcal.webview.WebViewHostKind
 import kotlin.math.sqrt
 
 public data class BrowserWindowOptions(
@@ -82,15 +86,21 @@ public object NativeKitBrowser {
 }
 
 internal class BrowserWindowHost(private val application: NativeKitApplication, private val options: BrowserWindowOptions) {
+    private val identity=application.requireIdentity()
+    private var imageResources:WindowImageResources?=null
+    private var startup:Deferred<Unit>?=null
     private val lifecycle = Lifecycle()
     private val input = InputDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, error -> report(error) })
     private val closed = CompletableDeferred<Unit>()
     private val sizeReady = CompletableDeferred<Unit>()
     private val dom = browserDom(options.mountId, ::frame, ::stateChanged)
+    private val webViewHost = PlatformWebViewHost(WebViewHostKind.BrowserElement, 0, elementId = dom.rootId,
+        dispatcher = Dispatchers.Main.immediate, checkThread = {})
     private val services = BrowserServices(dom.rootId)
     private var fonts: TextEngine? = null
     private var scene: UiScene? = null
+    private var accessibility: BrowserUiAccessibilityBridge? = null
     private var window: ApplicationWindow? = null
     private var textInput: BrowserTextInput? = null
     private var capture: BrowserCaptureFactory? = null
@@ -114,7 +124,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
     private var focused: Boolean? = null
 
     suspend fun start() {
-        val starting = scope.async(start = CoroutineStart.UNDISPATCHED) { initialize() }
+        val starting = scope.async(start = CoroutineStart.UNDISPATCHED) { initialize() };startup=starting
         try { starting.await() } catch (error: Throwable) { starting.cancel(); throw error }
     }
     private suspend fun initialize() {
@@ -132,17 +142,18 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         val text = checkNotNull(fonts)
         val editing = BrowserTextInput(dom.rootId) { forceDraw = true; requestFrame() }
         textInput = editing
-        val ui = UiScene(UiTextMeasurer { value, style ->
-            text.layout(value, TextStyle(size = style.size, family = style.fontFamily ?: "sans",
-                weight = if (style.emphasized) 700 else 400, italic = style.italic)).use { it.metrics.width }
-        }, editing)
+        val ui = UiScene(TextEngineUiTextMeasurer(text) { viewport.third.takeIf { it > 0f } ?: 1f }, editing)
         scene = ui
+        accessibility = BrowserUiAccessibilityBridge(checkNotNull(document.getElementById(dom.rootId)) as HTMLElement)
         val devices = BrowserCaptureFactory(dom.rootId, scope) { layout ->
             if (layout) { window?.clearImageCache(); ui.invalidate() }
             forceDraw = true; requestFrame()
         }
         capture = devices
-        val appWindow = ApplicationWindow(ui, input, scope, lifecycle, devices, system = services, requestClose = ::requestClose)
+        val images=WindowImageResources(scope,lifecycle,identity);imageResources=images
+        images.open()
+        currentCoroutineContext().ensureActive();checkOpen()
+        val appWindow = ApplicationWindow(ui, input, scope, lifecycle, devices, system = services, webViewHost = webViewHost, imageResources = imageResources, requestClose = ::requestClose)
         window = appWindow
         controller = UiInputController(ui, input, onBack = {
             if (!ui.dismissModal()) appWindow.onBack()
@@ -208,21 +219,32 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         fun dispose(action: () -> Unit) { try { action() } catch (error: Throwable) {
             if (failure == null) failure = error else if (failure !== error) failure?.addSuppressed(error)
         } }
+        dispose { window?.saveStateBeforeClose() }
+        dispose { startup?.cancel() }
+        dispose { scene?.close() }
+        dispose { imageResources?.stop() }
         dispose { lifecycle.moveTo(LifecycleState.Destroyed) }
+        dispose { webViewHost.dispose() }
         dispose { services.close() }
         dispose { capture?.dispose() }; capture = null
         dispose { scope.cancel() }
         dispose { bindings?.close() }; bindings = null
         dispose { scene?.focus(null) }
         dispose { controller?.close() }; controller = null
+        dispose { accessibility?.close() }; accessibility = null
         dispose { textInput?.dispose() }; textInput = null
         dispose { window?.clearImageCache() }
         dispose { releaseGraphics() }
-        dispose { dom.close() }
         dispose { input.close() }
         CoroutineScope(Dispatchers.Main).launch {
             scope.coroutineContext[Job]?.join()
+            try { scene?.closeAndJoin() } catch (error: Throwable) { dispose { throw error } }
+            val images=imageResources;imageResources=null
+            try { images?.closeAndJoin() } catch (error:Throwable) { dispose { throw error } }
+            try { window?.webViews?.closeAndJoin() } catch (error: Throwable) { dispose { throw error } }
+            dispose { dom.close() }
             dispose { if (created) application.closed() }
+            scene = null
             dispose { fonts?.close() }; fonts = null
             failure?.let {
                 if (!failureReported) { failureReported = true; report(it) }
@@ -283,6 +305,7 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
     private fun frame(time: Double) {
         if (closing || !ready || !dom.visible) return
         try {
+            webViewHost.pump()
             bindings?.pollGamepads()
             if (!recovering && dom.surfaceLost) throw WgpuException(-4, "Browser surface was lost")
             val seconds = if (lastTime == 0.0) 1f / 60 else ((time - lastTime) / 1000).toFloat().coerceIn(0f, .05f)
@@ -329,6 +352,9 @@ internal class BrowserWindowHost(private val application: NativeKitApplication, 
         val changed = controller?.update(seconds) == true
         ui.prepare(width / scale, height / scale, UiInsets(dom.insetLeft.toFloat(), dom.insetTop.toFloat(),
             dom.insetRight.toFloat(), dom.insetBottom.toFloat()))
+        accessibility?.update(ui.semantics()) { request ->
+            ui.performAccessibilityAction(request).also { handled -> if (handled) { forceDraw = true; requestFrame() } }
+        }
         if (forceDraw || animated || changed || composition != ui.compositionCount || layout != ui.layoutCount) {
             ui.draw(GraphicsCanvas(graphics.beginFrame(ui.theme.colors.surface), { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), seconds)
             graphics.present(); forceDraw = graphics.lastFrame != WgpuFrame.Presented

@@ -1,0 +1,10 @@
+{
+  "name": "icu_properties_data",
+  "version": "2.4.0",
+  "checksum": "b98f29af82d02b163fe50161388350e743bb3107cc8e8c2f7314cb505faddfcf",
+  "license": "Unicode-3.0",
+  "source": "https://crates.io/api/v1/crates/icu_properties_data/2.4.0/download",
+  "notices": [
+    "LICENSE"
+  ]
+}

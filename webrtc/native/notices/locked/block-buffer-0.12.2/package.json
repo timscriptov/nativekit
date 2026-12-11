@@ -1,0 +1,11 @@
+{
+  "name": "block-buffer",
+  "version": "0.12.2",
+  "checksum": "b0f73270c90b44a606fe795a9343b4dcdde2ba004e100a2657480afc6c70dfd7",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/block-buffer/0.12.2/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

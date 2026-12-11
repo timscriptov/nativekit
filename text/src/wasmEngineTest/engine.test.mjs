@@ -85,3 +85,17 @@ test("wrapped text keeps selections and carets on owned UTF-16 boundaries", () =
         assert.ok([...rects].every(Number.isFinite)); value.release(wrapped.handle);
     } finally { value.close(); }
 });
+
+test("attributed runs and inline ZWJ objects preserve source offsets and wrap with their exact advance", () => {
+    const value=engine();
+    try {
+        const source="a👨‍👩‍👧‍👦b",options=bytes(JSON.stringify({fontRuns:[{start:0,end:1,italic:true}],attachments:[{start:1,end:12,width:34,height:27}]}));
+        const shaped=value.layout(bytes(source),bytes("sans"),[16,20,1,40,400,0,1],options);
+        assert.deepEqual([...value.boundaries(shaped.handle)],[0,1,12,13]);
+        const objects=value.attachments(shaped.handle);
+        assert.deepEqual([...objects.integers],[0,1,12]);assert.ok(Math.abs(objects.positions[2]-34)<0.01);
+        assert.ok(shaped.metrics.lineCount>1);assert.ok(value.caret(shaped.handle,1,1).height>=27);
+        assert.throws(()=>value.layout(bytes("a\u0301"),bytes("sans"),style,bytes(JSON.stringify({fontRuns:[{start:1,end:2,italic:true}]}))),error=>error.status===-6);
+        value.release(shaped.handle);
+    } finally {value.close();}
+});

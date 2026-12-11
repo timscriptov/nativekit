@@ -1,0 +1,13 @@
+{
+  "name": "safe_arch",
+  "version": "1.2.0",
+  "checksum": "42c6efa15875e6ecb39ca61fb0b0c1a40b84fac5a5ffe71eef7d1000c8eb3f5f",
+  "license": "Zlib OR Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/safe_arch/1.2.0/download",
+  "notices": [
+    "LICENSE-APACHE.md",
+    "LICENSE-MIT.md",
+    "LICENSE-ZLIB.md"
+  ],
+  "noticeStatus": "collected"
+}

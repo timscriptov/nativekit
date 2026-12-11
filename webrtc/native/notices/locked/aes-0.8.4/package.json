@@ -1,0 +1,11 @@
+{
+  "name": "aes",
+  "version": "0.8.4",
+  "checksum": "b169f7a6d4742236a0a00c541b845991d0ac43e546831af1249753ab4c3aa3a0",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/aes/0.8.4/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

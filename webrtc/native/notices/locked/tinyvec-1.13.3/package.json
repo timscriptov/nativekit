@@ -1,0 +1,13 @@
+{
+  "name": "tinyvec",
+  "version": "1.13.3",
+  "checksum": "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee",
+  "license": "Zlib OR Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/tinyvec/1.13.3/download",
+  "notices": [
+    "LICENSE-APACHE.md",
+    "LICENSE-MIT.md",
+    "LICENSE-ZLIB.md"
+  ],
+  "noticeStatus": "collected"
+}

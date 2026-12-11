@@ -12,6 +12,7 @@ import com.mcal.ui.platform.testTag
 import com.mcal.ui.runtime.mutableStateOf
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import platform.posix.*
 import kotlin.test.*
 
@@ -37,7 +38,9 @@ class LinuxWindowTest {
         val events = mutableListOf<InputEvent>()
         lateinit var closingWindow: ApplicationWindow
         val application = object : NativeKitApplication {
+            override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
             override fun create(window: ApplicationWindow) {
+        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
                 closingWindow = window
                 creates++
                 val owner = pthread_self()
@@ -97,11 +100,15 @@ class LinuxWindowTest {
     @Test fun explicitOpenGlAndStartupFailureReleaseTheirWindowAndDispatcher() {
         val broken = options().copy(resourcesDirectory = "/missing-nativekit-test-resources")
         assertFailsWith<IllegalStateException> { NativeKitLinux.run(object : NativeKitApplication {
-            override fun create(window: ApplicationWindow) { fail("Startup must fail before application.create") }
+            override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
+            override fun create(window: ApplicationWindow) {
+        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner]) fail("Startup must fail before application.create") }
         }, broken) }
         var closed = false
         NativeKitLinux.run(object : NativeKitApplication {
+            override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
             override fun create(window: ApplicationWindow) {
+        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
                 window.setContent { Text("OpenGL native host") }
                 window.scope.launch { delay(100); window.close() }
             }
@@ -114,5 +121,57 @@ class LinuxWindowTest {
         assertEquals(3, utf16Offset("A🦀Б", 2))
         assertEquals(4, utf16Offset("A🦀Б", 50))
         assertEquals(0, utf16Offset("A🦀Б", -1))
+    }
+
+    @Test fun gtkKeyValuesAndModifiersAreNormalized() {
+        assertEquals(Key.A, gtkKey('A'.code)); assertEquals(Key.Z, gtkKey('z'.code))
+        assertEquals(Key.Digit5, gtkKey('5'.code)); assertEquals(Key.Enter, gtkKey(0xff8d))
+        assertEquals(Key.Left, gtkKey(0xff51)); assertEquals(Key.F12, gtkKey(0xffc9))
+        assertEquals(Key.Unknown, gtkKey(0x1008ff12))
+        assertEquals(Modifiers(shift = true, control = true, alt = true, meta = true), gtkModifiers(1u or 2u or 4u or 8u))
+    }
+
+    @Test fun portalUrisDecodeUtf8AndRejectRemoteOrMalformedPaths() {
+        assertEquals("/tmp/hello 🦀.txt", portalFilePath("file:///tmp/hello%20%F0%9F%A6%80.txt"))
+        assertEquals("/tmp/a+b", portalFilePath("file://localhost/tmp/a+b"))
+        assertFailsWith<IllegalArgumentException> { portalFilePath("file://remote/tmp/file") }
+        assertFailsWith<IllegalArgumentException> { portalFilePath("file:///tmp/%00") }
+        assertFailsWith<IllegalArgumentException> { portalFilePath("file:///tmp/%FF") }
+        assertFailsWith<IllegalArgumentException> { portalFilePath("file:///tmp/%2") }
+    }
+
+    @Test fun droppedFileKeepsItsOpenSourceAfterPathIsRemoved() {
+        val path = memScoped {
+            val name = "/tmp/nativekit-drop-XXXXXX".cstr.getPointer(this)
+            val fd = mkstemp(name); check(fd >= 0)
+            try {
+                val data = "hello".encodeToByteArray()
+                data.usePinned { check(write(fd, it.addressOf(0), data.size.convert()).toInt() == data.size) }
+            } finally { close(fd) }
+            name.toKString()
+        }
+        lateinit var host: DesktopWindowHost
+        var checked = false
+        try {
+            val application = object : NativeKitApplication {
+                override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
+                override fun create(window: ApplicationWindow) {
+        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
+                    val services = DesktopServices(host.sdl, window.scope, checkNotNull(host.nativeWindow))
+                    window.scope.launch {
+                        try {
+                            services.drop(path)
+                            val file = withTimeout(5000) { services.droppedFiles.first() }
+                            unlink(path)
+                            val bytes = ByteArray(5)
+                            assertEquals(5, file.readAt(0, bytes)); assertEquals("hello", bytes.decodeToString())
+                            file.closeAndJoin(); checked = true
+                        } finally { services.close(); window.close() }
+                    }
+                }
+            }
+            host = DesktopWindowHost(application, options().desktop()); host.run()
+            assertTrue(checked)
+        } finally { unlink(path) }
     }
 }

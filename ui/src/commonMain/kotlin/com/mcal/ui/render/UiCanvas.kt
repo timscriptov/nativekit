@@ -27,5 +27,12 @@ public interface UiCanvas {
         cornerRadius: Float,
     )
 
+    /** SDK canvases override this with the exact shaped glyphs; legacy custom canvases may reshape. */
+    public fun textLayout(layout: UiTextLayout, x: Float, y: Float, color: Int) {
+        val style = layout.style
+        text(layout.text, x, y, UiTextStyle(style.size, style.lineHeight, style.weight >= 600,
+            fontFamily = style.family, italic = style.italic), color)
+    }
+
     public fun text(text: String, x: Float, y: Float, style: UiTextStyle, color: Int)
 }

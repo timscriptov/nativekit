@@ -1,0 +1,10 @@
+{
+  "name": "memoffset",
+  "version": "0.7.1",
+  "checksum": "5de893c32cde5f383baa4c04c5d6dbdd735cfd4a794b0debdb2bb1b421da5ff4",
+  "license": "MIT",
+  "source": "https://crates.io/api/v1/crates/memoffset/0.7.1/download",
+  "notices": [
+    "LICENSE"
+  ]
+}

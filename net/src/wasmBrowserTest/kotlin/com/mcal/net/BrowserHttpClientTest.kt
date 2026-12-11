@@ -15,6 +15,24 @@ class BrowserHttpClientTest {
     private suspend fun bounded(block: suspend CoroutineScope.() -> Unit) = withContext(Dispatchers.Default) {
         withTimeout(15_000) { block(); recordCompleted(fixtureUrl()).await() }
     }
+    @Test fun nonAsciiByteStringHeaderRoundTripsAsExactBytes() = runTest { bounded {
+        val client = HttpClient.open()
+        val raw = "caf\u00c3\u00a9-\u00e4\u00bd\u00a0"
+        try {
+            client.execute(HttpRequest(url("/header-echo"), headers = HttpHeaders().plusUtf8("X-Wire-Echo", "café-你"))).use {
+                assertContentEquals(byteArrayOf(99, 97, 102, -61, -87, 45, -28, -67, -96), it.body.readByteArray(100))
+                assertEquals(raw, it.headers["X-Header-Echo"])
+                assertEquals("café-你", it.headers.getUtf8("X-Header-Echo"))
+                assertContentEquals(byteArrayOf(-61, 40), headerValueBytes(checkNotNull(it.headers["X-Header-Invalid"])))
+                assertFailsWith<HttpHeaderEncodingException> { it.headers.getUtf8("X-Header-Invalid") }
+            }
+            client.execute(HttpRequest(url("/header-echo"), headers = HttpHeaders().plus("X-Wire-Echo", "\u00e9"))).use {
+                assertContentEquals(byteArrayOf(-23),it.body.readByteArray(100))
+                assertEquals("\u00e9",it.headers["X-Header-Echo"])
+                assertFailsWith<HttpHeaderEncodingException> { it.headers.getUtf8("X-Header-Echo") }
+            }
+        } finally { client.closeAndJoin() }
+    } }
     @Test fun defaultFactoryStreamsResponsesAndRetiresClosedCalls() = runTest { bounded {
         val client = HttpClient.open(HttpClientOptions(maximumOpenResponses = 1))
         try {
@@ -61,7 +79,7 @@ class BrowserHttpClientTest {
     @Test fun cancellingBeforeHeadersReleasesCapacity() = runTest { bounded {
         val client = HttpClient.open(HttpClientOptions(maximumOpenResponses = 1))
         try {
-            assertFailsWith<TimeoutCancellationException> { withTimeout(60) { client.execute(HttpRequest(url("/headers-slow"))) } }
+            assertFailsWith<TimeoutCancellationException> { withTimeout(60) { client.execute(HttpRequest(url("/headers-slow"), headers = HttpHeaders().plusUtf8("X-Wire-Echo", "你好"))) } }
             client.execute(HttpRequest(url("/bytes"))).use { assertEquals(300017, it.body.readByteArray(400000).size) }
         } finally { client.closeAndJoin() }
     } }

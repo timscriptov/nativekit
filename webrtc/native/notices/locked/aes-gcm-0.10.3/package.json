@@ -1,0 +1,11 @@
+{
+  "name": "aes-gcm",
+  "version": "0.10.3",
+  "checksum": "831010a0f742e1209b3bcea8fab6a8e149051ba6099432c8cb2cc117dec3ead1",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/aes-gcm/0.10.3/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

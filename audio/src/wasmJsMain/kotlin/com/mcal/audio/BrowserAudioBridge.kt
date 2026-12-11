@@ -21,6 +21,7 @@ internal external interface AudioJsRuntime : JsAny {
     val available: Boolean; val input: Boolean; val inputSelection: Boolean; val outputSelection: Boolean
     fun devices(refresh: Boolean): Promise<JsString>
     fun stream(input: Boolean, options: String): AudioJsStream
+    fun active(): Boolean
     fun activate(): Promise<JsBoolean>
     fun now(): Double
     fun close(): Promise<JsAny?>
@@ -183,6 +184,7 @@ private fun makeBrowserAudio(maximumDevices: Int, source: String, changed: () ->
         return stream;
     }
     return {available,input,inputSelection,outputSelection,devices,stream,now,
+        active(){return !closed&&[...streams].every(s=>s.state()===1);},
         async activate(){if(closed)return false;const results=await Promise.all([...streams].map(s=>s.activate()));return results.every(Boolean);},
         async close(){if(closed)return;closed=true;navigator.mediaDevices?.removeEventListener?.('devicechange',deviceChanged);await Promise.all([...streams].map(s=>s.close()));},
     };

@@ -29,6 +29,7 @@ public interface TextLayout:AutoCloseable {
     public val style:TextStyle
     public val metrics:TextMetrics
     public val glyphs:List<TextGlyph>
+    public val attachments:List<TextPlacedAttachment> get()=emptyList()
     public val graphemeBoundaries:List<Int>
     public fun caret(offset:Int,affinity:CaretAffinity=CaretAffinity.After):TextCaret
     public fun hit(x:Float,y:Float):TextCaret
@@ -38,6 +39,10 @@ public interface TextLayout:AutoCloseable {
 public interface TextEngine:AutoCloseable {
     public fun addFont(bytes:ByteArray)
     public fun layout(text:String,style:TextStyle=TextStyle()):TextLayout
+    public fun layout(text:String,style:TextStyle,options:TextLayoutOptions):TextLayout {
+        if(options.isEmpty)return layout(text,style)
+        throw TextEngineException(-7,"Attributed/attachment text layout is unavailable in this engine")
+    }
     public fun glyph(key:GlyphKey):GlyphBitmap
     public fun raster(layout:TextLayout,color:Int=0xff000000.toInt(),padding:Int=0):TextBitmap
     public companion object {

@@ -1,0 +1,12 @@
+{
+  "name": "url",
+  "version": "2.5.9",
+  "checksum": "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/url/2.5.9/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

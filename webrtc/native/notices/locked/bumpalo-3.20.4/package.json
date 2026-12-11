@@ -1,0 +1,11 @@
+{
+  "name": "bumpalo",
+  "version": "3.20.4",
+  "checksum": "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/bumpalo/3.20.4/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "crate": "harfrust",
+  "version": "0.5.2",
+  "licenseExpression": "MIT",
+  "registryChecksum": "9da2e5ae821f6e96664977bf974d6d6a2d6682f9ccee23e62ec1d134246845f9",
+  "vcsCommit": "efdae3142ab76a2f1524d72cff9e3dfdc5afd7ca",
+  "upstreamUrl": "https://github.com/harfbuzz/harfrust/tree/efdae3142ab76a2f1524d72cff9e3dfdc5afd7ca",
+  "files": {
+    "LICENSE": "3a7c3f0b887abb7c638faf022d29257418458614c6724b120ceeffb279f9c7d2"
+  },
+  "evidence": {
+    "licenseUrl": "https://raw.githubusercontent.com/harfbuzz/harfrust/efdae3142ab76a2f1524d72cff9e3dfdc5afd7ca/LICENSE",
+    "workspaceManifestUrl": "https://raw.githubusercontent.com/harfbuzz/harfrust/efdae3142ab76a2f1524d72cff9e3dfdc5afd7ca/Cargo.toml",
+    "workspaceManifestSha256": "0ae7908afbe3744bbe02cdcda58797b72264d1a473d5cbc87f9cb2aa45f0cf85",
+    "manifestUrl": "https://raw.githubusercontent.com/harfbuzz/harfrust/efdae3142ab76a2f1524d72cff9e3dfdc5afd7ca/harfrust/Cargo.toml",
+    "manifestSha256": "bde128bf5c43ce76c58f1a5602f5684b0e68a5fd80d2db769c8a6f57887a3974",
+    "pathInVcs": "harfrust",
+    "selection": "The archive Cargo.toml.orig is byte-identical to this commit package manifest. Its inherited workspace version is 0.5.2 and license is MIT; preserve the complete root LICENSE, including both copyright lines."
+  }
+}

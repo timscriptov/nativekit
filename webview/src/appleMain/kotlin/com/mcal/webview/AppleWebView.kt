@@ -4,6 +4,9 @@ package com.mcal.webview
 import kotlinx.cinterop.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.*
@@ -24,6 +27,7 @@ public class AppleWebView(
     private var closed = false
     private var nextScript = 0L
     private val pending = mutableMapOf<Long, kotlinx.coroutines.CancellableContinuation<String?>>()
+    private val scriptCompletions = MutableStateFlow(0)
     private val delegate = Delegate()
     public val nativeView: WKWebView
 
@@ -44,22 +48,31 @@ public class AppleWebView(
             nativeView.estimatedProgress.toFloat(), nativeView.canGoBack, nativeView.canGoForward, error)
     }
     override fun loadUrl(url: String) { alive(); checkUrl(url); nativeView.loadRequest(NSURLRequest.requestWithURL(requireNotNull(NSURL.URLWithString(url)))) }
-    override fun loadHtml(html: String, baseUrl: String?) { alive(); baseUrl?.let(::checkUrl); nativeView.loadHTMLString(html, baseUrl?.let(NSURL::URLWithString)) }
+    override fun loadHtml(html: String, baseUrl: String?) { alive(); checkWebText(html); baseUrl?.let(::checkUrl); nativeView.loadHTMLString(html, baseUrl?.let(NSURL::URLWithString)) }
     override fun stop() { alive(); cancelScripts(); nativeView.stopLoading(); update(loading = false) }
     override fun reload() { alive(); nativeView.reload() }
     override fun goBack(): Boolean { alive(); if (!nativeView.canGoBack) return false; nativeView.goBack(); return true }
     override fun goForward(): Boolean { alive(); if (!nativeView.canGoForward) return false; nativeView.goForward(); return true }
     override fun setBounds(bounds: WebViewBounds) { alive(); layoutAppleWebView(nativeView, bounds) }
+    override fun setClip(bounds: WebViewBounds?) { alive(); clipAppleWebView(nativeView, bounds) }
+    override fun clearFocus() { alive(); clearFocusAppleWebView(nativeView) }
+    override fun observeFocus(callback: (Boolean) -> Unit): AutoCloseable { alive(); return observeAppleWebViewFocus(nativeView, callback) }
     override fun setVisible(visible: Boolean) { alive(); visibleAppleWebView(nativeView, visible) }
     override fun requestFocus() { alive(); focusAppleWebView(nativeView) }
     override suspend fun evaluateJavaScript(script: String): String? {
-        alive()
+        alive(); checkWebText(script)
+        check(capabilities.evaluateScripts) { "JavaScript is disabled" }
         return suspendCancellableCoroutine { continuation ->
             val id = ++nextScript
-            pending[id] = continuation
-            continuation.invokeOnCancellation { dispatch_async(dispatch_get_main_queue()) { pending.remove(id) } }
+            val requests = pending
+            val completions = scriptCompletions
+            requests[id] = continuation
+            continuation.invokeOnCancellation { dispatch_async(dispatch_get_main_queue()) { requests.remove(id) } }
+            if (!continuation.isActive) { requests.remove(id); return@suspendCancellableCoroutine }
+            completions.value++
             nativeView.evaluateJavaScript(script) { result, error ->
-                pending.remove(id)?.let { waiting ->
+                completions.value--
+                requests.remove(id)?.let { waiting ->
                     if (error != null) waiting.resumeWithException(WebViewException(error.code.toInt(), error.localizedDescription))
                     else try {
                         val json = if (result == null) null else NSJSONSerialization.dataWithJSONObject(result, NSJSONWritingFragmentsAllowed, null)
@@ -83,6 +96,11 @@ public class AppleWebView(
         detachAppleWebView(nativeView)
         cancelScripts()
         mutable.value = mutable.value.copy(loading = false, closed = true)
+    }
+
+    override suspend fun closeAndJoin() {
+        close()
+        withContext(NonCancellable) { scriptCompletions.first { it == 0 } }
     }
 
     private inner class Delegate : NSObject(), WKNavigationDelegateProtocol {
@@ -115,3 +133,7 @@ internal expect fun focusAppleWebView(view: WKWebView)
 internal expect fun layoutAppleWebView(view: WKWebView, bounds: WebViewBounds)
 internal expect fun visibleAppleWebView(view: WKWebView, visible: Boolean)
 internal expect fun detachAppleWebView(view: WKWebView)
+
+internal expect fun clipAppleWebView(view: WKWebView, bounds: WebViewBounds?)
+internal expect fun clearFocusAppleWebView(view: WKWebView)
+internal expect fun observeAppleWebViewFocus(view: WKWebView, callback: (Boolean) -> Unit): AutoCloseable

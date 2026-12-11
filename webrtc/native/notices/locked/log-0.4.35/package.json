@@ -1,0 +1,11 @@
+{
+  "name": "log",
+  "version": "0.4.35",
+  "checksum": "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://crates.io/api/v1/crates/log/0.4.35/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ]
+}

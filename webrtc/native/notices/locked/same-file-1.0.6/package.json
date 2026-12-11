@@ -1,0 +1,12 @@
+{
+  "name": "same-file",
+  "version": "1.0.6",
+  "checksum": "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502",
+  "license": "Unlicense/MIT",
+  "source": "https://crates.io/api/v1/crates/same-file/1.0.6/download",
+  "notices": [
+    "COPYING",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}

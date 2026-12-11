@@ -12,6 +12,8 @@ crate-type = ["rlib"]
 [dependencies]
 cosmic-text = { version = "=0.19.0", default-features = false, features = ["std", "swash"] }
 unicode-segmentation = "=1.13.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [profile.release]
 lto = true

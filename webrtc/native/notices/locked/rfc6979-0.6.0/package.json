@@ -1,0 +1,12 @@
+{
+  "name": "rfc6979",
+  "version": "0.6.0",
+  "checksum": "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b",
+  "license": "Apache-2.0 OR MIT",
+  "source": "https://crates.io/api/v1/crates/rfc6979/0.6.0/download",
+  "notices": [
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "noticeStatus": "collected"
+}
