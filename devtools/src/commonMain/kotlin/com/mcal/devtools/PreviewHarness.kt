@@ -5,7 +5,6 @@ package com.mcal.devtools
 import com.mcal.lifecycle.Lifecycle
 import com.mcal.lifecycle.LifecycleState
 import com.mcal.savedstate.SavedStateRegistry
-import com.mcal.ui.UiScope
 import com.mcal.ui.InternalUiApi
 import com.mcal.ui.runtime.Composable
 import com.mcal.ui.input.UiInputMode
@@ -113,12 +112,6 @@ public class PreviewHarness private constructor(
         public suspend fun create(parent: CoroutineScope, width: Float, height: Float, measurer: UiTextMeasurer? = null,
             content: @Composable () -> Unit): PreviewHarness =
             createConfigured(parent, width, height, measurer) { it.setComposableContent(content) }
-
-        /** SDK test/host SPI for the legacy retained-tree DSL; applications use [create]. */
-        @InternalUiApi
-        public suspend fun createWithScope(parent: CoroutineScope, width: Float, height: Float, measurer: UiTextMeasurer? = null,
-            content: UiScope.() -> Unit): PreviewHarness =
-            createConfigured(parent, width, height, measurer) { it.setContent(content) }
 
         private suspend fun createConfigured(parent: CoroutineScope, width: Float, height: Float, measurer: UiTextMeasurer?,
             installContent: (UiScene) -> Unit): PreviewHarness {

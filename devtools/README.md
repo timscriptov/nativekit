@@ -102,11 +102,11 @@ from `com.mcal.ui.runtime`. The `uiScope` above is a coroutine scope using the h
 The preview owns its lifecycle/composition and waits for cancelled effect finalizers on close.
 Its command canvas and approximate default text metrics are not native rendered pixel proof.
 
-`InspectorPanel(snapshot, onSelect, maximumRows)` is also an ordinary composable and can be called
-from extracted screens. Capture the source snapshot between scene operations, then render the panel
-in a separate preview/window. Multiple panels retain independent row callbacks without app keys.
-The receiver-based panel and `PreviewHarness.createWithScope` are SDK SPI behind `InternalUiApi`;
-there is no ambiguous receiver/Fn0 `create` overload or legacy DSL source-compatibility claim.
+`InspectorPanel(snapshot, onSelect, maximumRows)` is an ordinary composable and can be called from
+extracted screens. Capture the source snapshot between scene operations, then render the panel in a
+separate preview/window. Multiple panels retain independent row callbacks without app keys. The
+supported preview factory accepts ordinary `@Composable () -> Unit` content; no receiver-based DSL
+factory is provided.
 `ComposableDevtoolsTest` exercises actual scene input, remembered state, joined effects and two
 panels using a real captured tree; OS window/font behavior remains covered by the SDK host gates.
 
