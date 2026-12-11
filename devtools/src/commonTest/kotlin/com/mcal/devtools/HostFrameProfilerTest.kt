@@ -43,6 +43,7 @@ class HostFrameProfilerTest {
                 val sample = first.finish()
                 assertEquals(11L, sample.timings.prepareNanos)
                 assertEquals(7L, sample.timings.drawNanos)
+                assertEquals(168L, sample.hostNanos)
                 assertEquals(1L, sample.timings.compositions)
                 assertEquals(1L, sample.timings.layouts)
                 assertEquals(1L, sample.timings.draws)
@@ -94,6 +95,7 @@ class HostFrameProfilerTest {
             profiler.frame(preview.scene, preview.canvas, 120f, 80f, UiInsets(5f, 7f, 9f, 11f), elapsedSeconds = .01f)
             assertEquals(UiRect(5f, 7f, 106f, 62f), assertIs<PreviewCommand.PushClip>(preview.canvas.snapshot().first()).bounds)
             assertEquals(3, profiler.snapshot().size)
+            assertNull(HostFrameSample(profiler.snapshot().last(), true, null).hostNanos)
         } finally { profiler.close(); preview.closeAndJoin() }
     }
 

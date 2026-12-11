@@ -127,6 +127,36 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
 
     private var closed = false
     private var diagnostics: UiDiagnosticState? = null
+    private var hostFrames: UiHostFrameState? = null
+    private var hostFrameDepth = 0
+
+    /**
+     * Passive CPU frame observations on this scene's owning UI thread; at most 16 registrations.
+     * Detach closes the in-flight observation and calls onDetached once per registration, even
+     * when the same observer instance is registered more than once. Notification errors remove
+     * only that registration and are reported safely through onFailure.
+     */
+    public fun observeHostFrames(observer: UiHostFrameObserver, onFailure: (Throwable) -> Unit = {}): AutoCloseable {
+        check(!closed) { "Scene is closed" }
+        val state = hostFrames ?: UiHostFrameState().also { hostFrames = it }
+        return state.subscribe(this, observer, onFailure)
+    }
+
+    /**
+     * Wrap existing host prepare/accessibility/draw/present work without repeating it. With no
+     * observers this invokes block directly without allocating frame state. Nested calls on this
+     * scene join the outer frame: each block runs once, with only one observer begin/finish cycle.
+     * Only outermost prepare/draw calls are timed; draw's internal preparation belongs to draw.
+     */
+    public fun <T> withHostFrame(block: () -> T): T {
+        check(!closed) { "Scene is closed" }
+        if (hostFrameDepth != 0) return block()
+        hostFrameDepth++
+        val frames = hostFrames
+        try { return if (frames == null) block() else frames.frame(this, block) }
+        finally { hostFrameDepth-- }
+    }
+
     /** Opt in on the UI dispatcher. Call [drainDiagnostics] between scene operations. */
     public fun observeDiagnostics(observer: (UiDiagnosticEvent) -> Unit): AutoCloseable {
         check(!closed) { "Scene is closed" }
@@ -257,6 +287,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     override fun close() {
         if (closed) return
         closed = true
+        hostFrames?.close(); hostFrames = null
         diagnostics?.close(); diagnostics = null
         var failure: Throwable? = null
         fun release(block: () -> Unit) {
@@ -633,6 +664,16 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         insets: UiInsets = UiInsets(),
         minimumContentHeight: Float = 0f,
     ) {
+        val frames = hostFrames
+        if (frames == null || !frames.start(UiHostPhase.Prepare)) {
+            prepareScene(width, height, insets, minimumContentHeight)
+            return
+        }
+        try { prepareScene(width, height, insets, minimumContentHeight) }
+        finally { frames.end(UiHostPhase.Prepare) }
+    }
+
+    private fun prepareScene(width: Float, height: Float, insets: UiInsets, minimumContentHeight: Float) {
         check(!closed) { "Scene is closed" }
         require(width.isFinite() && height.isFinite() && width >= 0f && height >= 0f)
         require(minimumContentHeight.isFinite() && minimumContentHeight >= 0f)
@@ -1576,6 +1617,16 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     }
 
     public fun draw(canvas: UiCanvas, elapsedSeconds: Float = 1f / 60f) {
+        val frames = hostFrames
+        if (frames == null || !frames.start(UiHostPhase.Draw)) {
+            drawScene(canvas, elapsedSeconds)
+            return
+        }
+        try { drawScene(canvas, elapsedSeconds) }
+        finally { frames.end(UiHostPhase.Draw) }
+    }
+
+    private fun drawScene(canvas: UiCanvas, elapsedSeconds: Float) {
         if (closed) return
         require(elapsedSeconds.isFinite() && elapsedSeconds >= 0f)
         if(pointerId!=null && !dragging && !holdFired && gestureModifier?.onLongClick!=null){
