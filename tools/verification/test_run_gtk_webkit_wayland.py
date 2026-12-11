@@ -44,6 +44,15 @@ class WaylandRunnerTest(unittest.TestCase):
             self.assertNotIn(key, env)
         self.assertEqual(env['TMPDIR'], '/long/host/cache')
 
+    def test_parent_display_only_accepts_existing_local_unix_socket(self):
+        with patch.object(pathlib.Path, 'is_socket', autospec=True, return_value=True) as probe:
+            self.assertEqual(module.validate_parent_display(':10.0'), ':10.0')
+            self.assertEqual(str(probe.call_args.args[0]), '/tmp/.X11-unix/X10')
+        for value in ('host:10', '127.0.0.1:10', 'tcp/:10', ':10/other', ':10.0extra', ''):
+            with self.assertRaises(RuntimeError): module.validate_parent_display(value)
+        with patch.object(pathlib.Path, 'is_socket', return_value=False):
+            with self.assertRaises(RuntimeError): module.validate_parent_display(':10')
+
     def test_compositor_death_aborts_test_wait(self):
         process = SimpleNamespace(poll=lambda: None)
         compositor = SimpleNamespace(poll=lambda: 1)

@@ -94,7 +94,7 @@ targets. This is separate from application installation and is never implicit.
 The installer verifies installed versions and system helpers afterward without
 requiring DISPLAY; the real X11 verifier and CTest gate remain separate.
 
-## Isolated headless Wayland C ABI gate
+## X11-hosted Wayland C ABI gate
 
 `run-gtk-webkit-wayland.py` is a test runner for an already freshly built
 `webview/native` CMake directory; it does not compile or download anything.
@@ -102,14 +102,15 @@ Ubuntu's `weston 14.0.2-5` is required. The runner must itself be launched as
 user 1000 through the canonical `nativekit-kmp/scripts/build.py` runner: it
 checks that the common build lock is held, that the process is in the aggregate
 NativeKit cgroup, and that its CPU affinity is 0,1. It starts only an owned
-Weston headless backend with the pixman renderer, a private mode-0700
-`XDG_RUNTIME_DIR` and a private Unix socket. It removes `DISPLAY`, sets
-`GDK_BACKEND=wayland`, leaves the normal WebKit sandbox enabled, and fails if
+Weston X11 backend with the pixman renderer, a private mode-0700
+`XDG_RUNTIME_DIR` and a private Unix socket. Only Weston receives the explicit
+local Unix parent `DISPLAY`; tests and WebKit have `DISPLAY` removed and use
+`GDK_BACKEND=wayland`. It leaves the normal WebKit sandbox enabled, and fails if
 the compositor dies or the two real C ABI tests fail or skip. The compositor
 and test process groups are terminated and joined, including on failure;
 bounded logs, CTest JUnit, and a new JSON result remain beside the report path.
-This is software headless Wayland evidence, not physical DRM, GPU, input-device,
-or Kotlin NativeKit application-host validation.
+This is real Wayland-client evidence on X11-hosted software Weston, not
+physical DRM, GPU, physical input-device, or Kotlin NativeKit application-host validation.
 
 Before the fresh build, record its UNIX start timestamp and create a JSON object
 whose keys are the seven repository-relative paths in the runner's `SOURCES`
@@ -128,7 +129,7 @@ absolute paths, those hashes, and the original build start timestamp:
   --build-dir /absolute/fresh-cmake-build --built-not-before BUILD_START_UNIX_TIME \
   --helper-sha256 HELPER_SHA256 --webview-test-sha256 WEBVIEW_TEST_SHA256 \
   --gtk-test-sha256 GTK_HOST_TEST_SHA256 --weston /usr/bin/weston \
-  --weston-sha256 WESTON_SHA256 --report /absolute/new-wayland-report.json
+  --weston-sha256 WESTON_SHA256 --parent-display :10 --report /absolute/new-wayland-report.json
 ```
 
 The runner checks the source inventory again after testing, verifies the CMake
