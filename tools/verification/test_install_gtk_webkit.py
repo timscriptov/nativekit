@@ -32,6 +32,18 @@ class InstallerPreflightTest(unittest.TestCase):
                             ('200000 100000', 'max'), ('200000 100000', '4160026625')]:
             with self.assertRaises(RuntimeError): module.validate_limits(cpu, memory)
 
+    def test_download_uses_ipv4_https_and_validates_the_archive(self):
+        package = {'filename': 'pool/example/package.deb', 'size': 123}
+        with patch.object(module.subprocess, 'run') as command, \
+             patch.object(module.prereq, 'verify_archive') as verify:
+            archive = module.download(package, 'https://archive.ubuntu.com/ubuntu/', pathlib.Path('/tmp/private'))
+            args = command.call_args.args[0]
+            self.assertIn('-4', args)
+            self.assertEqual(args[args.index('--proto') + 1], '=https')
+            self.assertEqual(args[args.index('--proto-redir') + 1], '=https')
+            self.assertEqual(args[args.index('--max-filesize') + 1], '123')
+            verify.assert_called_once_with(archive, package)
+
     def test_failed_placement_aborts_before_any_apt_operation(self):
         fake_lock = SimpleNamespace(st_mode=stat.S_IFREG | 0o644, st_uid=1000)
         with patch.object(module.os, 'geteuid', return_value=0), \
