@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent
+TARGETS = {
+    "android": ("androidNativeArm64", "androidNativeX64"),
+    "ios": ("iosArm64", "iosSimulatorArm64"),
+    "linux": ("linuxX64", "linuxArm64"),
+    "windows": ("mingwX64",),
+    "macos": ("macosArm64", "macosX64"),
+    "web": ("wasmJs",),
+}
+
+
+def expand(value):
+    choices = tuple(target for group in TARGETS.values() for target in group)
+    groups = {**TARGETS, "all": choices, **{name: (name,) for name in choices}}
+    result = []
+    for option in value.split(","):
+        option = option.strip()
+        if option not in groups:
+            raise ValueError(f"Unknown target: {option!r}. Run nk targets.")
+        result.extend(groups[option])
+    return list(dict.fromkeys(result))
+
+
+def host_target():
+    cpu = platform.machine().lower()
+    arm = cpu in {"arm64", "aarch64"}
+    x64 = cpu in {"x86_64", "amd64", "x64"}
+    return {
+        "Darwin": "macosArm64" if arm else "macosX64" if x64 else None,
+        "Linux": "linuxArm64" if arm else "linuxX64" if x64 else None,
+        "Windows": "mingwX64" if x64 else None,
+    }.get(platform.system())
+
+
+def executable():
+    custom = os.environ.get("NK_GRADLE")
+    if custom:
+        resolved = shutil.which(custom)
+        if resolved:
+            return str(Path(resolved).resolve())
+        raise ValueError(f"NK_GRADLE executable not found: {custom}")
+    name = "gradlew.bat" if os.name == "nt" else "gradlew"
+    return str(ROOT / name)
+
+
+def task_suffix(target):
+    return target[0].upper() + target[1:]
+
+
+def configuration(args):
+    targets = expand(args.target or host_target() or "wasmJs")
+    module = args.module
+    if module and not re.fullmatch(r"[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)*", module):
+        raise ValueError("Invalid Gradle module path")
+    skipped = [target for target in targets
+               if target.startswith(("ios", "macos")) and platform.system() != "Darwin"]
+    if skipped and not args.available and args.command != "plan":
+        raise ValueError(f"macOS/Xcode required by the current backend: {', '.join(skipped)}. "
+                         "Select targets explicitly or use --available.")
+    selected = [target for target in targets if target not in skipped]
+    if args.command == "test":
+        cannot_run = [target for target in selected if target not in {"wasmJs", host_target()}
+                      and not (target == "iosSimulatorArm64" and host_target() == "macosArm64")]
+        if cannot_run and not args.available:
+            raise ValueError(f"Cannot execute tests for {', '.join(cannot_run)} on this host. "
+                             "Use a matching runner or --available.")
+        skipped.extend(cannot_run)
+        selected = [target for target in selected if target not in cannot_run]
+
+    command = [executable(), "--console=plain", "--build-cache", f"--max-workers={args.jobs}"]
+    if args.offline:
+        command.append("--offline")
+    if selected:
+        command.append("-PdevTarget=" + ",".join(selected))
+        for target in selected:
+            suffix = task_suffix(target)
+            if args.command == "test":
+                task = "wasmJsBrowserTest" if target == "wasmJs" else target + "Test"
+                command.append(f":{module}:{task}")
+            else:
+                task = f"compileKotlin{suffix}"
+                command.append(f":{module}:{task}" if module else f"nkCompile{suffix}")
+                if args.runtime and target != "wasmJs":
+                    command.append(f":runtime:build{suffix}Runtime")
+        if args.runtime and "wasmJs" in selected:
+            command.extend((":rhi:wasmResourcesJar", ":text:wasmResourcesJar", ":text:fontResourcesJar"))
+            command.extend(f":{m}:{m}ResourcesJar" for m in ("media", "webrtc", "image", "qr", "zip"))
+    return {"selected": selected, "unavailable_on_host": skipped, "command": command if selected else []}
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="nk", description="NativeKit incremental SDK build frontend")
+    cmds = parser.add_subparsers(dest="command", required=True)
+    cmds.add_parser("targets", help="List configured target aliases and architecture names")
+    for command in ("build", "test", "plan"):
+        sub = cmds.add_parser(command)
+        sub.add_argument("-t", "--target", help="Platform aliases or concrete targets, comma separated")
+        sub.add_argument("-m", "--module", required=command == "test", help="Limit to one SDK module")
+        sub.add_argument("-j", "--jobs", type=int, default=1, help="Maximum Gradle workers (default: 1)")
+        sub.add_argument("--offline", action="store_true", help="Use locally cached dependencies only")
+        sub.add_argument("--available", action="store_true", help="Skip unavailable targets and report them")
+        if command != "test":
+            sub.add_argument("--runtime", action="store_true", help="Build source runtimes alongside SDK libraries")
+        else:
+            sub.set_defaults(runtime=False)
+    args = parser.parse_args()
+    if args.command == "targets":
+        for alias, values in TARGETS.items():
+            print(f"{alias:8} {', '.join(values)}")
+        return 0
+    try:
+        if args.jobs < 1:
+            raise ValueError("--jobs must be positive")
+        plan = configuration(args)
+        if args.command == "plan":
+            print(json.dumps(plan, indent=2))
+            return 0
+        if plan["unavailable_on_host"]:
+            print("Skipped: " + ", ".join(plan["unavailable_on_host"]), file=sys.stderr)
+        if not plan["command"]:
+            raise ValueError("No compatible targets selected")
+        command = plan["command"]
+        print("Building: " + ", ".join(plan["selected"]), flush=True)
+        print(shlex.join(command), flush=True)
+        return subprocess.call(command, cwd=ROOT)
+    except (OSError, ValueError) as error:
+        print(f"nk: {error}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

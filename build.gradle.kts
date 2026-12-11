@@ -84,3 +84,23 @@ subprojects {
         }
     }
 }
+
+selected.forEach { target ->
+    val suffix = target.replaceFirstChar(Char::uppercaseChar)
+    val compileSdk = tasks.register("nkCompile$suffix") {
+        group = "nativekit"
+        description = "Compile SDK libraries for $target"
+    }
+    gradle.projectsEvaluated {
+        val taskName = "compileKotlin$suffix"
+        val expected = subprojects.filter { project ->
+            project.name != "ui-api-contract" &&
+                project.plugins.hasPlugin("org.jetbrains.kotlin.multiplatform") &&
+                (project.name != "browser" || target == "wasmJs")
+        }
+        check(expected.isNotEmpty()) { "No NativeKit modules found for $target" }
+        compileSdk.configure {
+            dependsOn(expected.map { project -> project.tasks.named(taskName) })
+        }
+    }
+}
