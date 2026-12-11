@@ -1,14 +1,14 @@
 package com.mcal.ui.widget
 
-import com.mcal.ui.layout.UiModifier
+import com.mcal.ui.Modifier
 import com.mcal.ui.theme.UiTextStyle
 
 /** A keyed declaration. Only UiScene owns mutable interaction/layout state. */
-internal sealed class UiNode(val key: String, val modifier: UiModifier) {
+internal sealed class UiNode(val key: String, val modifier: Modifier) {
     internal var localTheme: com.mcal.ui.theme.UiTheme? = null
     class Skeleton(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         val radius: Float,
         val color: Int?,
         val highlightColor: Int?,
@@ -16,13 +16,13 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
 
     class Drawing(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         val onDraw: com.mcal.ui.graphics.drawscope.DrawScope.() -> Unit,
     ) : UiNode(key, modifier)
 
     public open class Group(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         public val axis: Axis,
         public val gap: Float,
         public val children: List<UiNode>,
@@ -41,14 +41,14 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
 
     internal class Refresh(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         children: List<UiNode>,
         val state: com.mcal.ui.PullToRefreshState,
     ) : Group(key, modifier, Axis.Overlay, 0f, children)
 
     internal class TabStrip(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         children: List<UiNode>,
         scrollable: Boolean = false,
         gap: Float = 4f,
@@ -65,7 +65,7 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
 
     internal class Dialog(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         children: List<UiNode>,
         val label: String,
         val dismiss: () -> Unit,
@@ -77,7 +77,7 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
 
     internal class LazyList(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         gap: Float,
         val runtime: com.mcal.ui.lazy.UiLazyRuntime,
         axis: Axis,
@@ -85,7 +85,7 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
 
     public class Text(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         public val text: String,
         public val style: UiTextStyle,
         public val color: Int?,
@@ -96,7 +96,7 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
 
     public class Button(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         public val label: String,
         public val enabled: Boolean,
         public val kind: UiButtonStyle,
@@ -113,7 +113,7 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
 
     public class Toggle(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         public val label: String,
         public val checked: Boolean,
         public val enabled: Boolean,
@@ -123,7 +123,7 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
 
     public class Slider(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         public val label: String,
         public val value: Float,
         public val range: ClosedFloatingPointRange<Float>,
@@ -139,7 +139,7 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
 
     public class TextField(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         public val label: String,
         public val value: String,
         public val enabled: Boolean,
@@ -163,17 +163,17 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
 
     constructor(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         public val value: Float,
         public val color: Int? = null,
         public val trackColor: Int? = null,
     ) : UiNode(key, modifier)
 
-    class Space(key: String, modifier: UiModifier) : UiNode(key, modifier)
+    class Space(key: String, modifier: Modifier) : UiNode(key, modifier)
 
     class Divider(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         val vertical: Boolean,
         val thickness: Float,
         val color: Int?,
@@ -181,7 +181,7 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
 
     class Icon(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         val image: UiIcon,
         val description: String?,
         val tint: Int?,
@@ -189,7 +189,7 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
 
     class Choice(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         val label: String,
         val checked: Boolean,
         val radio: Boolean,
@@ -201,7 +201,7 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
 
     constructor(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         val image: UiImage,
         val description: String?,
         val tint: Int,
@@ -210,7 +210,7 @@ internal sealed class UiNode(val key: String, val modifier: UiModifier) {
         val alignment: com.mcal.ui.layout.UiAlignment = com.mcal.ui.layout.Alignment.Center,
     ) : UiNode(key, modifier)
 
-    class CircularProgress(key: String, modifier: UiModifier, val value: Float?) :
+    class CircularProgress(key: String, modifier: Modifier, val value: Float?) :
         UiNode(key, modifier)
 
     public enum class Axis {

@@ -30,7 +30,7 @@ internal class WindowMediaApplication(private val seek: Boolean) : NativeKitAppl
     override fun create(window: ApplicationWindow) {
         kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
         owner.value = window.media
-        window.setContent { Text("NativeKit window-owned Media") }
+        window.scene.setContent { Text("NativeKit window-owned Media") }
         window.scope.launch {
             try {
                 val media = openMediaRuntime(); root.value = media

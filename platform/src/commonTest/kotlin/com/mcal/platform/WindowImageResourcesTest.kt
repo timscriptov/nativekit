@@ -34,7 +34,7 @@ class WindowImageResourcesTest {
         val images=WindowImageResources(scope,life,identity){_,lifecycle,_->imageLife=lifecycle;binding};images.open()
         val scene=UiScene(UiTextMeasurer{_,_->1f});val window=ApplicationWindow(scene,InputDispatcher(),scope,life,imageResources=images,requestClose={})
         val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>();var sceneJoined=false
-        window.setContent{LaunchedEffect("cleanup"){try{awaitCancellation()}finally{withContext(NonCancellable){entered.complete(Unit);release.await()}}}}
+        window.scene.setContent{LaunchedEffect("cleanup"){try{awaitCancellation()}finally{withContext(NonCancellable){entered.complete(Unit);release.await()}}}}
         scene.prepare(100f,100f);runCurrent();scene.close();images.stop();life.moveTo(LifecycleState.Destroyed);scope.cancel();entered.await()
         assertEquals(LifecycleState.Created,imageLife.state.value);assertNull(images.resolve("owned"));assertEquals(0,binding.closes)
         binding.beforeClose={assertTrue(sceneJoined)};release.complete(Unit);parent.join();scene.closeAndJoin();sceneJoined=true

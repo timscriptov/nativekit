@@ -36,6 +36,8 @@ class ApplicationPluginTest {
                 parentFile.mkdirs()
                 writeText("""
                     package example
+                    import com.mcal.ui.Text
+
                     class DemoApplication : com.mcal.platform.NativeKitApplication {
                         override fun create(window: com.mcal.platform.ApplicationWindow) {
                             window.setContent { Text("One application API") }

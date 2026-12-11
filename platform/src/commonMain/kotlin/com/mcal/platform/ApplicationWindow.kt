@@ -8,7 +8,8 @@ import com.mcal.media.MediaOwner
 import com.mcal.media.MediaHostApi
 import com.mcal.lifecycle.Lifecycle
 import com.mcal.lifecycle.LifecycleOwner
-import com.mcal.ui.UiScope
+import com.mcal.ui.InternalUiApi
+import com.mcal.ui.runtime.Composable
 import com.mcal.ui.renderer.UiPixels
 import com.mcal.ui.runtime.UiScene
 import com.mcal.ui.runtime.UiCompositionOwner
@@ -26,9 +27,9 @@ public interface NativeKitApplication {
 }
 
 /** One activity/window owner, retained while its rendering surface is replaced. */
-@OptIn(AudioHostApi::class, MediaHostApi::class, WebViewHostApi::class)
+@OptIn(AudioHostApi::class, MediaHostApi::class, WebViewHostApi::class, InternalUiApi::class)
 public class ApplicationWindow internal constructor(
-    public val scene: UiScene,
+    @InternalUiApi public val scene: UiScene,
     public val input: InputDispatcher,
     scope: CoroutineScope,
     override val lifecycle: Lifecycle,
@@ -63,7 +64,7 @@ public class ApplicationWindow internal constructor(
     /** Runs on the UI owner after the SDK releases its disposable rendering caches. */
     public var onMemoryPressure: () -> Unit = {}
     private var captureImage: Pair<VideoFrame, UiPixels>? = null
-    public fun setContent(content: UiScope.() -> Unit): Unit = scene.setContent(content)
+    public fun setContent(content: @Composable () -> Unit): Unit = scene.setComposableContent(content)
     public fun close(): Unit = requestClose()
     internal fun clearImageCache() { captureImage = null }
     internal fun resolveImage(source: String): UiPixels? {

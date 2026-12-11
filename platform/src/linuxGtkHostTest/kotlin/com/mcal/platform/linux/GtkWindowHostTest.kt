@@ -4,11 +4,16 @@ package com.mcal.platform.linux
 import com.mcal.lifecycle.LifecycleState
 import com.mcal.platform.*
 import com.mcal.rhi.WgpuBackend
+import com.mcal.ui.Column
 import com.mcal.ui.Modifier
+import com.mcal.ui.Text
+import com.mcal.ui.layout.Arrangement
+import com.mcal.ui.runtime.Composable
 import com.mcal.ui.runtime.UiHostFrameObservation
 import com.mcal.ui.runtime.UiHostFrameObserver
 import com.mcal.ui.runtime.UiScene
 import com.mcal.ui.runtime.mutableStateOf
+import com.mcal.ui.unit.dp
 import com.mcal.webview.WebView
 import com.mcal.webview.WebViewOptions
 import kotlinx.cinterop.toKString
@@ -17,6 +22,18 @@ import kotlinx.coroutines.flow.first
 import platform.posix.getenv
 import platform.posix.pthread_self
 import kotlin.test.*
+
+@Composable
+private fun GtkPublicContent(label: String, page: WebView) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Public GTK Kotlin host")
+        Text(label)
+        WebView(view = page, modifier = Modifier.width(380.dp).height(160.dp))
+    }
+}
 
 /** Actual public Kotlin GTK host; requires the fresh hash-verified Root and GTK/WebKit helper. */
 class GtkWindowHostTest {
@@ -50,13 +67,7 @@ class GtkWindowHostTest {
                 assertTrue(window.webViews.available, "Explicit GTK must install a real system WebView owner")
                 val page = window.webViews.create(WebViewOptions(privateBrowsing = true)); view = page
                 assertTrue(page.capabilities.evaluateScripts); assertTrue(page.capabilities.privateBrowsing)
-                window.setContent {
-                    Column(Modifier.fillMaxSize().padding(16f), gap = 8f) {
-                        Text("Public GTK Kotlin host")
-                        Text(label.value)
-                        WebView("page", page, Modifier.width(380f).height(160f))
-                    }
-                }
+                window.setContent { GtkPublicContent(label.value, page) }
                 handle = window.scene.observeHostFrames(object : UiHostFrameObserver {
                     override fun beginFrame(scene: UiScene): UiHostFrameObservation {
                         assertSame(window.scene, scene); assertEquals(ownerThread, pthread_self())
@@ -100,7 +111,7 @@ class GtkWindowHostTest {
                         }
                         val initial = awaitFrame { it.compositions > 0 && it.draws == 1L }
                         assertEquals(1L, initial.layouts)
-                        val placement = window.scene.diagnosticTree().nodes.singleOrNull { it.key.endsWith(":native:page") }
+                        val placement = window.scene.diagnosticTree().nodes.singleOrNull { it.key.contains(":native:") }
                         val bounds = assertNotNull(placement, "The composed native WebView placement must exist").bounds
                         assertTrue(bounds.width > 0 && bounds.height > 0, "The SDK WebView widget must be placed in the GTK window")
                         page.loadHtml("""<!doctype html><meta charset="utf-8">

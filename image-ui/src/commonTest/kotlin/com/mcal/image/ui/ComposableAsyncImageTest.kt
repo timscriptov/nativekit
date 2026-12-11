@@ -1,0 +1,82 @@
+@file:OptIn(com.mcal.ui.InternalUiApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+package com.mcal.image.ui
+
+import com.mcal.assets.AssetSource
+import com.mcal.lifecycle.Lifecycle
+import com.mcal.lifecycle.LifecycleState
+import com.mcal.ui.Modifier
+import com.mcal.ui.Text
+import com.mcal.ui.platform.testTag
+import com.mcal.ui.render.UiTextMeasurer
+import com.mcal.ui.renderer.GraphicsCanvas
+import com.mcal.ui.runtime.Composable
+import com.mcal.ui.runtime.UiCompositionOwner
+import com.mcal.ui.runtime.UiScene
+import com.mcal.ui.runtime.mutableStateOf
+import com.mcal.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.*
+
+// Neither extracted function has a UiScope receiver or accepts a backend composition key.
+@Composable
+private fun ExtractedImage(source: AssetSource) { AsyncImage(source, Modifier.size(20.dp)) }
+
+@Composable
+private fun ExtractedImageSlots(source: AssetSource) {
+    AsyncImage(source, Modifier.size(20.dp),
+        loading = { Text("Loading", Modifier.testTag("loading")) },
+        error = { failure -> Text(failure.name, Modifier.testTag("failure")) })
+}
+
+class ComposableAsyncImageTest {
+    @Test fun ordinaryImageCallSitesKeepIndependentResourcesAndDisposeOnlyTheRemovedCall() = runTest {
+        val lifecycle = Lifecycle(LifecycleState.Started)
+        val backend = FakeImageBackend(false)
+        val images = ImageUiOwner(this, lifecycle, backend, smallLimits, 2, ManualImageClock())
+        val scene = UiScene(UiTextMeasurer { text, _ -> text.length * 8f })
+        scene.attachOwner(UiCompositionOwner(lifecycle, coroutineContext + images))
+        val firstVisible = mutableStateOf(true)
+        try {
+            scene.setComposableContent {
+                if (firstVisible.value) ExtractedImage(AssetSource.File("first"))
+                ExtractedImage(AssetSource.File("second"))
+            }
+            scene.prepare(100f, 100f); runCurrent(); scene.prepare(100f, 100f)
+            val initial = ImageCommands(); scene.draw(GraphicsCanvas(initial, images::resolve))
+            assertEquals(2, backend.opens)
+            assertEquals(2, initial.pixels.size)
+            val byRed = initial.pixels.associate { it.rgba[0].toInt() to it.source }
+            assertEquals(setOf(10, 90), byRed.keys)
+            assertEquals(2, byRed.values.toSet().size, "Compiler call groups must isolate the internal constant key")
+            firstVisible.value = false
+            scene.prepare(100f, 100f); runCurrent(); scene.prepare(100f, 100f)
+            assertNull(images.resolve(checkNotNull(byRed[10])))
+            assertNotNull(images.resolve(checkNotNull(byRed[90])))
+            assertEquals(2, backend.opens); assertEquals(1, backend.closes)
+            val retained = ImageCommands(); scene.draw(GraphicsCanvas(retained, images::resolve))
+            assertEquals(byRed[90], retained.pixels.single().source)
+        } finally { scene.closeAndJoin(); images.closeAndJoin() }
+        assertEquals(2, backend.closes)
+        assertEquals(1, backend.closed)
+    }
+
+    @Test fun ordinaryLoadingAndErrorSlotsRunInTheActualWidgetChildScope() = runTest {
+        val lifecycle = Lifecycle(LifecycleState.Started)
+        val release = CompletableDeferred<Unit>()
+        val backend = FakeImageBackend(false).also { it.opening = { release.await(); error("controlled decode failure") } }
+        val images = ImageUiOwner(this, lifecycle, backend, smallLimits, 1, ManualImageClock())
+        val scene = UiScene(UiTextMeasurer { text, _ -> text.length * 8f })
+        scene.attachOwner(UiCompositionOwner(lifecycle, coroutineContext + images))
+        val source = AssetSource.Bytes(byteArrayOf(1))
+        try {
+            scene.setComposableContent { ExtractedImageSlots(source) }
+            scene.prepare(100f, 100f); runCurrent(); scene.prepare(100f, 100f)
+            assertNotNull(scene.bounds("loading")); assertNull(scene.bounds("failure"))
+            release.complete(Unit); runCurrent(); scene.prepare(100f, 100f)
+            assertNull(scene.bounds("loading")); assertNotNull(scene.bounds("failure"))
+            assertEquals(1, backend.opens); assertEquals(1, backend.closes)
+        } finally { release.complete(Unit); scene.closeAndJoin(); images.closeAndJoin() }
+    }
+}

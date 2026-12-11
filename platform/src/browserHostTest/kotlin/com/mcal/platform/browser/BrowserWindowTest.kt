@@ -92,7 +92,7 @@ private class Demo : NativeKitApplication {
         kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
         creates++
         window.scope.launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { stopped = true } }
-        window.setContent {
+        window.scene.setContent {
             Column(Modifier.fillMaxSize().padding(20f), gap = 16f) {
                 Text("Привет · NativeKit")
                 Text("Count: ${count.value}")

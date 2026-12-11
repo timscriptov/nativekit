@@ -1,17 +1,17 @@
 package com.mcal.ui
 
 /** Immutable, renderer-independent layout description in logical density-independent units. */
-public open class Modifier(
-    public val width: Float? = null,
-    public val height: Float? = null,
-    public val maxWidth: Float = Float.MAX_VALUE,
-    public val padding: Float = 0f,
-    public val fillWidth: Boolean = false,
-    public val weight: Float = 0f,
-    public val centered: Boolean = false,
-    public val fillHeight: Boolean = false,
-    public val offsetX: Float = 0f,
-    public val offsetY: Float = 0f,
+public open class Modifier internal constructor(
+    internal val width: Float? = null,
+    internal val height: Float? = null,
+    internal val maxWidth: Float = Float.MAX_VALUE,
+    internal val padding: Float = 0f,
+    internal val fillWidth: Boolean = false,
+    internal val weight: Float = 0f,
+    internal val centered: Boolean = false,
+    internal val fillHeight: Boolean = false,
+    internal val offsetX: Float = 0f,
+    internal val offsetY: Float = 0f,
     internal val canFocus: Boolean = true,
     internal val onDrag2D: ((Float, Float) -> Unit)? = null,
     internal val testTag: String? = null,
@@ -21,7 +21,7 @@ public open class Modifier(
 ) {
     public companion object : Modifier()
 
-    // Set only by copy before publication; the public constructor keeps its existing ABI.
+    // Set only by copy before publication; raw state stays inside the UI implementation.
     internal var onPointerSample:((Float,Float,Int)->Unit)?=null
         private set
     internal var onPressChange:((Boolean)->Unit)?=null

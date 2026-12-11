@@ -36,7 +36,7 @@ private class CameraApplication : NativeKitApplication {
                 if (it != null) first.complete(it)
             }
         }
-        window.setContent {
+        window.scene.setContent {
             Column(Modifier.fillMaxSize().padding(20f), gap = 16f) {
                 Text("NativeKit camera")
                 frame.value?.let {

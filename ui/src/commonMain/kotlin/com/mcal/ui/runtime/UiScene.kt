@@ -1,3 +1,5 @@
+@file:OptIn(com.mcal.ui.InternalUiApi::class)
+
 package com.mcal.ui.runtime
 
 import com.mcal.ui.UiScope
@@ -12,7 +14,7 @@ import com.mcal.ui.input.UiKey
 import com.mcal.ui.input.UiTextAction
 import com.mcal.ui.input.UiTextInput
 import com.mcal.ui.layout.UiLayout
-import com.mcal.ui.layout.UiModifier
+import com.mcal.ui.Modifier
 import com.mcal.ui.layout.UiPlacement
 import com.mcal.ui.lazy.LazyListScope
 import com.mcal.ui.lazy.LazyListState
@@ -43,6 +45,7 @@ import kotlin.math.sin
 /**
  * Single-owner retained runtime. No per-frame composition, layout, text measurement, or GPU calls.
  */
+@com.mcal.ui.InternalUiApi
 public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInput? = null) : AutoCloseable, AsyncCloseable {
     private class NativeEntry(val surface: com.mcal.ui.NativeSurface, var observation: AutoCloseable? = null)
     private val nativeSurfaces = LinkedHashMap<String, NativeEntry>()
@@ -313,7 +316,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         remembered.values.forEach { it.bindInvalidation {} }
         remembered.clear(); saveableProviders.clear(); restoredSaveable.clear()
         snapshotReads.clear(); overlays.clear(); contentNodes = emptyList(); flat.clear(); inputFlat = emptyList(); placed = null
-        root = UiNode.Group("@root", UiModifier(), UiNode.Axis.Overlay, 0f, emptyList())
+        root = UiNode.Group("@root", Modifier, UiNode.Axis.Overlay, 0f, emptyList())
         scroll.clear(); springs.clear(); anchorReads.clear(); usedRemembered.clear(); usedLazyLists.clear(); usedRecomposeGroups.clear()
         measurer.clear(); tooltipPresenter.clear()
         content = {}; onActivation = {}; onTextFieldFocus = {}; emojiImages = { null }
@@ -450,7 +453,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     private var lastCaretText: String? = null
     private var lastCaretHandles = false
     private var root: UiNode =
-        UiNode.Group("@root", UiModifier(), UiNode.Axis.Vertical, 0f, emptyList())
+        UiNode.Group("@root", Modifier, UiNode.Axis.Vertical, 0f, emptyList())
     private var placed: UiPlacement? = null
     private val flat = ArrayList<UiPlacement>()
     private val remembered = HashMap<String, UiState<*>>()
@@ -476,7 +479,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
     private var verticalDrag = false
     private var scrollCandidates: List<String> = emptyList()
     private var gestureKey:String?=null
-    private var gestureModifier:UiModifier?=null
+    private var gestureModifier:Modifier?=null
     private var swipeDragging=false
     private var holdElapsed=0f
     private var holdFired=false
@@ -499,6 +502,12 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             { layoutDirty = true },
         )
     private var animationTime = 0f
+
+    /** Application-style content; composable calls are grouped by the NativeKit compiler. */
+    @OptIn(com.mcal.ui.InternalUiApi::class)
+    public fun setComposableContent(content: @Composable () -> Unit) {
+        setContent { com.mcal.ui.runtime.internal.CompositionBridge.invokeContent(content) }
+    }
 
     public fun setContent(content: UiScope.() -> Unit) {
         check(!closed) { "Scene is closed" }
@@ -612,7 +621,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
 
     internal fun lazyList(
         key: String,
-        modifier: UiModifier,
+        modifier: Modifier,
         gap: Float,
         state: LazyListState,
         provider: LazyListScope,
@@ -637,7 +646,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
                             }
                             UiNode.Group(
                                 prefix,
-                                UiModifier(),
+                                Modifier,
                                 UiNode.Axis.Vertical,
                                 0f,
                                 nodes,
@@ -737,7 +746,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
             root =
                 UiNode.Group(
                     "@root",
-                    UiModifier().height(viewport.height),
+                    Modifier.height(viewport.height),
                     UiNode.Axis.Overlay,
                     0f,
                     nodes,
@@ -752,7 +761,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         if (layoutDirty) {
             drawDirty = true
             root = UiNode.Group(
-                "@root", UiModifier().height(viewport.height), UiNode.Axis.Overlay, 0f,
+                "@root", Modifier.height(viewport.height), UiNode.Axis.Overlay, 0f,
                 contentNodes + overlays + recomposeGroups.values.filter { group ->
                     group.path in usedRecomposeGroups || lazyLists.values.any { it.key in usedLazyLists && group.path.startsWith(it.prefix) }
                 }.flatMap { it.overlays },

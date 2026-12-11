@@ -31,7 +31,7 @@ private class EditingApplication(initial: String, private val editorWidth: Float
     var forbiddenEdits = 0
     var closes = 0
     override fun create(window: ApplicationWindow) {
-        window.setContent {
+        window.scene.setContent {
             Column(Modifier.fillMaxSize().padding(20f), gap = 8f) {
                 Text("Browser shaped editor")
                 if (showEditor.value) {

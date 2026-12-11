@@ -7,7 +7,7 @@ import com.mcal.platform.*
 import com.mcal.platform.sdl.*
 import com.mcal.rhi.WgpuBackend
 import com.mcal.rhi.WgpuResourceLimitException
-import com.mcal.ui.layout.UiModifier as Modifier
+import com.mcal.ui.Modifier
 import com.mcal.ui.platform.testTag
 import com.mcal.ui.runtime.mutableStateOf
 import com.mcal.ui.runtime.UiHostFrameObservation
@@ -48,7 +48,7 @@ class LinuxWindowTest {
                 creates++
                 val owner = pthread_self()
                 window.input.listen { events += it; false }
-                window.setContent {
+                window.scene.setContent {
                     Column(Modifier.fillMaxSize().padding(16f), gap = 12f) {
                         Text("NativeKit · Привет")
                         Text("Count: ${count.value}")
@@ -119,7 +119,7 @@ class LinuxWindowTest {
                 assertNotNull(host.nativeWindow)
                 assertTrue(host.pixelSize.first > 0 && host.pixelSize.second > 0)
                 val ownerThread = pthread_self()
-                window.setContent {
+                window.scene.setContent {
                     Column(Modifier.fillMaxSize().padding(16f)) {
                         Text("Actual Linux SDL host observation")
                         Text(label.value)
@@ -213,7 +213,7 @@ class LinuxWindowTest {
             override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
             override fun create(window: ApplicationWindow) {
         kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
-                window.setContent { Text("OpenGL native host") }
+                window.scene.setContent { Text("OpenGL native host") }
                 window.scope.launch { delay(100); window.close() }
             }
             override fun closed() { closed = true }
