@@ -152,7 +152,7 @@ def wait_socket(process, path):
 def wait_tests(process, weston, seconds=300, label='C ABI'):
     deadline = time.monotonic() + seconds
     while process.poll() is None:
-        if weston.poll() is not None: raise RuntimeError('Weston exited during C ABI tests')
+        if weston.poll() is not None: raise RuntimeError('Weston exited during ' + label + ' tests')
         if time.monotonic() >= deadline: raise RuntimeError('Wayland ' + label + ' test deadline exceeded')
         time.sleep(.1)
     return process.returncode
@@ -167,10 +167,8 @@ KOTLIN_TESTS = {
 def kotlin_xml_directory(path):
     if not path.is_absolute() or path.is_symlink() or path.resolve() != path:
         raise RuntimeError('Kotlin XML directory must be an absolute non-symlink path')
-    if path.name != 'linuxX64Test' or path.parent.name != 'test-results' or not (
-        path.parent.parent.name == 'platform' or
-        path.parent.parent.name == 'build' and path.parent.parent.parent.name == 'platform'):
-        raise RuntimeError('Kotlin XML directory must be the platform linuxX64Test results directory')
+    if path.name != 'linuxX64Test' or path.parent.name != 'test-results':
+        raise RuntimeError('Kotlin XML directory must be a linuxX64Test results directory')
     return path
 
 

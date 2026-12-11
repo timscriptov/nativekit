@@ -73,6 +73,15 @@ class WaylandRunnerTest(unittest.TestCase):
             module.clear_kotlin_xml(path)
             self.assertFalse(report.exists()); self.assertTrue(marker.exists())
 
+    def test_kotlin_reports_accept_canonical_relocated_build_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory).resolve() / 'platform-build-current/test-results/linuxX64Test'
+            path.mkdir(parents=True)
+            stale = path / 'TEST-stale.xml'; stale.write_text('old')
+            module.clear_kotlin_xml(path)
+            self.assertFalse(stale.exists())
+            self.assertEqual(module.kotlin_xml_directory(path), path)
+
     def test_kotlin_report_cleanup_rejects_unrelated_or_symlink_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory).resolve()
