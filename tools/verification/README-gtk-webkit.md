@@ -61,3 +61,32 @@ code 77). The two required cases are `webview_gtk_integration` and
 from missing helpers, sandbox, display or driver support are gate failures, not
 successful skips. Kotlin NativeKit GTK/window embedding and Wayland remain
 separate runtime gates.
+
+## Reviewed system installation
+
+`install-gtk-webkit.py --plan` is read-only and prints the full pinned package
+list and disk forecast. After reviewing it, an authorized administrator may run
+`--install` once. The installer does not add repositories, upgrade or remove
+packages; it takes the existing NativeKit build lock, checks the user manager for
+active NativeKit services, and places itself and inherited APT children in a
+fresh leaf under the existing aggregate cgroup. It verifies the parent CPU and
+RAM limits, limits affinity to CPUs 0 and 1, restores its original cgroup and
+affinity, and removes the empty leaf. If these checks fail, no APT operation is
+started. A changed apt plan, any upgrade/removal, wrong package hash, insufficient
+space for archives plus installed size plus 2 GiB, or missing post-install
+prerequisite is a failure. Packages are downloaded into a temporary root-owned
+folder and validated against the pinned archive hashes and dpkg metadata before
+an exact local-file APT simulation and `--no-download` installation. The script
+does not run or report the CTest gate.
+
+```sh
+/home/desktop/.local/bin/nativekit-task python3 tools/verification/install-gtk-webkit.py --plan
+sudo python3 /absolute/sdk/tools/verification/install-gtk-webkit.py --install
+```
+
+Only when explicitly requested, `--install --clean-apt-cache` removes root-owned
+regular `*.deb` files directly under `/var/cache/apt/archives` before downloading;
+it does not remove package lists, system packages, other directories, or symlink
+targets. This is separate from application installation and is never implicit.
+The installer verifies installed versions and system helpers afterward without
+requiring DISPLAY; the real X11 verifier and CTest gate remain separate.

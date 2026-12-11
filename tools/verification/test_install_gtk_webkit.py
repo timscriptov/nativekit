@@ -1,0 +1,58 @@
+"""Pure installer preflight tests; no root, cgroup, download or package changes."""
+import importlib.util
+import pathlib
+import stat
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+source = pathlib.Path(__file__).with_name('install-gtk-webkit.py')
+spec = importlib.util.spec_from_file_location('install_gtk_webkit', source)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+
+class InstallerPreflightTest(unittest.TestCase):
+    def setUp(self):
+        self.manifest = {'packages': [{'name': f'pkg{i}', 'version': f'1.{i}', 'size': 100, 'installedKiB': 2} for i in range(59)]}
+        self.plan = '0 upgraded, 59 newly installed, 0 to remove and 0 not upgraded.\n' + ''.join(
+            f'Inst pkg{i} (1.{i} Ubuntu:26.04/resolute [amd64])\n' for i in range(59))
+
+    def test_exact_pins_no_upgrades_or_extra_packages(self):
+        module.parse_plan(self.plan, self.manifest)
+        for changed in (self.plan.replace('0 upgraded', '1 upgraded'),
+                        self.plan.replace('59 newly installed', '58 newly installed'),
+                        self.plan.replace('Inst pkg4 (1.4 ', 'Inst pkg4 (9.4 '),
+                        self.plan + 'Inst unknown (1.0 Ubuntu [amd64])\n'):
+            with self.assertRaises(RuntimeError): module.parse_plan(changed, self.manifest)
+
+    def test_aggregate_limits_allow_kernel_page_rounding_but_not_unbounded(self):
+        module.validate_limits('200000 100000', '4160024576')
+        for cpu, memory in [('max 100000', '4160024576'), ('200001 100000', '4160024576'),
+                            ('200000 100000', 'max'), ('200000 100000', '4160026625')]:
+            with self.assertRaises(RuntimeError): module.validate_limits(cpu, memory)
+
+    def test_failed_placement_aborts_before_any_apt_operation(self):
+        fake_lock = SimpleNamespace(st_mode=stat.S_IFREG | 0o644, st_uid=1000)
+        with patch.object(module.os, 'geteuid', return_value=0), \
+             patch.object(module.os, 'open', return_value=123), \
+             patch.object(module.os, 'fstat', return_value=fake_lock), \
+             patch.object(module.os, 'close'), \
+             patch.object(module.fcntl, 'flock'), \
+             patch.object(module.prereq, 'host_identity'), \
+             patch.object(module, 'no_active_service'), \
+             patch.object(module, 'join_leaf', side_effect=RuntimeError('cgroup unavailable')), \
+             patch.object(module, 'simulate') as simulate:
+            with self.assertRaisesRegex(RuntimeError, 'cgroup unavailable'):
+                module.install(self.manifest, False)
+            simulate.assert_not_called()
+
+    def test_disk_forecast_and_cache_cleanup_filter(self):
+        self.assertEqual(module.required_space(self.manifest), 59 * (100 + 2 * 1024) + 2 * 1024**3)
+        self.assertTrue(module.eligible_cache_entry('package.deb', stat.S_IFREG | 0o644, 0))
+        self.assertFalse(module.eligible_cache_entry('package.deb', stat.S_IFLNK | 0o777, 0))
+        self.assertFalse(module.eligible_cache_entry('package.deb', stat.S_IFREG | 0o644, 1000))
+        self.assertFalse(module.eligible_cache_entry('lock', stat.S_IFREG | 0o644, 0))
+
+
+if __name__ == '__main__': unittest.main()
