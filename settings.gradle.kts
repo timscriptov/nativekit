@@ -47,3 +47,6 @@ include(":audio")
 include(":media")
 include(":webrtc")
 include(":assets", ":image", ":image-ui", ":paging", ":storage", ":devtools", ":math")
+
+include(":ui-api-contract")
+project(":ui-api-contract").projectDir = file("verification/ui-api-contract")

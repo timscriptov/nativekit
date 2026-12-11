@@ -46,8 +46,10 @@ subprojects {
             }
             applyDefaultHierarchyTemplate()
             sourceSets.getByName("commonTest").dependencies { implementation(kotlin("test")) }
-            if (project.name in uiCompilerProjects) {
-                sourceSets.configureEach { languageSettings.optIn("com.mcal.ui.InternalUiApi") }
+            if (project.name in uiCompilerProjects || project.name == "ui-api-contract") {
+                if (project.name in uiCompilerProjects) {
+                    sourceSets.configureEach { languageSettings.optIn("com.mcal.ui.InternalUiApi") }
+                }
                 val compilerJar = rootProject.project(":ui-compiler").layout.buildDirectory
                     .file("libs/ui-compiler-${rootProject.version}.jar")
                 targets.configureEach {
