@@ -37,7 +37,12 @@ private fun unknownGpuClassification(): Promise<GpuClassificationFixture> = js("
 })()""")
 
 class BrowserWgpuOwnerTest {
+    @Test fun freshSourceAssets() = runTest {
+        assertTrue(verifyRendererBrowserGateEnvironment().matches(Regex("[0-9a-f]{64}")))
+    }
+
     @Test fun unavailableAdapterClassificationStaysUnknownAcrossTheBrowserBridge() = runTest {
+        verifyRendererBrowserGateEnvironment()
         val privacy = unknownGpuClassification().await()
         try {
             WgpuContext.open(17, 19, backend = WgpuBackend.WebGL2).use { context ->
@@ -50,6 +55,7 @@ class BrowserWgpuOwnerTest {
     }
 
     @Test fun cancelledReadbackReleasesItsSlotWithoutClosingTheRenderer() = runTest {
+        verifyRendererBrowserGateEnvironment()
         val context = WgpuContext.open(17, 19, backend = WgpuBackend.WebGPU)
         val gate = gpuGate("map")
         try {
@@ -68,6 +74,7 @@ class BrowserWgpuOwnerTest {
     }
 
     @Test fun closeRejectsPendingSnapshotAndLeavesSiblingUsable() = runTest {
+        verifyRendererBrowserGateEnvironment()
         val context = WgpuContext.open(17, 19)
         val second = WgpuContext.open(17, 19)
         try {
@@ -80,6 +87,7 @@ class BrowserWgpuOwnerTest {
     }
 
     @Test fun cancelledCreationClosesTheLateContextAndReleasesItsCanvas() = runTest {
+        verifyRendererBrowserGateEnvironment()
         val canvas = document.createElement("canvas").also { it.id = "nativekit-late-gpu-test" }
         document.body!!.appendChild(canvas)
         val gate = gpuGate("adapter")

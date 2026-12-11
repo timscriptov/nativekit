@@ -196,7 +196,9 @@ class BrowserWindowTest {
         val broken = object : NativeKitApplication {
             override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
             override fun create(window: ApplicationWindow) {
-        kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner]) error("failed create") }
+                kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
+                error("failed create")
+            }
             override fun closed() { closed++ }
         }
         assertFailsWith<IllegalStateException> { NativeKitBrowser.open(broken, BrowserWindowOptions(mount)) }
