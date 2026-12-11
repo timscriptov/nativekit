@@ -76,13 +76,60 @@ approximate; pass a `TextEngineUiTextMeasurer` using SDK fonts when exact text g
 SDK `UiCanvas` to `frame` for the host renderer. Call `closeAndJoin` before shutting down the host UI
 dispatcher so scene effects and native surface cleanup can finish.
 
+## Current-process memory
+
+`ProcessMemory.sample()` is a built-in common API with no application adapter, scene or UI-thread
+requirement. Every native query targets this process only. Sampling performs no telemetry, permission
+prompt, filesystem enumeration or arbitrary file/PID access, and does not change process state.
+It is independent of the frame profiler: sampling is explicit rather than an implicit OS query on
+every rendered frame.
+
+```kotlin
+val memory = ProcessMemory.sample()
+val status = memory.availability(ProcessMemoryMetric.ResidentBytes)
+val currentResidentBytes: Long? = memory.residentBytes
+```
+
+Each metric has a capability and availability. `Available` always has a nonnegative byte value;
+`Unsupported` means the backend does not expose that metric; `Unavailable` means it is supported
+but this sample failed or could not be represented safely. Both latter states have a null value,
+never a fabricated zero. The immutable capability object and source enum travel with the snapshot.
+Individual fields are not an atomic accounting transaction and need not be monotonic between calls.
+
+| Backend / source | Current metrics | Unexposed metrics and limits |
+| --- | --- | --- |
+| Linux x64/arm64 and Android Native x64/arm64 / `ProcSelfStatm` | `residentBytes` from resident pages; `virtualBytes` from address-space pages; both use this process's `sysconf(_SC_PAGESIZE)`. | Private committed bytes and JS heap fields stay unsupported. Linux statm RSS is kernel accounting and can be approximate; it is not peak RSS or private-only memory. |
+| iOS device/simulator and macOS arm64/x64 / `AppleMachTaskBasicInfo` | `residentBytes = MACH_TASK_BASIC_INFO.resident_size`; `virtualBytes = virtual_size`. | No `resident_size_max`/peak RSS or `phys_footprint` substitution. Private committed bytes and JS fields stay unsupported. |
+| Windows x64 / `WindowsProcessMemoryInfo` | `residentBytes = PROCESS_MEMORY_COUNTERS_EX.WorkingSetSize`; `privateCommittedBytes = PrivateUsage`, via `GetProcessMemoryInfo(GetCurrentProcess())`. | Virtual bytes are unsupported; working set is not private commitment or peak working set. The process pseudo handle is borrowed and never closed. |
+| Wasm JS / `BrowserPerformanceMemory` | `javascriptHeapUsedBytes = performance.memory.usedJSHeapSize`; `javascriptHeapLimitBytes = jsHeapSizeLimit`, only where exposed. | OS resident/committed/virtual bytes are unsupported. Legacy browser heap metrics are approximate, engine-defined, potentially shared/incomplete and not app/window/process-exclusive. No polyfill or RSS inference is installed. |
+
+Linux/Android open only the fixed `/proc/self/statm` using nonblocking/no-follow/close-on-exec flags,
+read at most 513 bytes to reject content larger than the 512-byte limit, and close the descriptor in
+`finally`. Parsing accepts exactly seven bounded ASCII decimal fields. Page multiplication, unsigned
+native conversion and JS byte conversion check overflow/range; JS values must be finite nonnegative
+safe integers. Proc read errors, invalid page sizes, failed Mach/PSAPI queries and invalid exposed JS
+values produce typed unavailability. Browser queries are lazy and guard optional/throwing getters;
+ordinary browsers/workers without this legacy feature legitimately expose no heap metrics.
+
+Native calls use stack-scoped fixed-size buffers; there are no retained handles or shared mutable
+sampler state. The Windows helper is a module-owned header-only PSAPI cinterop because the standard
+Kotlin/Native Windows platform binding omits that API. It adds `psapi` linking, with no new NativeKit
+Rust/runtime ABI, external system bridge or app-supplied platform implementation. Linux/Android
+source sharing keeps each OS's sysconf constants in its own commonized source group.
+
+These process metrics supplement logical RHI cache accounting. Neither source reports physical VRAM,
+GPU execution/completion, allocator attribution, a hard RSS budget or system-wide free memory.
+
 ## Verification
 
 Focused contracts are in `UiHostFramesTest`, `ObservedHostFrameProfilerTest` and
 `HostFrameProfilerTest`: real scene counters/insets, deterministic phase/whole-host timers, idle and
 skipped draws, provider recovery/failure, original exception identity, observer identity changes,
 in-flight cancellation and idle scene cleanup. Existing preview/inspector tests remain independent.
-Relevant common test runners are:
+`ProcessMemoryTest` covers field identity, malformed/truncated/oversized proc input, overflow,
+capability/value consistency and finite JS bounds. `NativeProcessMemoryTest` queries the real current
+process concurrently off the UI thread; `BrowserProcessMemoryTest` checks actual engine exposure
+without inferring OS memory. Relevant common test runners are:
 
 ```sh
 ./gradlew :ui:linuxX64Test :devtools:linuxX64Test
