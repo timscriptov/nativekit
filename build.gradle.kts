@@ -56,6 +56,8 @@ subprojects {
                     compilations.configureEach {
                         compileTaskProvider.configure {
                             dependsOn(":ui-compiler:jar")
+                            inputs.file(compilerJar).withPropertyName("nativekitUiCompiler")
+                                .withPathSensitivity(PathSensitivity.NONE)
                             compilerOptions.freeCompilerArgs.addAll(compilerJar.map { file ->
                                 listOf("-Xplugin=${file.asFile.absolutePath}",
                                     "-P", "plugin:com.mcal.nativekit.ui.compiler:source-root=${project.projectDir.canonicalPath}",
