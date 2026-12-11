@@ -130,7 +130,7 @@ def prepare_private(prefix, archives):
             raise
 
 
-def verify_installed():
+def verify_installed(require_display=True):
     manifest = pins(); host_identity()
     required = {p['name']: p['version'] for p in manifest['packages']}
     required.update(manifest['installedPrerequisites'])
@@ -153,10 +153,10 @@ def verify_installed():
     helpers = [p for p in paths if pathlib.Path(p).name in ('WebKitWebProcess', 'WebKitNetworkProcess')]
     if len(helpers) != 2 or not all(pathlib.Path(p).is_file() and os.access(p, os.X_OK) for p in helpers):
         raise RuntimeError('Installed WebKit process helpers are missing')
-    if not os.environ.get('DISPLAY'):
+    if require_display and not os.environ.get('DISPLAY'):
         raise RuntimeError('An actual X11 DISPLAY is required for the GTK host gate')
     print(json.dumps({'status': 'prerequisites-verified', 'versions': versions, 'pkgConfigDirectories': pcdirs, 'helpers': helpers,
-                      'display': os.environ['DISPLAY'], 'manifestSha256': digest(MANIFEST), 'runtimeGate': 'not yet run'}, indent=2))
+                      'display': os.environ.get('DISPLAY'), 'manifestSha256': digest(MANIFEST), 'runtimeGate': 'not yet run'}, indent=2))
 
 
 def check_report(path, exit_code, started):
