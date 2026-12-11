@@ -1,5 +1,6 @@
 package com.mcal.nativekit.gradle
 
+import groovy.json.JsonOutput
 import org.gradle.testfixtures.ProjectBuilder
 import java.io.File
 import java.security.MessageDigest
@@ -112,6 +113,59 @@ class DesktopPackagingTest {
         archive(sdl, mapOf("SDL2.dll" to "sdl", "README-SDL.txt" to "notice")); task.sdlSha256.set(hash(sdl))
         archive(fonts, fontNames.associate { "fonts/$it" to "font" } + ("fonts/inter.ttf" to "collision"))
         assertFailsWith<IllegalStateException> { task.unpack() }; assertEquals("previous", previous.readText())
+    }
+
+    @Test fun windowsRuntimeClosureRequiresCompleteMatchingEvidenceBeforeAtomicReplacement() {
+        val project = ProjectBuilder.builder().build()
+        val task = project.tasks.create("windowsClosure", PrepareDesktopResources::class.java)
+        fun textHash(value: String) = MessageDigest.getInstance("SHA-256").digest(value.encodeToByteArray()).joinToString("") { "%02x".format(it) }
+        val dll = "runtime-libgcc"
+        fun runtimeFiles(): MutableMap<String, String> {
+            val validation = JsonOutput.toJson(mapOf("windowsDependencyClosure" to listOf(mapOf(
+                "name" to "libgcc_s_seh-1.dll", "path" to "/private/toolchain/libgcc_s_seh-1.dll",
+                "sha256" to textHash(dll), "imports" to listOf("kernel32.dll")))))
+            val proof = JsonOutput.toJson(mapOf("dlls" to mapOf("libgcc_s_seh-1.dll" to textHash(dll)),
+                "files" to mapOf("LICENSE.txt" to textHash("license")), "licenseFiles" to listOf("LICENSE.txt"),
+                "runtimeExceptionFiles" to listOf("LICENSE.txt"), "attributionFiles" to listOf("LICENSE.txt")))
+            val files = linkedMapOf("lib/nativekit_runtime.dll" to "engine", "lib/libgcc_s_seh-1.dll" to dll,
+                "licenses/validation.json" to validation, "licenses/mingw/LICENSE.txt" to "license", "licenses/mingw/provenance.json" to proof)
+            val hashes = files.mapValues { textHash(it.value) }
+            files["licenses/package.json"] = JsonOutput.toJson(mapOf("target" to "mingwX64", "files" to hashes))
+            return files
+        }
+        val runtime = File(project.projectDir, "closure-runtime.zip")
+        val fonts = archive(File(project.projectDir, "closure-fonts.jar"),
+            listOf("Inter.ttf", "JetBrainsMono-Regular.ttf", "NotoSerif.ttf", "NotoSansArabic.ttf", "NotoSansHebrew.ttf").associate { "fonts/$it" to "font" })
+        val sdl = archive(File(project.projectDir, "closure-sdl.zip"), mapOf("SDL2.dll" to "sdl", "README-SDL.txt" to "notice"))
+        val output = File(project.projectDir, "closure-output")
+        task.host.set("windows"); task.runtime.set(runtime); task.fonts.set(fonts); task.sdl.set(sdl)
+        task.sdlSha256.set(hash(sdl)); task.directory.set(output)
+        fun apply(files: Map<String, String>) { archive(runtime, files); task.sha256.set(hash(runtime)); task.unpack() }
+        apply(runtimeFiles())
+        assertEquals(dll, File(output, "libgcc_s_seh-1.dll").readText())
+        assertEquals("license", File(output, "resources/licenses/nativekit/licenses/mingw/LICENSE.txt").readText())
+        val previous = File(output, "keep.txt").apply { writeText("previous") }
+        val badCases = listOf(
+            runtimeFiles().apply { put("lib/extra.dll", "unauthorised") },
+            runtimeFiles().apply { remove("lib/libgcc_s_seh-1.dll") },
+            runtimeFiles().apply { put("lib/libgcc_s_seh-1.dll", "tampered") },
+            runtimeFiles().apply { put("lib/LIBGCC_S_SEH-1.DLL", dll) },
+            runtimeFiles().apply { put("../escape.dll", "escape") },
+            runtimeFiles().apply { remove("licenses/package.json") },
+            runtimeFiles().apply { remove("licenses/validation.json") },
+            runtimeFiles().apply { put("licenses/mingw/provenance.json", "{}") },
+            runtimeFiles().apply { put("licenses/package.json", JsonOutput.toJson(mapOf("target" to "linuxX64", "files" to emptyMap<String, String>()))) },
+        )
+        for (invalid in badCases) {
+            assertFailsWith<IllegalStateException> { apply(invalid) }
+            assertEquals("previous", previous.readText())
+            assertEquals(dll, File(output, "libgcc_s_seh-1.dll").readText())
+        }
+        // A successful legacy update removes an old closure without retaining stale DLLs.
+        apply(mapOf("lib/nativekit_runtime.dll" to "legacy"))
+        assertFalse(File(output, "libgcc_s_seh-1.dll").exists())
+        assertFalse(previous.exists())
+        assertEquals("legacy", File(output, "nativekit_runtime.dll").readText())
     }
 
 }
