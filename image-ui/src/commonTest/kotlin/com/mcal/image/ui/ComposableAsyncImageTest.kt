@@ -17,6 +17,7 @@ import com.mcal.ui.runtime.mutableStateOf
 import com.mcal.ui.runtime.internal.CompositionBridge
 import com.mcal.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
@@ -45,6 +46,36 @@ private fun DeeplyNestedImage(depth: Int, source: AssetSource, pathLengths: Muta
 }
 
 class ComposableAsyncImageTest {
+    @Test fun disposedOwnerDoesNotRestartActiveComposableImage() = runTest {
+        val lifecycle = Lifecycle(LifecycleState.Started)
+        val backend = FakeImageBackend(false)
+        val images = ImageUiOwner(this, lifecycle, backend, smallLimits, 1, ManualImageClock())
+        val scene = UiScene(UiTextMeasurer { text, _ -> text.length * 8f })
+        scene.attachOwner(UiCompositionOwner(lifecycle, coroutineContext + images))
+        try {
+            scene.setComposableContent { ExtractedImage(AssetSource.File("first")) }
+            scene.prepare(100f, 100f); runCurrent()
+            assertEquals(1, backend.opens)
+            images.dispose(); runCurrent()
+            assertEquals(1, backend.opens)
+            assertEquals(1, backend.closes)
+        } finally { scene.closeAndJoin(); images.closeAndJoin() }
+    }
+
+    @Test fun backendCancellationDoesNotRetryComposableImage() = runTest {
+        val lifecycle = Lifecycle(LifecycleState.Started)
+        val backend = FakeImageBackend(false).also { it.opening = { throw CancellationException("backend cancelled") } }
+        val images = ImageUiOwner(this, lifecycle, backend, smallLimits, 1, ManualImageClock())
+        val scene = UiScene(UiTextMeasurer { text, _ -> text.length * 8f })
+        scene.attachOwner(UiCompositionOwner(lifecycle, coroutineContext + images))
+        try {
+            scene.setComposableContent { ExtractedImage(AssetSource.File("first")) }
+            scene.prepare(100f, 100f); runCurrent()
+            assertEquals(1, backend.opens)
+            assertEquals(1, backend.closes)
+        } finally { scene.closeAndJoin(); images.closeAndJoin() }
+    }
+
     @Test fun ordinaryImageRestartsOnlyAfterStartedAndJoinedCleanup() = runTest {
         val lifecycle = Lifecycle(LifecycleState.Created)
         val backend = FakeImageBackend(false)

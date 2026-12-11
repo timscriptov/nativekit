@@ -117,12 +117,15 @@ public class ImageUiOwner internal constructor(
     internal suspend fun presentWhileStarted(source:AssetSource,policy:AssetPolicy,animate:Boolean,playback:ImagePlayback,onUpdate:(ImageUiUpdate)->Unit) {
         lifecycle.repeatOn(LifecycleState.Started) {
             while (isActive) {
+                val attemptEpoch = epoch
                 try {
                     present(source,policy,animate,playback,onUpdate)
                     // A terminal load failure is displayed until a lifecycle restart.
                     awaitCancellation()
                 } catch (cancelled:CancellationException) {
                     currentCoroutineContext().ensureActive()
+                    if (closed || !job.isActive) return@repeatOn
+                    if (epoch == attemptEpoch) throw cancelled
                     // The owner synchronously cancels entries on every stop. StateFlow can
                     // conflate a rapid stop/resume, so also restart after that child cancellation.
                     val state=lifecycle.state.first { it==LifecycleState.Destroyed || it.isAtLeast(LifecycleState.Started) }
