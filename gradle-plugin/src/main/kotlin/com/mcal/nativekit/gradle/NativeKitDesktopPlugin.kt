@@ -107,6 +107,34 @@ public abstract class GenerateDesktopLauncher : DefaultTask() {
     }
 }
 
+private const val DESKTOP_ENTRY_LIMIT = 32L * 1024 * 1024
+private const val WINDOWS_ROOT_LIMIT = 64L * 1024 * 1024
+private const val DESKTOP_TOTAL_LIMIT = 128L * 1024 * 1024
+private fun desktopEntryLimit(windowsRuntimeRoot: Boolean): Long =
+    if (windowsRuntimeRoot) WINDOWS_ROOT_LIMIT else DESKTOP_ENTRY_LIMIT
+
+/** Hash and optionally stage without retaining an entire archive entry in memory. */
+private fun streamDesktopEntry(zip: ZipFile, entry: java.util.zip.ZipEntry, limit: Long, remaining: Long, destination: File? = null): Pair<Long, String> {
+    check(remaining >= 0) { "NativeKit resources exceed their byte budget" }
+    val digest = MessageDigest.getInstance("SHA-256")
+    var count = 0L
+    val output = destination?.outputStream() ?: java.io.OutputStream.nullOutputStream()
+    output.use { sink ->
+        zip.getInputStream(entry).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                count += read
+                check(count <= limit && count <= remaining) { "NativeKit resources exceed their byte budget" }
+                digest.update(buffer, 0, read)
+                sink.write(buffer, 0, read)
+            }
+        }
+    }
+    return count to digest.digest().joinToString("") { "%02x".format(it) }
+}
+
 /** Read producer evidence before staging any Windows runtime DLL. The archive itself
  * is already SHA-pinned by the caller; this validates its internal closure. */
 private fun windowsRuntimeEvidence(zip: ZipFile): Map<String, String> {
@@ -178,10 +206,10 @@ private fun windowsRuntimeEvidence(zip: ZipFile): Map<String, String> {
     }
     var total = 0L
     listed.forEach { (path, expected) ->
-        val content = bytes(checkNotNull(entries[path]), 32 * 1024 * 1024)
-        total += content.size
-        check(total <= 128L * 1024 * 1024) { "NativeKit resources exceed their byte budget" }
-        val actual = MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
+        val entry = checkNotNull(entries[path])
+        val (size, actual) = streamDesktopEntry(zip, entry,
+            desktopEntryLimit(entry.name == "lib/nativekit_runtime.dll"), DESKTOP_TOTAL_LIMIT - total)
+        total += size
         check(actual == expected) { "Windows runtime package entry hash mismatch" }
     }
     return listed
@@ -240,16 +268,16 @@ public abstract class PrepareDesktopResources : DefaultTask() {
                     }
                     val key = if (windows || macos) target.lowercase(Locale.ROOT) else target
                     check(paths.add(key)) { "Duplicate NativeKit resource: $target" }
-                    val bytes = zip.getInputStream(entry).use { it.readNBytes(32 * 1024 * 1024 + 1) }
-                    total += bytes.size
-                    check(bytes.size <= 32 * 1024 * 1024 && total <= 128L * 1024 * 1024) { "NativeKit resources exceed their byte budget" }
+                    val destination = File(staging, target)
+                    destination.parentFile.mkdirs()
+                    val (size, actual) = streamDesktopEntry(zip, entry,
+                        desktopEntryLimit(kind == "runtime" && windows && name == "lib/nativekit_runtime.dll"),
+                        DESKTOP_TOTAL_LIMIT - total, destination)
+                    total += size
                     if (kind == "runtime" && runtimeEvidence.isNotEmpty() && name.lowercase(Locale.ROOT) != "licenses/package.json") {
                         val expected = checkNotNull(runtimeEvidence[name.lowercase(Locale.ROOT)]) { "Missing Windows runtime package evidence" }
-                        val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
                         check(actual == expected) { "Windows runtime package entry hash mismatch" }
                     }
-                    val destination = File(staging, target)
-                    destination.parentFile.mkdirs(); destination.writeBytes(bytes)
                 }
             }
         }
