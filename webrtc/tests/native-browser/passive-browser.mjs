@@ -35,9 +35,10 @@ async function run(scenario){
   let localVideo=null,phase=0,sent=0,retained=null,vp8Payloads=[];
   if(scenario!=='browserDecoded'){
     localVideo=(await br({op:'addVideo',width:WIDTH,height:HEIGHT,frameRate:25})).id;
-    if(scenario==='nativeRtp'){
+    if(scenario==='nativeRtp'||scenario==='nativeRtpH264'){
       const transceiver=latestPeer.getTransceivers().find(value=>value.sender.track?.kind==='video');
-      const codecs=RTCRtpSender.getCapabilities('video').codecs.filter(value=>value.mimeType.toLowerCase()==='video/vp8');
+      const mime=scenario==='nativeRtp'?'video/vp8':'video/h264';
+      const codecs=RTCRtpSender.getCapabilities('video').codecs.filter(value=>value.mimeType.toLowerCase()===mime);
       check(transceiver&&codecs.length>0,'ChromeVp8Unavailable');transceiver.setCodecPreferences(codecs);
     }
   }
@@ -52,10 +53,10 @@ async function run(scenario){
     const remote=await br({op:'localDescription',description:answer})||answer;await nr({op:'remoteDescription',description:remote});
     check(payloads(answer.sdp,'h264').length>0,'BrowserDecodedH264');
   }else{
-    const offer=await br({op:'offer'});vp8Payloads=payloads(offer.sdp,'vp8');
+    const offer=await br({op:'offer'});const mime=scenario==='nativeRtpH264'?'h264':'vp8';vp8Payloads=payloads(offer.sdp,mime);
     const local=await br({op:'localDescription',description:offer})||offer;
     await nr({op:'remoteDescription',description:local});const answer=await nr({op:'answer'});
-    if(scenario==='nativeDecoded')assertNativeH264(answer);else check(vp8Payloads.length>0&&payloads(answer.sdp,'vp8').length>0,'NativeRtpVp8');
+    if(scenario==='nativeDecoded')assertNativeH264(answer);else {vp8Payloads=payloads(answer.sdp,mime).filter(type=>vp8Payloads.includes(type));check(vp8Payloads.length>0,'NativeRtpCodec');}
     const remote=await nr({op:'localDescription',description:answer})||answer;await br({op:'remoteDescription',description:remote});
   }
   ready=true;
@@ -64,14 +65,14 @@ async function run(scenario){
   if(localVideo)producer=(async()=>{try{while(producerRunning){const rgba=pattern('browser',phase),lease=runtime.reserve(peer,localVideo,rgba.length*2);check(lease,'InputBudget');try{runtime.writeVideo(peer,localVideo,rgba,WIDTH,HEIGHT);sent++;rgba.fill(0);}finally{runtime.release(lease);}await sleep(40);}}catch(error){failure=error;}})();
   for(phase=0;phase<2;phase++){
     await rpc({op:'phase',phase});
-    if(scenario==='nativeRtp'){
+    if(scenario==='nativeRtp'||scenario==='nativeRtpH264'){
       await wait('NativeRtpTimeout',async()=>{const value=await rpc({op:'status'});return value.packets>5&&vp8Payloads.includes(value.payloadType)&&value.frames===0&&sent>5;});
       break;
     }
     if(scenario==='nativeDecoded')await wait('NativeDecodedTimeout',async()=>{const value=await rpc({op:'status'});return value.rgba&&value.frames>0&&sent>0;});
     else await wait('BrowserDecodedTimeout',()=>{
       if(!remoteVideo)return false;const frame=runtime.readVideo(peer,remoteVideo);if(!frame)return false;
-      try{check(!frame.error,'BrowserFrameLimit');if(!pixels(frame,'native',phase))return false;if(!retained)retained=frame.rgba.slice();return true;}finally{runtime.release(frame.lease);}
+      try{check(!frame.error,'BrowserFrameLimit');if(!pixels(frame,'native',phase))return false;if(!retained)retained=frame.rgba;return true;}finally{runtime.release(frame.lease);}
     });
   }
   if(retained)check(pixels({width:WIDTH,height:HEIGHT,rgba:retained},'native',0),'BrowserRetainedFrameMutated');
@@ -79,6 +80,31 @@ async function run(scenario){
   stopped=true;await bounded(pump,'PumpJoin');pump=null;
   await bounded(runtime.closePeer(peer),'PeerClose');await bounded(runtime.close(),'RuntimeClose');runtime=null;
   await rpc({op:'close',browserClosed:true,producerJoined:true});
+}
+// This independent real Chrome offer includes a codec the SDK decoded mode
+// must exclude, alongside both supported video codecs. It does not alter SDP.
+async function checkDecodedPreference(){
+  const candidateRuntime=await openWebRtc(JSON.stringify(config.options)), offerer=new NativePC();
+  let track, candidatePeer;
+  try {
+    const caps=JSON.parse(candidateRuntime.capabilities());
+    check(caps.receiveModes.includes('decoded'),'BrowserDecodedCapabilityMissing');
+    const canvas=document.createElement('canvas');canvas.width=WIDTH;canvas.height=HEIGHT;
+    track=canvas.captureStream(25).getVideoTracks()[0];offerer.addTrack(track);
+    const offer=await bounded(offerer.createOffer(),'PreferenceOffer');
+    check(['vp8','h264','vp9'].every(codec=>payloads(offer.sdp,codec).length>0),'PreferenceOfferCodecsMissing');
+    await bounded(offerer.setLocalDescription(offer),'PreferenceLocal');
+    candidatePeer=reply(await bounded(candidateRuntime.request(JSON.stringify({op:'peer',configuration:{iceServers:[],relayOnly:false,receiveMode:'decoded'}})),'PreferencePeer')).id;
+    const request=async value=>reply(await bounded(candidateRuntime.request(JSON.stringify({...value,peer:candidatePeer})),'PreferenceRequest'));
+    await request({op:'remoteDescription',description:{type:offer.type,sdp:offer.sdp}});
+    const answer=await request({op:'answer'});
+    check(payloads(answer.sdp,'vp9').length===0,'PreferenceUnexpectedVp9');
+    check(payloads(answer.sdp,'vp8').length>0&&payloads(answer.sdp,'h264').length>0,'PreferenceAllowedCodecsMissing');
+  } finally {
+    track?.stop();offerer.close();
+    if(candidatePeer)await bounded(candidateRuntime.closePeer(candidatePeer),'PreferencePeerClose');
+    await bounded(candidateRuntime.close(),'PreferenceRuntimeClose');
+  }
 }
 let openWebRtc;
 try{
@@ -90,7 +116,8 @@ try{
     const denied=JSON.parse(await probe.request(JSON.stringify({op:'peer',configuration:{iceServers:[],relayOnly:false,receiveMode:'rtp'}})));
     check(denied.ok===false&&denied.kind==='Unavailable','BrowserRtpMustFail');
   } finally {await probe.close();}
-  for(const scenario of ['nativeDecoded','nativeRtp','browserDecoded'])await run(scenario);
+  await checkDecodedPreference();
+  for(const scenario of ['nativeDecoded','nativeRtp','nativeRtpH264','browserDecoded'])await run(scenario);
   await rpc({op:'finish'});document.body.textContent='PASS: passive decoded and RTP receive';
 }catch(error){
   producerRunning=false;stopped=true;try{if(producer)await bounded(producer,'Cleanup');}catch{}try{if(pump)await bounded(pump,'Cleanup');}catch{}try{if(runtime)await bounded(runtime.close(),'Cleanup');}catch{}

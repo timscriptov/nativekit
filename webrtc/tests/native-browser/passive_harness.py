@@ -27,7 +27,10 @@ class PassiveSession(h.NativeSession):
         self.runtime = api.functions["open"](api.buffer(data), len(data))
         h.require(self.runtime, "NativeOpenRejected")
         try:
-            mode = {"nativeDecoded":"decoded", "nativeRtp":"rtp", "browserDecoded":"automatic"}[scenario]
+            caps = api.request(self.runtime, dict(op="capabilities"))
+            h.require({"decoded", "rtp"}.issubset(caps.get("receiveModes", [])), "NativeReceiveModesMissing")
+            h.require("video/H264" in caps.get("decodedCodecs", []), "NativeH264CapabilityMissing")
+            mode = {"nativeDecoded":"decoded", "nativeRtp":"rtp", "nativeRtpH264":"rtp", "browserDecoded":"automatic"}[scenario]
             self.peer = api.request(self.runtime, dict(op="peer", configuration=dict(iceServers=[], relayOnly=False, receiveMode=mode)))["id"]
             if scenario == "browserDecoded":
                 self.video_track = api.request(self.runtime, dict(op="addVideo", peer=self.peer, width=h.WIDTH, height=h.HEIGHT, frameRate=25))["id"]
@@ -57,7 +60,7 @@ class PassiveSession(h.NativeSession):
                         next_frame = max(next_frame + .04, time.monotonic())
                     if self.remote_video:
                         frame = self.api.read_video(self.runtime, self.peer, self.remote_video)
-                        if self.scenario == "nativeRtp":
+                        if self.scenario in ("nativeRtp", "nativeRtpH264"):
                             h.require(frame is None, "UnexpectedDecodedRgba")
                             name = self.remote_video.encode(); out = (C.c_uint8 * 65543)()
                             count = self.api.functions["read_rtp"](self.runtime, self.peer, self.api.buffer(name), len(name), out, len(out))
@@ -101,12 +104,12 @@ class PassiveCoordinator:
             op = value.get("op")
             if op == "open":
                 scenario = value.get("scenario")
-                h.require(self.session is None and scenario in ("nativeDecoded", "nativeRtp", "browserDecoded") and scenario not in self.completed, "InvalidScenario")
+                h.require(self.session is None and scenario in ("nativeDecoded", "nativeRtp", "nativeRtpH264", "browserDecoded") and scenario not in self.completed, "InvalidScenario")
                 self.session = PassiveSession(self.api, scenario); return {"options":h.OPTIONS}
             if op == "fail":
                 code=value.get("code");self.failure=code if isinstance(code,str) and re.fullmatch(r"[A-Za-z0-9]{1,80}",code) else "BrowserFailure";return None
             if op == "finish":
-                h.require(self.session is None and self.completed == ["nativeDecoded", "nativeRtp", "browserDecoded"], "IncompleteScenarios")
+                h.require(self.session is None and self.completed == ["nativeDecoded", "nativeRtp", "nativeRtpH264", "browserDecoded"], "IncompleteScenarios")
                 self.result = dict(status="passed", scenarios=self.completed); return None
             session = self.session; h.require(session is not None, "FixtureSessionMissing")
             if op == "request": return session.request(value.get("request"))
