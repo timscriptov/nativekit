@@ -68,9 +68,11 @@ API is used; applications do not supply a Linux adapter. Install GStreamer's cor
 app, video-conversion and codec plug-ins through the host's package manager.
 The SDK dynamically loads these libraries only when opening a native video;
 absence reports `Unsupported` and does not prevent Root or audio from loading.
-`Automatic` lets compatible decoder factories choose a decoder; `PreferSoftware`
-uses software H.264, VP8 or VP9. Hardware preferences are hints, and Linux reports
-unknown hardware use as null. Already parsed access units bypass extra parsers
+`Automatic` uses the GStreamer factory rank; `PreferHardware` tries compatible
+factories advertising the video-decoder hardware class first, then preserves the
+usual fallback order. `PreferSoftware` uses software H.264, VP8 or VP9. Hardware
+preferences are hints: a factory advertisement is not evidence that decoding
+actually used hardware, so Linux reports unknown hardware use as null. Already parsed access units bypass extra parsers
 which would rewrite legal container timestamps. Sources run on the SDK worker;
 system codec threads receive owned packet copies. Frame maps honor row stride and
 are released before returning packed RGBA8. Read/seek polling is cancellable and

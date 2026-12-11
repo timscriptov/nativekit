@@ -8,6 +8,10 @@ use std::{
     sync::OnceLock,
 };
 type P = *mut c_void;
+// Public GLib GValueArray prefix; values themselves stay opaque and are copied
+// by GLib. C layout is checked by tests/gstreamer_abi.c on both 64-bit targets.
+#[repr(C)]
+struct ValueArray { n_values: u32, values: P, n_preallocated: u32 }
 #[repr(C)]
 struct MiniObject {
     type_: usize,
@@ -91,7 +95,7 @@ impl Drop for Library {
     }
 }
 struct Api {
-    _libraries: [Library; 4],
+    _libraries: [Library; 5],
     init: unsafe extern "C" fn(*mut c_int, *mut *mut *mut c_char, *mut *mut GError) -> c_int,
     version: unsafe extern "C" fn(*mut u32, *mut u32, *mut u32, *mut u32),
     parse: unsafe extern "C" fn(*const c_char, *mut *mut GError) -> P,
@@ -127,6 +131,12 @@ struct Api {
     message: unsafe extern "C" fn(P, u64, u32) -> P,
     parse_error: unsafe extern "C" fn(P, *mut *mut GError, *mut *mut c_char),
     factory_metadata: unsafe extern "C" fn(P, *const c_char) -> *const c_char,
+    factory_type: unsafe extern "C" fn() -> usize,
+    value_holds: unsafe extern "C" fn(P, usize) -> c_int,
+    value_object: unsafe extern "C" fn(P) -> P,
+    array_new: unsafe extern "C" fn(u32) -> *mut ValueArray,
+    array_get: unsafe extern "C" fn(*mut ValueArray, u32) -> P,
+    array_append: unsafe extern "C" fn(*mut ValueArray, P) -> *mut ValueArray,
     connect: unsafe extern "C" fn(
         P,
         *const c_char,
@@ -144,6 +154,7 @@ impl Api {
         let app = Library::open(c"libgstapp-1.0.so.0")?;
         let video = Library::open(c"libgstvideo-1.0.so.0")?;
         let glib = Library::open(c"libglib-2.0.so.0")?;
+        let object = Library::open(c"libgobject-2.0.so.0")?;
         macro_rules! s {
             ($lib:ident,$name:literal) => {
                 unsafe { $lib.symbol($name)? }
@@ -185,10 +196,16 @@ impl Api {
             message: s!(gst, c"gst_bus_timed_pop_filtered"),
             parse_error: s!(gst, c"gst_message_parse_error"),
             factory_metadata: s!(gst, c"gst_element_factory_get_metadata"),
+            factory_type: s!(gst, c"gst_element_factory_get_type"),
+            value_holds: s!(object, c"g_type_check_value_holds"),
+            value_object: s!(object, c"g_value_get_object"),
+            array_new: s!(object, c"g_value_array_new"),
+            array_get: s!(object, c"g_value_array_get_nth"),
+            array_append: s!(object, c"g_value_array_append"),
             connect: s!(gst, c"g_signal_connect_data"),
             error_free: s!(glib, c"g_error_free"),
             free: s!(glib, c"g_free"),
-            _libraries: [gst, app, video, glib],
+            _libraries: [gst, app, video, glib, object],
         };
         let (mut major, mut minor, mut micro, mut nano) = (0, 0, 0, 0);
         unsafe {
@@ -250,6 +267,69 @@ unsafe extern "C" fn select_decoder(_bin: P, _pad: P, _caps: P, factory: P, cont
     } else {
         0
     }
+}
+// Metadata is a selection hint, not proof that the selected decoder actually
+// ran on hardware. Unknown factories and software remain valid fallback choices.
+fn hardware_video_decoder(klass: &[u8]) -> bool {
+    let mut decoder = false; let mut video = false; let mut hardware = false;
+    for component in klass.split(|byte| *byte == b'/') {
+        decoder |= component == b"Decoder";
+        video |= component == b"Video";
+        hardware |= component == b"Hardware";
+    }
+    decoder && video && hardware
+}
+
+// decodebin owns the returned copy; NULL means keep its original rank order.
+// This callback is process-pinned (userdata is the OnceLock Api) and performs
+// no Rust allocation or panicking operations across the C ABI boundary.
+unsafe extern "C" fn sort_hardware_first(_bin: P, _pad: P, _caps: P, input: *mut ValueArray, context: P) -> *mut ValueArray {
+    if input.is_null() || context.is_null() { return ptr::null_mut(); }
+    let api = unsafe { &*(context as *const Api) };
+    let sort = SortApi { factory_type: api.factory_type, value_holds: api.value_holds,
+        value_object: api.value_object, factory_metadata: api.factory_metadata,
+        array_new: api.array_new, array_get: api.array_get, array_append: api.array_append };
+    unsafe { sort_factories(input, &sort) }
+}
+struct SortApi {
+    factory_type: unsafe extern "C" fn() -> usize,
+    value_holds: unsafe extern "C" fn(P, usize) -> c_int,
+    value_object: unsafe extern "C" fn(P) -> P,
+    factory_metadata: unsafe extern "C" fn(P, *const c_char) -> *const c_char,
+    array_new: unsafe extern "C" fn(u32) -> *mut ValueArray,
+    array_get: unsafe extern "C" fn(*mut ValueArray, u32) -> P,
+    array_append: unsafe extern "C" fn(*mut ValueArray, P) -> *mut ValueArray,
+}
+unsafe fn sort_factories(input: *mut ValueArray, api: &SortApi) -> *mut ValueArray {
+    if input.is_null() { return ptr::null_mut(); }
+    let count = unsafe { (*input).n_values };
+    if count == 0 || count > 4096 || unsafe { (*input).values.is_null() } { return ptr::null_mut(); }
+    let factory_type = unsafe { (api.factory_type)() };
+    if factory_type == 0 { return ptr::null_mut(); }
+    let mut saw_other = false; let mut needs_sort = false;
+    for index in 0..count {
+        let value = unsafe { (api.array_get)(input, index) };
+        if value.is_null() || unsafe { (api.value_holds)(value, factory_type) } == 0 { return ptr::null_mut(); }
+        let factory = unsafe { (api.value_object)(value) };
+        if factory.is_null() { return ptr::null_mut(); }
+        let klass = unsafe { (api.factory_metadata)(factory, c"klass".as_ptr()) };
+        let hardware = !klass.is_null() && hardware_video_decoder(unsafe { CStr::from_ptr(klass) }.to_bytes());
+        if hardware && saw_other { needs_sort = true; }
+        if !hardware { saw_other = true; }
+    }
+    if !needs_sort { return ptr::null_mut(); }
+    let output = unsafe { (api.array_new)(count) };
+    if output.is_null() { return ptr::null_mut(); }
+    for select_hardware in [true, false] {
+        for index in 0..count {
+            let value = unsafe { (api.array_get)(input, index) };
+            let factory = unsafe { (api.value_object)(value) };
+            let klass = unsafe { (api.factory_metadata)(factory, c"klass".as_ptr()) };
+            let hardware = !klass.is_null() && hardware_video_decoder(unsafe { CStr::from_ptr(klass) }.to_bytes());
+            if hardware == select_hardware { unsafe { (api.array_append)(output, value); } }
+        }
+    }
+    output
 }
 struct Mini<'a> {
     api: &'a Api,
@@ -447,10 +527,16 @@ impl GstreamerVideo {
                     0,
                 )
             };
+            let sorted = if matches!(options.hardware_preference, HardwarePreference::PreferHardware) {
+                let callback: unsafe extern "C" fn() = unsafe {
+                    std::mem::transmute(sort_hardware_first as unsafe extern "C" fn(P, P, P, *mut ValueArray, P) -> *mut ValueArray)
+                };
+                unsafe { (api.connect)(decoder, c"autoplug-sort".as_ptr(), Some(callback), api as *const Api as P, None, 0) }
+            } else { 1 };
             unsafe {
                 (api.object_unref)(decoder);
             }
-            if connected == 0 {
+            if connected == 0 || sorted == 0 {
                 return Err(MediaError::new(
                     ErrorKind::Unsupported,
                     "Cannot configure automatic video decoding",
@@ -706,5 +792,53 @@ mod tests {
         assert_eq!(std::mem::offset_of!(Buffer, pts), 72);
         assert_eq!(size_of::<MapInfo>(), 104);
         assert_eq!(std::mem::offset_of!(MapInfo, data), 16);
+        assert_eq!(size_of::<ValueArray>(), 24);
+        assert_eq!(std::mem::offset_of!(ValueArray, values), 8);
+        assert_eq!(std::mem::offset_of!(ValueArray, n_preallocated), 16);
+    }
+    // These are tiny GValueArray doubles, not a GStreamer capability claim.
+    // They exercise the same borrowed-input/owned-output callback implementation.
+    unsafe extern "C" fn fake_type() -> usize { 1 }
+    unsafe extern "C" fn fake_holds(value:P, _ty:usize) -> c_int { (!value.is_null()) as c_int }
+    unsafe extern "C" fn fake_object(value:P) -> P { unsafe { *(value as *mut P) } }
+    unsafe extern "C" fn fake_metadata(factory:P, _key:*const c_char) -> *const c_char { factory.cast() }
+    unsafe extern "C" fn fake_new(_size:u32) -> *mut ValueArray {
+        let values = Box::into_raw(Box::new(Vec::<P>::new())).cast();
+        Box::into_raw(Box::new(ValueArray { n_values:0, values, n_preallocated:0 }))
+    }
+    unsafe extern "C" fn fake_get(array:*mut ValueArray, index:u32) -> P {
+        unsafe { ((*array).values as *mut P).add(index as usize).cast() }
+    }
+    unsafe extern "C" fn fake_append(array:*mut ValueArray, value:P) -> *mut ValueArray {
+        unsafe { (&mut *((*array).values as *mut Vec<P>)).push(*(value as *mut P)); }
+        array
+    }
+    #[test]
+    fn preference_sorts_a_copy_stably_and_keeps_software_fallback() {
+        let api = SortApi { factory_type:fake_type, value_holds:fake_holds, value_object:fake_object,
+            factory_metadata:fake_metadata, array_new:fake_new, array_get:fake_get, array_append:fake_append };
+        let mut values: Vec<P> = [c"Codec/Decoder/Video/Software", c"Codec/Decoder/Video/Hardware",
+            c"Unknown", c"Video/Hardware/Decoder"].iter().map(|x| x.as_ptr() as P).collect();
+        let original = values.clone();
+        let mut input = ValueArray { n_values:values.len() as u32, values:values.as_mut_ptr().cast(), n_preallocated:values.len() as u32 };
+        let result = unsafe { sort_factories(&mut input, &api) };
+        assert!(!result.is_null());
+        let output = unsafe { Box::from_raw(result) };
+        let ordered = unsafe { Box::from_raw(output.values as *mut Vec<P>) };
+        assert_eq!(&*ordered, &vec![original[1], original[3], original[0], original[2]]);
+        assert_eq!(values, original);
+        let mut software_only = vec![original[0], original[2]];
+        let mut no_change = ValueArray { n_values:2, values:software_only.as_mut_ptr().cast(), n_preallocated:2 };
+        assert!(unsafe { sort_factories(&mut no_change, &api) }.is_null());
+        no_change.n_values = 4097;
+        assert!(unsafe { sort_factories(&mut no_change, &api) }.is_null());
+    }
+    #[test]
+    fn hardware_metadata_requires_exact_video_decoder_tokens() {
+        assert!(hardware_video_decoder(b"Codec/Decoder/Video/Hardware"));
+        assert!(hardware_video_decoder(b"Hardware/Video/Decoder"));
+        assert!(!hardware_video_decoder(b"Codec/Decoder/Audio/Hardware"));
+        assert!(!hardware_video_decoder(b"Codec/Decoder/Video/Software"));
+        assert!(!hardware_video_decoder(b"Codec/Decoder/Video/HardwareEmulation"));
     }
 }
