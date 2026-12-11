@@ -50,13 +50,13 @@ public class PullToRefreshState {
     }
 }
 
-public fun UiScope.rememberPullToRefreshState(): PullToRefreshState = remember { PullToRefreshState() }
+internal fun UiScope.rememberPullToRefreshState(): PullToRefreshState = remember { PullToRefreshState() }
 
 /**
  * Consumes only unhandled downward drags at the top of its scrollable content.
  * Horizontal gestures, ordinary scrolling, cancellation and nested lists retain their owners.
  */
-public fun UiScope.PullToRefreshBox(
+internal fun UiScope.PullToRefreshBox(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier.fillMaxSize(),

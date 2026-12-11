@@ -5,8 +5,7 @@ package com.mcal.ui.runtime
 import kotlin.reflect.KProperty
 
 /** Reads subscribe the current composition or drawing phase; access belongs to the host UI thread. */
-@com.mcal.ui.InternalUiApi
-public class UiState<T> internal constructor(initial: T, private var invalidate: () -> Unit) : MutableState<T> {
+internal class UiState<T> internal constructor(initial: T, private var invalidate: () -> Unit) : MutableState<T> {
     internal fun bindInvalidation(value: () -> Unit) {
         invalidate = value
     }

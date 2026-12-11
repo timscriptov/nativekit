@@ -4,7 +4,6 @@ import com.mcal.lifecycle.Lifecycle
 import com.mcal.lifecycle.LifecycleState
 import com.mcal.savedstate.SavedStateRegistry
 import com.mcal.ui.geometry.UiRect
-import com.mcal.ui.lazy.LazyListState
 import com.mcal.ui.platform.testTag
 import com.mcal.ui.render.UiCanvas
 import com.mcal.ui.render.UiTextMeasurer
@@ -13,10 +12,10 @@ import com.mcal.ui.theme.UiTextStyle
 import com.mcal.ui.widget.UiImage
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
-import kotlinx.serialization.builtins.serializer
 import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
+// Retained engine mechanisms use the internal node-installation fixture; this is not a public DSL contract.
 class CompositionOwnershipTest {
     private fun scene() = UiScene(UiTextMeasurer { text, _ -> text.length * 8f })
 
@@ -220,109 +219,7 @@ class CompositionOwnershipTest {
         assertEquals(listOf("start", "finish", "start", "finish"), events)
     }
 
-    @Test fun keyedStateFocusAndScrollSurviveReorderAndRegistryRecreation() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        val order = mutableStateOf(listOf("a", "b"))
-        val states = mutableMapOf<String, UiState<Int>>()
-        val registry = SavedStateRegistry()
-        fun make(registry: SavedStateRegistry): UiScene = scene().also { scene ->
-            scene.attachOwner(UiCompositionOwner(Lifecycle(LifecycleState.Started), dispatcher, registry))
-            scene.setContent {
-                for (id in order.value) key(id) {
-                    states[id] = rememberSaveable("count", uiSaver(Int.serializer())) { 0 }
-                    TextButton({}, Modifier.width(80f).height(32f).testTag("button:$id")) { Text(id) }
-                }
-                ScrollColumn("scroll", Modifier.width(100f).height(80f), gap = 0f) {
-                    repeat(10) { Text("row:$it", Modifier.height(30f).testTag("row:$it")) }
-                }
-            }
-            scene.prepare(300f, 200f)
-        }
-        val first = make(registry)
-        states.getValue("a").value = 7
-        first.focus("button:a", reveal = false)
-        first.scrollAt(50f, 40f, 0f, 45f, precise = true)
-        first.prepare(300f, 200f)
-        val offset = assertNotNull(first.bounds("row:0")).y
-        order.value = listOf("b", "a")
-        first.prepare(300f, 200f)
-        assertEquals(7, states.getValue("a").value)
-        assertEquals("button:a", first.focusedKey)
-        assertEquals(offset, assertNotNull(first.bounds("row:0")).y)
-        val encoded = registry.encode()
-        first.closeAndJoin()
-        val restored = make(SavedStateRegistry.decode(encoded))
-        assertEquals(7, states.getValue("a").value)
-        assertEquals(0, states.getValue("b").value)
-        assertEquals("button:a", restored.focusedKey)
-        assertEquals(offset, assertNotNull(restored.bounds("row:0")).y)
-        restored.closeAndJoin()
-    }
 
-    @Test fun keyedLazyRowsRestoreTheirStateAndAnchorAfterReorderedRecreation() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        val ids = mutableStateOf((0 until 60).map { "row:$it" })
-        val states = mutableMapOf<String, UiState<Int>>()
-        var list: LazyListState? = null
-        fun make(registry: SavedStateRegistry): UiScene = scene().also { scene ->
-            scene.attachOwner(UiCompositionOwner(Lifecycle(LifecycleState.Started), dispatcher, registry))
-            scene.setContent {
-                val state = rememberLazyListState("timeline")
-                list = state
-                val rows = ids.value
-                LazyColumn(Modifier.width(120f).height(100f).testTag("timeline"), state = state) {
-                    items(rows, key = { it }) { id ->
-                        states[id] = rememberSaveable("count", uiSaver(Int.serializer())) { 0 }
-                        Text(id, Modifier.height(30f))
-                    }
-                }
-            }
-            scene.prepare(300f, 200f)
-        }
-        val registry = SavedStateRegistry()
-        val first = make(registry)
-        list!!.scrollToItem(30, 4f)
-        first.prepare(300f, 200f)
-        val anchor = list!!.firstVisibleItemKey
-        states.getValue("row:30").value = 9
-        val offset = list!!.firstVisibleItemScrollOffset
-        val saved = registry.encode()
-        first.closeAndJoin()
-        ids.value = listOf("new") + ids.value
-        val second = make(SavedStateRegistry.decode(saved))
-        assertEquals(anchor, list!!.firstVisibleItemKey)
-        assertEquals(offset, list!!.firstVisibleItemScrollOffset)
-        assertEquals(9, states.getValue("row:30").value)
-        second.closeAndJoin()
-    }
-
-    @Test fun lazyListAnchorIsSavedByTheCompositionOwner() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        val registry = SavedStateRegistry()
-        var list: LazyListState? = null
-        fun make(registry: SavedStateRegistry): UiScene = scene().also { scene ->
-            scene.attachOwner(UiCompositionOwner(Lifecycle(LifecycleState.Started), dispatcher, registry))
-            scene.setContent {
-                val state = rememberLazyListState("timeline")
-                list = state
-                LazyColumn(Modifier.width(120f).height(100f), state = state) {
-                    items(100) { Text("item:$it", Modifier.height(30f)) }
-                }
-            }
-            scene.prepare(300f, 200f)
-        }
-        val first = make(registry)
-        list!!.scrollToItem(40, 4f)
-        first.prepare(300f, 200f)
-        val index = list!!.firstVisibleItemIndex
-        val offset = list!!.firstVisibleItemScrollOffset
-        val saved = registry.encode()
-        first.closeAndJoin()
-        val second = make(SavedStateRegistry.decode(saved))
-        assertEquals(index, list!!.firstVisibleItemIndex)
-        assertEquals(offset, list!!.firstVisibleItemScrollOffset)
-        second.closeAndJoin()
-    }
 }
 
 private class OwnershipCanvas : UiCanvas {

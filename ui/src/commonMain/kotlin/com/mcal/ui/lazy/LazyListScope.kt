@@ -5,7 +5,7 @@ import com.mcal.ui.UiScope
 
 /** Describes data and item factories. No widget is created until layout requests an item. */
 @UiDsl
-public class LazyListScope internal constructor() {
+internal class LazyListScope internal constructor() {
     private data class PositionalKey(val index: Int)
 
     internal class Interval(

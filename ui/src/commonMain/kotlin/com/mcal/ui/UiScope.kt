@@ -19,13 +19,11 @@ import com.mcal.ui.widget.UiSliderStyle
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
-/**
- * Declarative Kotlin DSL. Explicit keys keep focus, scroll and state stable across recomposition.
- */
+/** Internal retained-tree assembler used by composable widgets and engine fixtures. */
 @Suppress("FunctionName")
 @UiDsl
 @InternalUiApi
-public class UiScope
+internal class UiScope
 internal constructor(
     private val scene: UiScene,
     public val theme: UiTheme,
@@ -97,7 +95,6 @@ internal constructor(
     public inline fun <reified T> remember(key: String, noinline initial: () -> T): UiState<T> =
         rememberTyped(key, typeOf<T>(), initial)
 
-    @PublishedApi
     internal fun <T> rememberTyped(key: String, type: KType, initial: () -> T): UiState<T> {
         require(stateKeys.add(key)) { "Duplicate state key: $key" }
         // A conditional sibling can change an ordinary Kotlin call's ordinal.
@@ -108,7 +105,6 @@ internal constructor(
     public inline fun <reified T> remember(noinline calculation: () -> T): T =
         rememberValue(typeOf<T>(), calculation)
 
-    @PublishedApi
     internal fun <T> rememberValue(type:KType, calculation: () -> T): T =
         rememberTyped(autoKey(), type, calculation).value
 
@@ -132,7 +128,6 @@ internal constructor(
         noinline initial: () -> T,
     ): UiState<T> = rememberSaveableTyped(key, typeOf<T>(), saver, initial)
 
-    @PublishedApi
     internal fun <T> rememberSaveableTyped(key: String, type: KType, saver: com.mcal.ui.runtime.UiSaver<T>, initial: () -> T): UiState<T> {
         require(stateKeys.add(key)) { "Duplicate state key: $key" }
         return scene.rememberSaveable("$path:state:$key:$type", saver, initial)

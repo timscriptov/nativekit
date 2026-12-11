@@ -27,8 +27,8 @@ internal expect fun compositionThreadState(): CompositionThreadState
 /** Host/compiler ABI, separate from the application's composable API. */
 @InternalUiApi
 public object CompositionBridge {
-    public fun currentScope(): UiScope = checkNotNull(compositionThreadState().scope) {
-        "A composable can only run inside NativeKit setContent. Apply the NativeKit UI compiler plugin."
+    internal fun currentScope(): UiScope = checkNotNull(compositionThreadState().scope) {
+        "A composable can only run inside an active NativeKit composition. Apply the NativeKit UI compiler plugin."
     }
 
     /** Qualifies a legacy backend key by the current compiler-owned application call group. */

@@ -509,7 +509,7 @@ public class UiScene(measurer: UiTextMeasurer, private val textInput: UiTextInpu
         setContent { com.mcal.ui.runtime.internal.CompositionBridge.invokeContent(content) }
     }
 
-    public fun setContent(content: UiScope.() -> Unit) {
+    internal fun setContent(content: UiScope.() -> Unit) {
         check(!closed) { "Scene is closed" }
         this.content = content
         snapshotReads.clear()

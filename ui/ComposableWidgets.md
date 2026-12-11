@@ -35,10 +35,15 @@ Remaining API work is explicit: `Scaffold` is not provided until measured slots 
 `PaddingValues` can be implemented. Dropdown/ContextMenu still require an `anchorTag` identifying an
 existing SDK placement; a general Compose anchor/position-provider API is not claimed. Existing
 structured `TextFieldValue` overloads preserve the current SDK capabilities rather than silently
-adding unsupported visual transformation/multiline options. Legacy explicit-key/label convenience
-widgets remain on the internal DSL, not duplicated as public forwarding aliases.
+adding unsupported visual transformation/multiline options. The retained node assembler, receiver
+helpers and state wrappers are internal engine implementation. There is no public receiver DSL or
+compatibility layer.
 
 `ComposableWidgetsTest` exercises ordinary extracted functions through `UiScene.setComposableContent`,
 including nested placement, inherited button styles, text-field slots/actions, lazy realization and
 pager callbacks. The facade requires the SDK composition bridge and compiler integration; source
 coverage alone does not establish runtime or all-target execution.
+
+Advanced SDK/system integrations can place `NativeSurface(surface, modifier)` from ordinary
+composable content. `RecomposeScope(content)` is an `InternalUiApi` SDK boundary for local effect
+state; neither requires an app-generated layout key or exposes the internal assembler.

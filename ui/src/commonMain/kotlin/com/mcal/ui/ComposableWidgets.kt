@@ -853,3 +853,20 @@ public fun PullToRefreshBox(
         else -> scope.PullToRefreshBox(isRefreshing, onRefresh, modifier, state, enabled, threshold.value, decoration, body)
     }
 }
+
+/**
+ * Places one SDK/system surface at this composable call site. Removing it immediately detaches
+ * callbacks and the scene joins its owned finalizers before releasing the host.
+ */
+@Composable
+public fun NativeSurface(surface: NativeSurface, modifier: Modifier = Modifier): Unit =
+    // NativeSurface's backend already qualifies this local key with the current composition path.
+    CompositionBridge.currentScope().NativeSurface("surface", modifier, surface)
+
+/** SDK integration boundary for effects whose local state must invalidate only their subtree. */
+@InternalUiApi
+@Composable
+public fun RecomposeScope(content: @Composable () -> Unit): Unit =
+    CompositionBridge.currentScope().RecomposeScope(CompositionBridge.scopedKey("recompose")) {
+        CompositionBridge.invokeContent(content)
+    }

@@ -3,14 +3,14 @@ package com.mcal.ui
 import com.mcal.ui.pager.PageSize
 import com.mcal.ui.pager.PagerState
 
-public fun UiScope.rememberPagerState(
+internal fun UiScope.rememberPagerState(
     initialPage: Int = 0,
     initialPageOffsetFraction: Float = 0f,
     pageCount: () -> Int,
 ): PagerState = remember { PagerState(initialPage, initialPageOffsetFraction, pageCount) }
     .also { it.updateCount(pageCount) }
 
-public fun UiScope.HorizontalPager(
+internal fun UiScope.HorizontalPager(
     state: PagerState,
     modifier: Modifier = Modifier.fillMaxSize(),
     pageSize: PageSize = PageSize.Fill,
@@ -20,7 +20,7 @@ public fun UiScope.HorizontalPager(
     pageContent: UiScope.(Int) -> Unit,
 ): Unit = pager(state, modifier, pageSize, pageSpacing, userScrollEnabled, key, true, pageContent)
 
-public fun UiScope.VerticalPager(
+internal fun UiScope.VerticalPager(
     state: PagerState,
     modifier: Modifier = Modifier.fillMaxSize(),
     pageSize: PageSize = PageSize.Fill,

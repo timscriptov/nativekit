@@ -27,7 +27,7 @@ public data class UiDate(public val day:Int,public val month:Int,public val year
 private class WheelPosition(var selected:Int)
 
 /** Fixed-height, snapping wheel. Touch, mouse wheel, keyboard and mapped D-pad share one selection. */
-public fun UiScope.WheelPicker(values:List<String>,selectedIndex:Int,onSelectionChange:(Int)->Unit,modifier:Modifier=Modifier,rowHeight:Float=44f):Unit{
+internal fun UiScope.WheelPicker(values:List<String>,selectedIndex:Int,onSelectionChange:(Int)->Unit,modifier:Modifier=Modifier,rowHeight:Float=44f):Unit{
     require(values.isNotEmpty() && selectedIndex in values.indices && rowHeight>=36f)
     val position=remember {WheelPosition(selectedIndex)}
     val state=remember {LazyListState(selectedIndex)}
@@ -50,7 +50,7 @@ public fun UiScope.WheelPicker(values:List<String>,selectedIndex:Int,onSelection
 }
 
 /** A complete date is selected; profile visibility belongs to the application's privacy model. */
-public fun UiScope.DatePicker(value:UiDate,onValueChange:(UiDate)->Unit,monthNames:List<String>,modifier:Modifier=Modifier,minimumYear:Int=1900,maximum:UiDate=UiDate(31,12,2100)):Unit{
+internal fun UiScope.DatePicker(value:UiDate,onValueChange:(UiDate)->Unit,monthNames:List<String>,modifier:Modifier=Modifier,minimumYear:Int=1900,maximum:UiDate=UiDate(31,12,2100)):Unit{
     require(monthNames.size==12 && minimumYear in 1..maximum.year && value.year in minimumYear..maximum.year)
     fun change(date:UiDate){onValueChange(date.atMost(maximum))}
     Row(modifier.fillMaxWidth().height(220f),gap=8f){

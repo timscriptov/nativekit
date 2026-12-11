@@ -1,15 +1,22 @@
+@file:OptIn(com.mcal.ui.InternalUiApi::class)
+
 package com.mcal.ui
 
 import com.mcal.lifecycle.Lifecycle
 import com.mcal.lifecycle.LifecycleState
 import com.mcal.ui.geometry.UiRect
 import com.mcal.ui.render.UiTextMeasurer
+import com.mcal.ui.runtime.Composable
+import com.mcal.ui.unit.dp
 import com.mcal.ui.runtime.UiCompositionOwner
 import com.mcal.ui.runtime.UiScene
 import com.mcal.ui.runtime.mutableStateOf
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import kotlin.test.*
+
+@Composable
+private fun ExtractedNativeSurface(surface: NativeSurface) { NativeSurface(surface, Modifier.size(50.dp)) }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NativeSurfaceOwnershipTest {
@@ -34,6 +41,29 @@ class NativeSurfaceOwnershipTest {
 
     private fun TestScope.scene() = UiScene(UiTextMeasurer { text, _ -> text.length * 8f }).apply {
         attachOwner(UiCompositionOwner(Lifecycle(LifecycleState.Started), StandardTestDispatcher(testScheduler)))
+    }
+
+    @Test fun ordinarySurfaceCallsKeepIndependentOwnershipAndJoinRemovedNativeResources() = runTest {
+        val scene = scene(); val shown = mutableStateOf(true)
+        val finished = CompletableDeferred<Unit>(); val first = Surface(finished); val second = Surface()
+        try {
+            scene.setComposableContent {
+                if (shown.value) ExtractedNativeSurface(first)
+                ExtractedNativeSurface(second)
+            }
+            scene.prepare(120f, 140f)
+            assertTrue(first.visible); assertTrue(second.visible)
+            assertTrue(scene.nativeSurfaceAt(first.clip.x + 1f, first.clip.y + 1f))
+            assertTrue(scene.nativeSurfaceAt(second.clip.x + 1f, second.clip.y + 1f))
+            shown.value = false; scene.prepare(120f, 140f); runCurrent()
+            assertTrue(first.detached); assertEquals(1, first.closed); assertTrue(first.finalizing)
+            assertEquals(0, second.closed); assertTrue(second.visible)
+            val closing = async { scene.closeAndJoin() }; runCurrent()
+            assertFalse(closing.isCompleted)
+            assertTrue(second.finalized)
+            finished.complete(Unit); runCurrent(); closing.await()
+            assertTrue(first.finalized); assertEquals(1, second.closed)
+        } finally { finished.complete(Unit); scene.closeAndJoin() }
     }
 
     @Test fun runtimeResourceOwnerAcceptsAndJoinsUiSurfaces() = runTest {
