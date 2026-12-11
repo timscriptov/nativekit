@@ -103,3 +103,18 @@ there is no requirement to provide this directory for an empty closure.
 
 `:runtime:verifyMingwPeParserFixtures` exercises synthetic parser and notice
 security fixtures; it does not compile or execute a Windows binary.
+
+The Windows system-import baseline is explicit. The first fresh GNU x64 build
+also imports `BCryptPrimitives.dll`, `D3D11.dll`, `Mmdevapi.dll`, `Opengl32.dll`,
+`UIAutomationCore.dll` and `api-ms-win-core-winrt-error-l1-1-0.dll`; these are OS
+components/contracts, not toolchain DLLs to copy. The WinRT error API-set contract
+requires Windows 10 1709 (10.0.16299) or later for this import mapping. That is a
+loader baseline, not proof of graphics, audio or accessibility execution on that OS.
+Unknown system/API-set names still fail validation. Classification references:
+
+- [ProcessPrng / BCryptPrimitives](https://learn.microsoft.com/en-us/windows/win32/seccng/processprng)
+- [D3D11CreateDevice](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-d3d11createdevice)
+- [ActivateAudioInterfaceAsync / Mmdevapi](https://learn.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nf-mmdeviceapi-activateaudiointerfaceasync)
+- [wglCreateContext / Opengl32](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-wglcreatecontext)
+- [UiaRaiseAutomationEvent](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiautomationcoreapi-uiaraiseautomationevent)
+- [Windows API-set contracts](https://learn.microsoft.com/en-us/uwp/win32-and-com/win32-apis)
