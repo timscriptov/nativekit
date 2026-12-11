@@ -364,14 +364,36 @@ class NativeSession:
         with self.lock:
             if self.runtime:
                 runtime, peer = self.runtime,self.peer
+                failure = None
                 if peer:
-                    self.api.job(self.api.functions["peer_close"](runtime,peer))
-                self.api.job(self.api.functions["close"](runtime))
-                require(self.api.functions["event"](runtime,peer,None,0) == -2,"NativeReadAfterClose")
-                request = encoded(dict(op="peer",configuration=dict(iceServers=[],relayOnly=False)))
-                require(self.api.functions["request"](runtime,self.api.buffer(request),len(request)) == 0,"NativeRequestAfterClose")
-                require(self.api.functions["close"](runtime) == 0,"NativeRepeatedClose")
-                self.runtime = 0
+                    try:
+                        self.api.job(self.api.functions["peer_close"](runtime,peer))
+                    except BaseException as error:
+                        failure = error
+                try:
+                    # Even a failed peer close must not abandon the runtime owner.
+                    # Runtime close owns and joins any peer left by that failure.
+                    self.api.job(self.api.functions["close"](runtime))
+                except BaseException as error:
+                    if failure is None:
+                        failure = error
+                    else:
+                        failure.add_note("Native runtime close also failed: " + safe_error(error))
+                else:
+                    self.runtime = 0
+                    self.closed = True
+                    try:
+                        require(self.api.functions["event"](runtime,peer,None,0) == -2,"NativeReadAfterClose")
+                        request = encoded(dict(op="peer",configuration=dict(iceServers=[],relayOnly=False)))
+                        require(self.api.functions["request"](runtime,self.api.buffer(request),len(request)) == 0,"NativeRequestAfterClose")
+                        require(self.api.functions["close"](runtime) == 0,"NativeRepeatedClose")
+                    except BaseException as error:
+                        if failure is None:
+                            failure = error
+                        else:
+                            failure.add_note("Native close verification also failed: " + safe_error(error))
+                if failure is not None:
+                    raise failure
             self.closed = True
 
 def finite_number(value):
