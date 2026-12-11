@@ -1,0 +1,33 @@
+{
+  "crate": "profiling",
+  "version": "1.0.18",
+  "licenseExpression": "MIT OR Apache-2.0",
+  "registryChecksum": "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5",
+  "vcsCommit": "8271551172eb6fa4cba47369aedd93790c623df9",
+  "upstreamUrl": "https://github.com/aclysma/profiling/tree/8271551172eb6fa4cba47369aedd93790c623df9",
+  "files": {
+    "LICENSE-MIT": "c8167fdeeed46d3f244d3f85c5bf998ce889343691c32be2c61a8bc4b5c08333",
+    "LICENSE-APACHE": "10d30a673cd5e9349bdc02aeb48f14b3386d27d0da32df8f0a555d4aa16aa551"
+  },
+  "evidence": {
+    "registryArchive": "/home/desktop/.cargo/registry/cache/index.crates.io-1949cf8c6b5b557f/profiling-1.0.18.crate",
+    "registryArchiveSha256": "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5",
+    "cargoVcsInfoPath": "profiling",
+    "commitApiUrl": "https://api.github.com/repos/aclysma/profiling/git/commits/8271551172eb6fa4cba47369aedd93790c623df9",
+    "commitTreeSha": "09fcac6c87b5d809c4460ed61b49cfc1e37d65aa",
+    "treeApiUrl": "https://api.github.com/repos/aclysma/profiling/git/trees/09fcac6c87b5d809c4460ed61b49cfc1e37d65aa?recursive=1",
+    "manifestUrl": "https://raw.githubusercontent.com/aclysma/profiling/8271551172eb6fa4cba47369aedd93790c623df9/profiling/Cargo.toml",
+    "manifestSha256": "5c2cc51af406c9e636730400d7fd1293c3cc3ef294421113c6af826bb2d47c1b",
+    "manifestPackageVersion": "1.0.18",
+    "manifestLicense": "MIT OR Apache-2.0",
+    "licenseUrls": {
+      "LICENSE-MIT": "https://raw.githubusercontent.com/aclysma/profiling/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT",
+      "LICENSE-APACHE": "https://raw.githubusercontent.com/aclysma/profiling/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-APACHE"
+    },
+    "licenseGitBlobs": {
+      "LICENSE-MIT": "6a84e059ad8b43e03c2b06bc2af4dc1d8442808d",
+      "LICENSE-APACHE": "139dce95d473c201a8561ef17536314d8b8cda65"
+    },
+    "selection": "The compiled registry package profiling 1.0.18 declares MIT OR Apache-2.0 and has no packaged license document. Its .cargo_vcs_info.json pins this release commit and path; both complete alternative licenses are supplied from that commit's repository root."
+  }
+}
