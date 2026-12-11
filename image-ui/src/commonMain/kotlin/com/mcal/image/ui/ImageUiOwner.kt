@@ -9,6 +9,7 @@ import com.mcal.ui.renderer.UiPixels
 import com.mcal.ui.widget.UiImage
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
@@ -111,6 +112,24 @@ public class ImageUiOwner internal constructor(
         val rgba=frame.consume();require(rgba.size.toLong()==size)
         check(frameSerial<Long.MAX_VALUE)
         entry.pixels=UiPixels(info.width,info.height,rgba,++frameSerial,entry.resource)
+    }
+    /** Restart only while started, after the previous presentation has joined its cleanup. */
+    internal suspend fun presentWhileStarted(source:AssetSource,policy:AssetPolicy,animate:Boolean,playback:ImagePlayback,onUpdate:(ImageUiUpdate)->Unit) {
+        lifecycle.repeatOn(LifecycleState.Started) {
+            while (isActive) {
+                try {
+                    present(source,policy,animate,playback,onUpdate)
+                    // A terminal load failure is displayed until a lifecycle restart.
+                    awaitCancellation()
+                } catch (cancelled:CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    // The owner synchronously cancels entries on every stop. StateFlow can
+                    // conflate a rapid stop/resume, so also restart after that child cancellation.
+                    val state=lifecycle.state.first { it==LifecycleState.Destroyed || it.isAtLeast(LifecycleState.Started) }
+                    if(state==LifecycleState.Destroyed)return@repeatOn
+                }
+            }
+        }
     }
     internal suspend fun present(source:AssetSource,policy:AssetPolicy,animate:Boolean,playback:ImagePlayback,onUpdate:(ImageUiUpdate)->Unit) {
         check(currentCoroutineContext()[ContinuationInterceptor]===dispatcher){"Image UI effects must use their owner's UI dispatcher"}

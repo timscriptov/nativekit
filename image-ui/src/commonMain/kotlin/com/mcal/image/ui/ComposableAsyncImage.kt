@@ -58,7 +58,7 @@ public fun AsyncImage(
         }
         val owner = coroutineContext[ImageUiOwner]
         if (owner == null) update(ImageUiUpdate.Failed(AsyncImageFailure.MissingOwner))
-        else owner.present(source, selectedPolicy, animate, playback, ::update)
+        else owner.presentWhileStarted(source, selectedPolicy, animate, playback, ::update)
     }
     val state = render.value.takeIf { it.generation == generation }?.update ?: ImageUiUpdate.Loading
     if (!visible) {

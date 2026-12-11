@@ -23,13 +23,14 @@ internal class ManualImageClock:ImageUiClock {
 internal class FakeImageBackend(var animated:Boolean=true):ImageUiBackend {
     var opens=0;var closes=0;var resets=0;var closed=0
     var opening:(suspend ()->Unit)?=null
+    var closing:(suspend ()->Unit)?=null
     override suspend fun open(source:AssetSource,policy:AssetPolicy):ImageUiLease {
         opens++;var index=0
         val lease=object:ImageUiLease {
             override val info=ImageInfo(1,1,animated,if(animated)ImageFormat.Gif else ImageFormat.Png)
             override suspend fun next():DecodedUiFrame? {if(index>=(if(animated)2 else 1))return null;val red=if((source as? AssetSource.File)?.path=="second")90 else if(index==0)10 else 30;index++;return DecodedUiFrame(byteArrayOf(red.toByte(),20,40,128.toByte()),20)}
             override suspend fun reset(){resets++;index=0}
-            override suspend fun closeAndJoin(){closes++}
+            override suspend fun closeAndJoin(){closing?.invoke();closes++}
         }
         try{opening?.invoke();currentCoroutineContext().ensureActive();return lease}
         catch(error:Throwable){withContext(NonCancellable){lease.closeAndJoin()};throw error}

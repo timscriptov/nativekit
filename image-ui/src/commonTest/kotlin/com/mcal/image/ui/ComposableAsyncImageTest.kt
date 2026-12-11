@@ -45,6 +45,43 @@ private fun DeeplyNestedImage(depth: Int, source: AssetSource, pathLengths: Muta
 }
 
 class ComposableAsyncImageTest {
+    @Test fun ordinaryImageRestartsOnlyAfterStartedAndJoinedCleanup() = runTest {
+        val lifecycle = Lifecycle(LifecycleState.Created)
+        val backend = FakeImageBackend(false)
+        val releaseClose = CompletableDeferred<Unit>()
+        val closeEntered = CompletableDeferred<Unit>()
+        backend.closing = { closeEntered.complete(Unit); releaseClose.await() }
+        val images = ImageUiOwner(this, lifecycle, backend, smallLimits, 1, ManualImageClock())
+        val scene = UiScene(UiTextMeasurer { text, _ -> text.length * 8f })
+        scene.attachOwner(UiCompositionOwner(lifecycle, coroutineContext + images))
+        val visible = mutableStateOf(true)
+        val mounted = mutableStateOf(true)
+        val source = AssetSource.File("first")
+        try {
+            scene.setComposableContent { if (mounted.value) AsyncImage(source, Modifier.size(20.dp), visible = visible.value) }
+            scene.prepare(100f, 100f); runCurrent()
+            assertEquals(0, backend.opens)
+            lifecycle.moveTo(LifecycleState.Started); runCurrent(); scene.prepare(100f, 100f)
+            assertEquals(1, backend.opens)
+            val initial = ImageCommands(); scene.draw(GraphicsCanvas(initial, images::resolve))
+            assertEquals(1, initial.pixels.size)
+            lifecycle.moveTo(LifecycleState.Created)
+            lifecycle.moveTo(LifecycleState.Started)
+            runCurrent(); assertTrue(closeEntered.isCompleted)
+            assertEquals(1, backend.opens, "Restart must wait for the old lease to close")
+            releaseClose.complete(Unit); runCurrent(); scene.prepare(100f, 100f)
+            assertEquals(1, backend.closes); assertEquals(2, backend.opens)
+            val resumed = ImageCommands(); scene.draw(GraphicsCanvas(resumed, images::resolve))
+            assertEquals(1, resumed.pixels.size)
+            visible.value = false; scene.prepare(100f, 100f); runCurrent()
+            lifecycle.moveTo(LifecycleState.Created); lifecycle.moveTo(LifecycleState.Started); runCurrent()
+            assertEquals(2, backend.opens, "Hidden content must not restart")
+            mounted.value = false; scene.prepare(100f, 100f); runCurrent()
+            lifecycle.moveTo(LifecycleState.Created); lifecycle.moveTo(LifecycleState.Started); runCurrent()
+            assertEquals(2, backend.opens, "Removed content must not restart")
+        } finally { releaseClose.complete(Unit); scene.closeAndJoin(); images.closeAndJoin() }
+    }
+
     @Test fun deepOrdinaryComponentsLoadDistinctImagesAndRetireOnlyTheRemovedCallWithoutExplicitKeys() = runTest {
         val lifecycle = Lifecycle(LifecycleState.Started)
         val backend = FakeImageBackend(false)
