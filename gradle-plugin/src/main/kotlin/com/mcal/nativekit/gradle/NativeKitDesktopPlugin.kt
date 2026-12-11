@@ -1,5 +1,6 @@
 package com.mcal.nativekit.gradle
 
+import groovy.json.JsonSlurper
 import org.gradle.api.*
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.file.*
@@ -8,6 +9,8 @@ import org.gradle.api.tasks.*
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import java.io.File
 import java.security.MessageDigest
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Locale
 import java.util.Properties
 import java.util.zip.ZipFile
@@ -104,6 +107,86 @@ public abstract class GenerateDesktopLauncher : DefaultTask() {
     }
 }
 
+/** Read producer evidence before staging any Windows runtime DLL. The archive itself
+ * is already SHA-pinned by the caller; this validates its internal closure. */
+private fun windowsRuntimeEvidence(zip: ZipFile): Map<String, String> {
+    val entries = linkedMapOf<String, java.util.zip.ZipEntry>()
+    val seen = mutableSetOf<String>()
+    zip.entries().asSequence().forEach { entry ->
+        val name = if (entry.isDirectory) entry.name.removeSuffix("/") else entry.name
+        check(name.isNotEmpty() && !name.startsWith('/') && !name.contains('\\') && !name.contains(':') &&
+            name.none { it.code < 32 || it.code == 127 } && name.split('/').none { it.isEmpty() || it == "." || it == ".." }) { "Invalid Windows runtime archive path" }
+        val key = name.lowercase(Locale.ROOT)
+        check(seen.size < 8192 && seen.add(key)) { "Duplicate Windows runtime archive path" }
+        if (!entry.isDirectory) entries[key] = entry
+    }
+    val dlls = entries.keys.filter { it.endsWith(".dll") }.toSet()
+    check(dlls.all { it.startsWith("lib/") && it.removePrefix("lib/").matches(Regex("[a-z0-9_+.-]+\\.dll")) && !it.contains("..") }) { "Invalid Windows runtime DLL path" }
+    val extra = dlls - "lib/nativekit_runtime.dll"
+    fun bytes(entry: java.util.zip.ZipEntry, limit: Int): ByteArray = zip.getInputStream(entry).use {
+        it.readNBytes(limit + 1).also { content -> check(content.size <= limit) { "NativeKit resources exceed their byte budget" } }
+    }
+    fun json(key: String): Map<*, *>? {
+        val entry = entries[key] ?: return null
+        return JsonSlurper().parseText(bytes(entry, 4 * 1024 * 1024).toString(Charsets.UTF_8)) as? Map<*, *>
+            ?: error("Invalid Windows runtime metadata")
+    }
+    val validation = json("licenses/validation.json")
+    val declared = validation?.get("windowsDependencyClosure")
+    // Published legacy pinned archives predate closure evidence and carry only Root.
+    if (declared == null && extra.isEmpty()) return emptyMap()
+    val closure = declared as? List<*> ?: error("Missing Windows runtime dependency closure")
+    check(closure.size <= 64) { "Windows runtime dependency closure exceeds its bound" }
+    val hashes = linkedMapOf<String, String>()
+    closure.forEach { raw ->
+        val item = raw as? Map<*, *> ?: error("Invalid Windows runtime dependency")
+        val name = item["name"] as? String ?: error("Missing Windows runtime dependency name")
+        val digest = item["sha256"] as? String ?: error("Missing Windows runtime dependency hash")
+        check(name == name.lowercase(Locale.ROOT) && name.matches(Regex("[a-z0-9_+.-]{1,128}\\.dll")) && !name.contains("..") &&
+            name != "nativekit_runtime.dll" && digest.matches(Regex("[0-9a-f]{64}")) && item["imports"] is List<*> && hashes.putIfAbsent("lib/$name", digest) == null) {
+            "Invalid or duplicate Windows runtime dependency"
+        }
+    }
+    check(hashes.keys == extra) { "Windows runtime archive DLLs differ from validated closure" }
+    val packageMetadata = json("licenses/package.json") ?: error("Missing Windows runtime package inventory")
+    check(packageMetadata["target"] == "mingwX64") { "Windows runtime package target mismatch" }
+    val inventory = packageMetadata["files"] as? Map<*, *> ?: error("Missing Windows runtime package inventory")
+    check(inventory.size in 1..8192) { "Invalid Windows runtime package inventory" }
+    val listed = linkedMapOf<String, String>()
+    inventory.forEach { (rawPath, rawHash) ->
+        check(rawPath is String && rawHash is String && rawHash.matches(Regex("[0-9a-f]{64}"))) { "Invalid Windows runtime package hash" }
+        val key = rawPath.lowercase(Locale.ROOT)
+        check(key != "licenses/package.json" && listed.putIfAbsent(key, rawHash) == null && entries[key]?.name == rawPath) { "Invalid or duplicate Windows runtime package entry" }
+    }
+    check(listed.keys == entries.keys - "licenses/package.json") { "Windows runtime package inventory does not match archive" }
+    check(hashes.all { (path, digest) -> listed[path] == digest } && listed.containsKey("lib/nativekit_runtime.dll") && listed.containsKey("licenses/validation.json")) { "Windows runtime hashes differ from closure" }
+    if (hashes.isNotEmpty()) {
+        val proof = json("licenses/mingw/provenance.json") ?: error("Missing MinGW runtime notice provenance")
+        val proofDlls = proof["dlls"] as? Map<*, *> ?: error("Missing MinGW notice DLL hashes")
+        check(hashes.all { (path, digest) -> proofDlls[path.removePrefix("lib/")] == digest }) { "MinGW notice evidence does not match closure" }
+        val proofFiles = proof["files"] as? Map<*, *> ?: error("Missing MinGW notice files")
+        check(proofFiles.isNotEmpty() && proofFiles.size <= 128) { "Invalid MinGW notice files" }
+        proofFiles.forEach { (rawPath, rawHash) ->
+            check(rawPath is String && rawHash is String && rawPath.isNotEmpty() && !rawPath.startsWith('/') &&
+                !rawPath.contains('\\') && !rawPath.contains(':') && rawPath.split('/').none { it.isEmpty() || it == "." || it == ".." } &&
+                listed["licenses/mingw/$rawPath".lowercase(Locale.ROOT)] == rawHash) { "Invalid MinGW notice evidence" }
+        }
+        for (key in listOf("licenseFiles", "runtimeExceptionFiles", "attributionFiles")) {
+            val names = proof[key] as? List<*> ?: error("Missing MinGW notice category")
+            check(names.isNotEmpty() && names.all { it is String && proofFiles.containsKey(it) }) { "Invalid MinGW notice category" }
+        }
+    }
+    var total = 0L
+    listed.forEach { (path, expected) ->
+        val content = bytes(checkNotNull(entries[path]), 32 * 1024 * 1024)
+        total += content.size
+        check(total <= 128L * 1024 * 1024) { "NativeKit resources exceed their byte budget" }
+        val actual = MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
+        check(actual == expected) { "Windows runtime package entry hash mismatch" }
+    }
+    return listed
+}
+
 /** Publishes a complete install directory only after validating every input archive. */
 @CacheableTask
 public abstract class PrepareDesktopResources : DefaultTask() {
@@ -132,6 +215,7 @@ public abstract class PrepareDesktopResources : DefaultTask() {
             check(sdl.isPresent && sdlSha256.isPresent) { "This host requires the packaged SDL2 runtime" }
             verify(sdl.get().asFile, sdlSha256.get())
         }
+        val runtimeEvidence = if (windows) ZipFile(runtime.get().asFile).use(::windowsRuntimeEvidence) else emptyMap()
         val staging = File(temporaryDir, "resources").apply { deleteRecursively(); mkdirs() }
         var total = 0L
         val paths = mutableSetOf<String>()
@@ -148,6 +232,7 @@ public abstract class PrepareDesktopResources : DefaultTask() {
                         kind == "sdl" && macos && name in setOf("README-SDL.txt", "LICENSE.txt") -> "Resources/licenses/SDL2/$name"
                         kind == "sdl" && macos && (name.startsWith("licenses/") || name == "runtime.properties") -> "Resources/licenses/SDL2/$name"
                         kind == "runtime" && windows && name == "lib/nativekit_runtime.dll" -> "nativekit_runtime.dll"
+                        kind == "runtime" && windows && name.lowercase(Locale.ROOT) in runtimeEvidence && name.lowercase(Locale.ROOT).startsWith("lib/") && name.endsWith(".dll", ignoreCase = true) -> name.substringAfter('/')
                         kind == "runtime" && macos && name == "lib/libnativekit_runtime.dylib" -> "Frameworks/libnativekit_runtime.dylib"
                         kind == "runtime" && !windows && !macos && name == "lib/libnativekit_runtime.so" -> name
                         kind == "runtime" && (name.startsWith("licenses/") || name in setOf("LICENSE.txt", "runtime.properties")) -> (if (macos) "Resources/" else "resources/") + "licenses/nativekit/$name"
@@ -158,6 +243,11 @@ public abstract class PrepareDesktopResources : DefaultTask() {
                     val bytes = zip.getInputStream(entry).use { it.readNBytes(32 * 1024 * 1024 + 1) }
                     total += bytes.size
                     check(bytes.size <= 32 * 1024 * 1024 && total <= 128L * 1024 * 1024) { "NativeKit resources exceed their byte budget" }
+                    if (kind == "runtime" && runtimeEvidence.isNotEmpty() && name.lowercase(Locale.ROOT) != "licenses/package.json") {
+                        val expected = checkNotNull(runtimeEvidence[name.lowercase(Locale.ROOT)]) { "Missing Windows runtime package evidence" }
+                        val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+                        check(actual == expected) { "Windows runtime package entry hash mismatch" }
+                    }
                     val destination = File(staging, target)
                     destination.parentFile.mkdirs(); destination.writeBytes(bytes)
                 }
@@ -172,7 +262,36 @@ public abstract class PrepareDesktopResources : DefaultTask() {
                 if (windows) listOf("SDL2.dll", "resources/licenses/SDL2/README-SDL.txt") else if (macos) listOf("Frameworks/libSDL2.dylib") else emptyList()
             for (name in required) check(File(staging, name).isFile) { "NativeKit desktop resource is missing: $name" }
             if (macos) check(File(staging, "Resources/licenses/SDL2").walkTopDown().any { it.isFile }) { "NativeKit macOS SDL license is missing" }
-            project.sync { it.from(staging); it.into(directory) }
+            if (windows) {
+                verify(runtime.get().asFile, sha256.get())
+                val output = directory.get().asFile.absoluteFile
+                val parent = checkNotNull(output.parentFile).apply { mkdirs() }
+                val replacement = Files.createTempDirectory(parent.toPath(), ".nativekit-stage-").toFile()
+                val backup = Files.createTempDirectory(parent.toPath(), ".nativekit-backup-").toFile()
+                check(backup.delete()) { "Cannot reserve NativeKit resource backup" }
+                var previousMoved = false
+                var installed = false
+                try {
+                    project.sync { it.from(staging); it.into(replacement) }
+                    if (output.exists()) {
+                        Files.move(output.toPath(), backup.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                        previousMoved = true
+                    }
+                    try {
+                        Files.move(replacement.toPath(), output.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                        installed = true
+                    } catch (error: Throwable) {
+                        if (previousMoved) try {
+                            Files.move(backup.toPath(), output.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                            previousMoved = false
+                        } catch (rollback: Throwable) { error.addSuppressed(rollback) }
+                        throw error
+                    }
+                } finally {
+                    replacement.deleteRecursively()
+                    if (installed && previousMoved) backup.deleteRecursively()
+                }
+            } else project.sync { it.from(staging); it.into(directory) }
         } finally { staging.deleteRecursively() }
     }
 }
