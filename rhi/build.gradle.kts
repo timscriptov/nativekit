@@ -3,6 +3,7 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import java.security.MessageDigest
+import java.nio.file.Files
 import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 plugins { alias(libs.plugins.kotlin.multiplatform) }
@@ -81,7 +82,7 @@ fun rendererGateProof(): String {
             val hash = rendererGateSha(bytes)
             for (root in listOf(stagedRoot, producedRoot, unpackedRoot)) {
                 val file = File(root, name)
-                check(file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath()) && file.length() == bytes.size.toLong() && rendererGateFileSha(file) == hash) {
+                check(file.isFile && !Files.isSymbolicLink(file.toPath()) && file.length() == bytes.size.toLong() && rendererGateFileSha(file) == hash) {
                     "Renderer source producer/JAR/stage bytes differ: $name"
                 }
             }
