@@ -107,6 +107,93 @@ class WebRtcRuntimeConformanceTest {
         } }
     }
 
+    @Test fun decodedReceiveModeCreatesReceiveOnlyOfferWithinBackendCodecs() = runTest(timeout = 90.seconds) {
+        sanitizedGate { withContext(Dispatchers.Default) {
+            verifyWebRtcGateEnvironment()
+            val backgroundFailure = MutableStateFlow<String?>(null)
+            val owner = gateOwner(backgroundFailure)
+            val runtime = openGateRuntime(owner, options())
+            var peer: WebRtcPeer? = null
+            try {
+                assertTrue(webRtcGateBackendMatches(runtime.capabilities.backend), "Gate selected the wrong backend")
+                val capabilities = runtime.capabilities
+                assertContains(capabilities.receiveModes, WebRtcReceiveMode.Decoded, "Decoded receive mode must be advertised")
+                assertContains(capabilities.decodedCodecs, WebRtcCodec.Opus, "Decoded audio codec must be advertised")
+                val advertisedVideo = capabilities.decodedCodecs.intersect(setOf(WebRtcCodec.VP8, WebRtcCodec.H264))
+                if (capabilities.backend == "RTCPeerConnection") {
+                    assertTrue(advertisedVideo.containsAll(setOf(WebRtcCodec.VP8, WebRtcCodec.H264)), "Browser decoded backend should advertise VP8 and H264")
+                } else {
+                    assertEquals(setOf(WebRtcCodec.H264), advertisedVideo, "Native decoded backend should advertise H264 video")
+                }
+
+                val decodedPeer = runtime.createPeer(WebRtcConfiguration(receiveMode = WebRtcReceiveMode.Decoded))
+                peer = decodedPeer
+                val offer = decodedPeer.createOffer()
+                assertEquals(WebRtcDescriptionType.Offer, offer.type)
+                val videoSection = mediaSection(offer.sdp, "video")
+                assertTrue(videoSection.any { it == "a=recvonly" }, "Decoded offer must create a receive-only video transceiver without a local video track")
+                val offeredVideo = videoCodecs(offer)
+                assertTrue(offeredVideo.isNotEmpty(), "Decoded offer omitted active video codecs")
+                assertTrue(offeredVideo.all { it in advertisedVideo }, "Offer advertised a video codec absent from backend decoded capabilities: $offeredVideo")
+                assertEquals(advertisedVideo, offeredVideo, "Decoded offer should expose the backend's advertised video codecs")
+            } finally {
+                withContext(NonCancellable) {
+                    try { peer?.closeAndJoin() } finally {
+                        try { runtime.closeAndJoin() } finally {
+                            owner.cancel(); owner.coroutineContext[Job]!!.join()
+                            assertNull(backgroundFailure.value, "Owner background failure")
+                        }
+                    }
+                }
+            }
+        } }
+    }
+
+    @Test fun rtpReceiveModePreservesOfferOrIsTypedUnavailable() = runTest(timeout = 90.seconds) {
+        sanitizedGate { withContext(Dispatchers.Default) {
+            verifyWebRtcGateEnvironment()
+            val backgroundFailure = MutableStateFlow<String?>(null)
+            val owner = gateOwner(backgroundFailure)
+            val runtime = openGateRuntime(owner, options())
+            var peer: WebRtcPeer? = null
+            try {
+                assertTrue(webRtcGateBackendMatches(runtime.capabilities.backend), "Gate selected the wrong backend")
+                if (WebRtcReceiveMode.Rtp in runtime.capabilities.receiveModes) {
+                    assertTrue(runtime.capabilities.backend.startsWith("webrtc-rs/"), "Unexpected backend advertises RTP receive mode")
+                    val rtpPeer = runtime.createPeer(WebRtcConfiguration(receiveMode = WebRtcReceiveMode.Rtp))
+                    peer = rtpPeer
+                    val track = rtpPeer.addEncodedTrack(WebRtcCodec.VP8)
+                    assertEquals(WebRtcTrackKind.Video, track.kind)
+                    assertTrue(track.local)
+                    val offer = rtpPeer.createOffer()
+                    assertEquals(WebRtcDescriptionType.Offer, offer.type)
+                    assertContains(videoCodecs(offer), WebRtcCodec.VP8, "RTP receive mode must not force a decoded H264-only offer")
+                } else {
+                    assertFalse(WebRtcReceiveMode.Rtp in runtime.capabilities.receiveModes)
+                    assertEquals(
+                        WebRtcFailure.Unavailable,
+                        assertFailsWith<WebRtcException> {
+                            runtime.createPeer(WebRtcConfiguration(receiveMode = WebRtcReceiveMode.Rtp))
+                        }.kind,
+                        "Browser RTP receive mode should fail with the typed unavailable error",
+                    )
+                    val defaultPeer = runtime.createPeer()
+                    peer = defaultPeer
+                    assertEquals(WebRtcDescriptionType.Offer, defaultPeer.createOffer().type, "Rejected RTP request must not consume peer capacity")
+                }
+            } finally {
+                withContext(NonCancellable) {
+                    try { peer?.closeAndJoin() } finally {
+                        try { runtime.closeAndJoin() } finally {
+                            owner.cancel(); owner.coroutineContext[Job]!!.join()
+                            assertNull(backgroundFailure.value, "Owner background failure")
+                        }
+                    }
+                }
+            }
+        } }
+    }
+
     private fun options() = WebRtcRuntimeOptions(maximumPeers = 2, maximumTracksPerPeer = 4, eventCapacity = 256,
         operationTimeoutMillis = 20_000, maximumBufferBytes = 32 * 1024 * 1024)
     private fun assertCapabilities(runtime: WebRtcRuntime) {
@@ -123,6 +210,37 @@ class WebRtcRuntimeConformanceTest {
 private fun iceUsername(description: WebRtcDescription): String = description.sdp.lineSequence()
     .firstOrNull { it.startsWith("a=ice-ufrag:") }?.substringAfter(':')?.trim()?.takeIf { it.isNotBlank() }
     ?: throw AssertionError("Offer omitted ICE credentials")
+
+private fun mediaSection(sdp: String, kind: String): List<String> {
+    val lines = sdp.lineSequence().map { it.trim() }.toList()
+    val start = lines.indexOfFirst { it.startsWith("m=$kind ") }
+    if (start < 0) return emptyList()
+    val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("m=") } ?: lines.size
+    return lines.subList(start, end)
+}
+
+private fun videoCodecs(description: WebRtcDescription): Set<WebRtcCodec> {
+    val section = mediaSection(description.sdp, "video")
+    if (section.isEmpty()) throw AssertionError("Offer omitted the video media section")
+    val payloads = section.first().split(Regex("\\s+")).drop(3).toSet()
+    val auxiliary = setOf("rtx", "red", "ulpfec", "flexfec-03")
+    val primaryNames = section.mapNotNull { line ->
+        if (!line.startsWith("a=rtpmap:")) return@mapNotNull null
+        val mapping = line.removePrefix("a=rtpmap:").split(Regex("\\s+"), limit = 2)
+        if (mapping.size != 2 || mapping[0] !in payloads) return@mapNotNull null
+        val name = mapping[1].substringBefore('/').lowercase()
+        name.takeUnless { it in auxiliary }
+    }.toSet()
+    if (primaryNames.isEmpty()) throw AssertionError("Offer omitted active video codec mappings")
+    val codecs = linkedSetOf<WebRtcCodec>()
+    for (name in primaryNames) {
+        val codec = WebRtcCodec.entries.firstOrNull { it.mimeType.substringAfter('/').equals(name, ignoreCase = true) }
+            ?: throw AssertionError("Offer included unsupported video codec: $name")
+        if (codec == WebRtcCodec.Opus) throw AssertionError("Video offer included an audio codec")
+        codecs += codec
+    }
+    return codecs
+}
 
 private class PairGate private constructor(val sender: WebRtcPeer, val receiver: WebRtcPeer, private val scope: CoroutineScope) {
     val phase = MutableStateFlow(0)
