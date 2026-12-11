@@ -143,6 +143,16 @@ private fun accessibilityNode(root: String, role: String, label: String): Browse
         input(value,start,end){element.value=value;element.setSelectionRange(start,end);
             element.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:value}));}};
 }""")
+// Only structural focus/selection diagnostics: never include editor or password contents.
+private fun browserFocusState(root: String): String = js("""{
+    const mount=document.getElementById(root),active=document.activeElement;
+    const editor=mount?.querySelector('[data-nativekit-editor]');
+    return JSON.stringify({activeTag:active?.tagName,activeRole:active?.getAttribute('role'),
+        activeEditor:active?.hasAttribute('data-nativekit-editor'),activeInside:!!active&&!!mount?.contains(active),
+        documentFocused:document.hasFocus(),editorActive:active===editor,editorCssFocused:!!editor?.matches(':focus'),
+        editorSelection:editor?editor.selectionStart+':'+editor.selectionEnd:null});
+}""")
+
 private fun assertDomBounds(root: String, node: UiSemantics, dom: BrowserAccessibilityNode) {
     assertEquals(node.bounds.x.toDouble(), dom.x, .5)
     assertEquals(node.bounds.y.toDouble(), dom.y, .5)
@@ -166,7 +176,7 @@ class BrowserEditorAccessibilityTest {
         try {
             val running = openEditingHost(root, app, errors); host = running
             assertEquals(WgpuBackend.Canvas2D, running.capabilities.backend)
-            assertTrue(running.readSnapshot().pixels.toSet().size > 10)
+            assertTrue(running.readSnapshot().pixels.toSet().size > 10, "SDK scene snapshot must contain rendered widget pixels")
             val scene = running.window.scene
             scene.focus("editor"); assertTrue(scene.selectText(0)); running.readSnapshot()
             referenceTextEngine().use { engine ->
@@ -203,11 +213,11 @@ class BrowserEditorAccessibilityTest {
         try {
             val running = openEditingHost(root, app, errors); host = running
             running.readSnapshot(); val scene = running.window.scene
-            scene.focus("editor"); assertTrue(scene.requestKeyboard()); running.readSnapshot()
-            val editor = editorNode(root); assertTrue(editor.focused)
+            scene.focus("editor"); assertTrue(scene.requestKeyboard(), "requestKeyboard rejected editor; focused=" + scene.semantics().filter { it.focused }.map { it.key } + "; " + browserFocusState(root)); running.readSnapshot()
+            val editor = editorNode(root); assertTrue(editor.focused, "Native editor lost DOM focus after snapshot; " + browserFocusState(root))
             editor.select(1, 1); running.readSnapshot()
             assertEquals(TextRange(0), scene.textSelection()); assertEquals("0:0", editor.selection)
-            assertTrue(scene.selectText(2, 13)); running.readSnapshot()
+            assertTrue(scene.selectText(2, 13), "Scene rejected family grapheme selection; " + browserFocusState(root)); running.readSnapshot()
             assertEquals("2:13", editor.selection)
             editor.beginComposition(); editor.replaceComposition("日", 2, 13); running.readSnapshot()
             assertEquals("a\u0301日b سلام", app.editing.value.text)
@@ -219,9 +229,9 @@ class BrowserEditorAccessibilityTest {
             editor.endComposition("日本😀"); running.readSnapshot()
             assertNull(app.editing.value.composition); assertEquals(TextRange(6), scene.textSelection())
             assertEquals(app.editing.value.text, editor.value); assertEquals("6:6", editor.selection)
-            assertTrue(scene.selectText(5)); running.readSnapshot()
+            assertTrue(scene.selectText(5), "Scene rejected selection inside emoji surrogate pair; " + browserFocusState(root)); running.readSnapshot()
             assertEquals(TextRange(4), scene.textSelection()); assertEquals("4:4", editor.selection)
-            assertTrue(scene.selectText(6)); assertTrue(scene.key(UiKey.Backspace)); running.readSnapshot()
+            assertTrue(scene.selectText(6), "Scene rejected selection after emoji; " + browserFocusState(root)); assertTrue(scene.key(UiKey.Backspace), "Scene rejected emoji Backspace; " + browserFocusState(root)); running.readSnapshot()
             assertEquals("a\u0301日本b سلام", app.editing.value.text)
             assertEquals(TextRange(4), scene.textSelection())
             assertTrue(errors.isEmpty(), errors.toString())
@@ -238,7 +248,7 @@ class BrowserEditorAccessibilityTest {
             // A nonzero client origin catches accidental mixing of screen and scene coordinates.
             document.getElementById(root)!!.setAttribute("style", "position:fixed;left:37px;top:29px;width:390px;height:640px")
             val running = openEditingHost(root, app, errors); host = running
-            assertTrue(running.readSnapshot().pixels.toSet().size > 10)
+            assertTrue(running.readSnapshot().pixels.toSet().size > 10, "SDK scene snapshot must contain rendered widget pixels")
             val scene = running.window.scene
             val field = accessibilityNode(root, "textbox", "Document")
             val button = accessibilityNode(root, "button", "Apply")
@@ -253,7 +263,7 @@ class BrowserEditorAccessibilityTest {
             assertEquals("true", locked.readOnly); assertEquals("true", blocked.disabled)
             assertEquals("", secret.value); assertNull(scene.semantics().single { it.key == "secret" }.value)
             field.focus(); running.readSnapshot()
-            assertTrue(field.focused); assertTrue(scene.semantics().single { it.key == "editor" }.focused)
+            assertTrue(field.focused, "Accessibility textbox lost DOM focus after snapshot; " + browserFocusState(root)); assertTrue(scene.semantics().single { it.key == "editor" }.focused, "Accessibility Focus action did not focus scene editor; " + browserFocusState(root))
             field.select(1, 2); running.readSnapshot()
             assertEquals(TextRange(0, 2), scene.textSelection()); assertEquals("0:2", field.selection)
             field.input("x👨‍👩‍👧‍👦y سلام", 2, 2); running.readSnapshot()
@@ -261,11 +271,11 @@ class BrowserEditorAccessibilityTest {
             assertEquals(TextRange(1), scene.textSelection()); assertEquals("1:1", field.selection)
             button.click(); toggle.click(); slider.focus(); slider.key("ArrowRight"); blocked.click(); locked.input("forbidden", 9, 9)
             running.readSnapshot()
-            assertEquals(1, app.clicks); assertTrue(app.checked.value); assertEquals(45f, app.level.value)
+            assertEquals(1, app.clicks); assertTrue(app.checked.value, "Accessibility switch Activate action did not change checked state"); assertEquals(45f, app.level.value)
             assertEquals("true", toggle.checked); assertEquals(45.0, slider.rangeValue)
             assertEquals(0, app.forbiddenEdits); assertEquals("Locked", locked.value)
             // Retain genuine SDK nodes across removal/close and send late events to their old listeners.
-            scene.focus("editor"); assertTrue(scene.requestKeyboard()); running.readSnapshot()
+            scene.focus("editor"); assertTrue(scene.requestKeyboard(), "requestKeyboard rejected editor; focused=" + scene.semantics().filter { it.focused }.map { it.key } + "; " + browserFocusState(root)); running.readSnapshot()
             val nativeEditor = editorNode(root)
             val retained = app.editing.value.text
             app.showEditor.value = false; running.readSnapshot()
