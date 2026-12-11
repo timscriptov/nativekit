@@ -28,7 +28,7 @@ class NativeHttpClientTest {
         assertEquals(setOf(expected),runtimes,"Mapped combined runtime differs from the verified source build")
     }
 
-    @Test fun nonAsciiByteStringHeaderRoundTripsAsExactBytes() = runBlocking {
+    @Test fun nonAsciiByteStringHeaderRoundTripsAsExactBytes() = runBlocking<Unit> {
         val client = client()
         val raw = "caf\u00c3\u00a9-\u00e4\u00bd\u00a0"
         try {
