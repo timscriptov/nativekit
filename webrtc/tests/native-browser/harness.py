@@ -633,7 +633,8 @@ def chrome_exit(code):
     return value
 
 
-def main():
+def main(overall_seconds=180):
+    require(isinstance(overall_seconds, int) and not isinstance(overall_seconds, bool) and 120 <= overall_seconds <= 600, "OverallDeadlineConfiguration")
     parser = argparse.ArgumentParser(description="Root-owned local-only native/Chrome interoperability gate")
     for key in ("native-runtime","native-sha256","resources-jar","resources-sha256","stage-directory","source-module","module-sha256","report"):
         parser.add_argument("--"+key,required=True)
@@ -673,7 +674,7 @@ def main():
                 "--disable-background-timer-throttling","--disable-renderer-backgrounding","--disable-features=WebRtcHideLocalIpsWithMdns",
                 "--user-data-dir="+profile.name,url],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,bufsize=0)
             chrome_stderr = ChromeStderr(browser.stderr)
-        deadline = time.monotonic()+180
+        deadline = time.monotonic()+overall_seconds
         while not coordinator.done.wait(.1):
             require(time.monotonic()<deadline,"OverallDeadline")
             if browser is not None:

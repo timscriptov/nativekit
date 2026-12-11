@@ -151,8 +151,52 @@ as an owned process using an owner-only temporary configuration with random cred
 loopback-only listener/relay and permitted peer, and an ephemeral local port range. It
 requires both peers to use relay-only ICE, and inspects Chrome's selected transport pair
 for relay candidates on both ends after initial connection and after ICE restart. The
-existing duplex media, fresh ICE credential, joined close, and reopen checks remain in
-force. It terminates and joins coturn; its transient configuration is removed. No TURN
-credential, candidate address or SDP is written to the report. Port collisions, missing
-coturn or relay statistics, and unavailable relay connectivity fail the gate. This is a
-source fixture and requires execution on the Linux host to establish runtime behavior.
+existing duplex media, retained-frame ownership, joined producer/signaling/runtime close,
+and second-round reopening checks remain in force.
+
+The first round now introduces actual selected-path loss before the existing SDK ICE restart:
+
+1. After phase-zero duplex decoding and complete candidate gathering, require a succeeded
+   selected pair whose local and remote candidates are both relay allocations in the owned
+   server's initial range. SIGSTOP only that private child and confirm its Linux stopped state.
+2. Drain decoded browser leases with `finally` release. After a two-second queue-drain grace,
+   require at least three continuous seconds of unchanged Chrome inbound audio **and** video
+   RTP byte/packet counters and independently unchanged Native decoded sample count and video
+   timestamp. Both Native and Browser PCM/RGBA producer counters must still advance. Decoder
+   concealment or an unchanged latest-image read alone cannot establish the browser traffic
+   stall. Failure to establish the observation within twelve seconds fails the scenario.
+3. Kill and join the stopped child, destroying its old allocations. Start a new owned coturn
+   on the same loopback listener with a **disjoint** reserved relay-port range, and confirm a
+   real transaction-matched STUN Binding success within five seconds. No firewall, public
+   server, network namespace, Internet route or unrelated process is changed.
+4. Execute the original SDK `restartIce`/offer/answer/trickle flow. Original candidate-count
+   growth and credential checks remain; additionally require fresh ICE **ufrag and password**
+   on both sides, compared only in memory. A succeeded post-restart selected pair must use
+   relay candidates on both ends in the new disjoint range, so old allocation/candidate reuse
+   cannot pass. This selected-pair wait is bounded by the existing thirty-second stage limit.
+5. The original distinct phase-one decoded tones and images must then pass in both directions;
+   a connection state, candidate count or stale decoded frame cannot establish media recovery.
+   The original retained-frame and cancellation/join/reopen assertions still run afterward.
+
+The per-run TURN authentication user/password stays unchanged because the SDK peer configuration
+is unchanged; fresh credentials here mean the actual ICE ufrag/password pair, not rotated TURN
+account credentials. The relay-specific browser orchestration is served from `relay_harness.py`
+using exact checked anchors in `browser.mjs`. It does not modify that file or the verified SDK
+module bytes; fixture source drift fails rather than silently dropping the loss phase. A strict
+coordinator state machine requires the stopped-traffic, fresh-allocation, fresh-credential,
+selected-relay-pair and resumed-decoded-media observations before success.
+
+Relay runs use a bounded 240-second overall deadline for both rounds under the shared CPU budget.
+Other fixtures retain their 180-second default; native jobs and individual thirty-second media/
+connection stages keep their existing deadlines. Coturn termination/reaping has a five-second
+join, escalates to KILL with a second five-second join, and makes any cleanup failure fail the
+run. A stopped child is killed directly, including on coordinator/initialization failure, so it
+cannot remain suspended after cancellation. Both owned configurations are removed after process
+join. No TURN/ICE credential, candidate address/port, SDP, raw stats or process output is printed
+or persisted. The report adds only fixed booleans, bounded quiet durations and selected-pair counts.
+Port collisions, missing coturn/stats, a failed STUN readiness exchange, continued media traffic,
+missing fresh relay candidates, failed recovery and timeouts all fail; none are skips.
+
+This new loss/recovery phase is source-only and has **not** been executed by its author. The prior
+explicit-restart relay result does not prove this outage phase; root must run the full fixture
+against its actual fresh pinned runtime/JAR and inspect the new `relayLossRecovery` report.
