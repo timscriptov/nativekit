@@ -141,6 +141,9 @@ def download(package, base, directory):
                     '--max-time', '180', '--max-filesize', str(package['size']),
                     '--output', str(archive), base + package['filename']], check=True)
     prereq.verify_archive(archive, package)
+    # The containing directory is root-owned; make the verified file readable
+    # by APT's _apt sandbox even when sudo inherited a restrictive umask.
+    archive.chmod(0o644)
     return archive
 
 

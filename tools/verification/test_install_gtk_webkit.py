@@ -35,7 +35,8 @@ class InstallerPreflightTest(unittest.TestCase):
     def test_download_uses_ipv4_https_and_validates_the_archive(self):
         package = {'filename': 'pool/example/package.deb', 'size': 123}
         with patch.object(module.subprocess, 'run') as command, \
-             patch.object(module.prereq, 'verify_archive') as verify:
+             patch.object(module.prereq, 'verify_archive') as verify, \
+             patch.object(pathlib.Path, 'chmod') as chmod:
             archive = module.download(package, 'https://archive.ubuntu.com/ubuntu/', pathlib.Path('/tmp/private'))
             args = command.call_args.args[0]
             self.assertIn('-4', args)
@@ -43,6 +44,7 @@ class InstallerPreflightTest(unittest.TestCase):
             self.assertEqual(args[args.index('--proto-redir') + 1], '=https')
             self.assertEqual(args[args.index('--max-filesize') + 1], '123')
             verify.assert_called_once_with(archive, package)
+            chmod.assert_called_once_with(0o644)
 
     def test_failed_placement_aborts_before_any_apt_operation(self):
         fake_lock = SimpleNamespace(st_mode=stat.S_IFREG | 0o644, st_uid=1000)
