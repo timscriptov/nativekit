@@ -21,7 +21,7 @@ kotlin {
     }
 }
 
-// Real public runtime suites are opt-in and fail if either expected test is missing/skipped.
+// Real public runtime suites are opt-in and fail if any required test is missing/skipped.
 val rtcNativeGate = providers.gradleProperty("webrtcNativeTests").orNull == "true"
 val rtcBrowserGate = providers.gradleProperty("webrtcBrowserTests").orNull == "true"
 fun rtcSha(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
@@ -34,7 +34,8 @@ fun verifyRtcReport(taskName: String) {
     val execution = tasks.named(taskName).get().state
     check(execution.executed && !execution.skipped && execution.failure == null) { "WebRTC gate requires a fresh executed test task; cached, skipped or excluded suites are not success" }
     val directory = layout.buildDirectory.dir("test-results/$taskName").get().asFile
-    val expected = setOf("sdpIcePcmRgbaRestartAndJoinedClose", "parentCancellationStopsLiveMediaAndFreshRuntimeReopens")
+    val expected = setOf("sdpIcePcmRgbaRestartAndJoinedClose", "parentCancellationStopsLiveMediaAndFreshRuntimeReopens",
+        "decodedReceiveModeCreatesReceiveOnlyOfferWithinBackendCodecs", "rtpReceiveModePreservesOfferOrIsTypedUnavailable")
     val found = mutableSetOf<String>()
     val parser = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
         setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
@@ -53,7 +54,7 @@ fun verifyRtcReport(taskName: String) {
             found += name
         }
     }
-    check(found == expected) { "WebRTC runtime gate did not execute both required conformance cases ($taskName); stale, empty or filtered reports are not success" }
+    check(found == expected) { "WebRTC runtime gate did not execute all required conformance cases ($taskName); stale, empty or filtered reports are not success" }
 }
 if (rtcNativeGate) {
     check(kotlin.targets.findByName("linuxX64") != null) { "webrtcNativeTests requires the linuxX64 target" }

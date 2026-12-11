@@ -154,7 +154,7 @@ class WebRtcRuntimeConformanceTest {
             verifyWebRtcGateEnvironment()
             val backgroundFailure = MutableStateFlow<String?>(null)
             val owner = gateOwner(backgroundFailure)
-            val runtime = openGateRuntime(owner, options())
+            val runtime = openGateRuntime(owner, options().copy(maximumPeers = 1))
             var peer: WebRtcPeer? = null
             try {
                 assertTrue(webRtcGateBackendMatches(runtime.capabilities.backend), "Gate selected the wrong backend")

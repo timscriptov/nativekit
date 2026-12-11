@@ -139,7 +139,7 @@ if (rendererGateEnabled && kotlin.targets.findByName("wasmJs") != null) {
 }
 tasks.register("verifyRendererBrowserRuntime") {
     group = "verification"
-    description = "Requires current-source Renderer resources, served-byte proof, and all nine browser runtime cases"
+    description = "Requires current-source Renderer resources, served-byte proof, and all required browser runtime cases"
     if (rendererGateEnabled && kotlin.targets.findByName("wasmJs") != null) dependsOn("wasmJsBrowserTest")
     doLast {
         check(rendererGateEnabled && kotlin.targets.findByName("wasmJs") != null) { "Enable -PwgpuRuntimeTests=true and the wasmJs target; supply CHROME_BIN" }
