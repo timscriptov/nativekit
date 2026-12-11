@@ -6,8 +6,9 @@ import kotlin.test.*
 
 class NativeProcessMemoryTest {
     @Test fun builtinSamplesOnlyThisProcessIncludingOffTheUiThread() = runTest {
-        val snapshots = withTimeout(5000) {
-            withContext(Dispatchers.Default) { List(4) { async { List(4) { ProcessMemory.sample() } } }.awaitAll().flatten() }
+        // The OS queries and their deadline both use the real worker dispatcher.
+        val snapshots = withContext(Dispatchers.Default) {
+            withTimeout(5000) { List(4) { async { List(4) { ProcessMemory.sample() } } }.awaitAll().flatten() }
         }
         assertEquals(16, snapshots.size)
         for (snapshot in snapshots) {
