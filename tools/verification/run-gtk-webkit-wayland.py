@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the two real GTK/WebKit C ABI tests on an owned headless Weston."""
+"""Run real Wayland GTK/WebKit C ABI tests on an owned X11-hosted Weston."""
 import argparse
 import fcntl
 import contextlib
@@ -109,6 +109,15 @@ def stop_group(process):
     except ProcessLookupError: pass
 
 
+def validate_parent_display(value):
+    # Only an explicitly selected local Unix X11 display can host Weston.
+    match = re.fullmatch(r':([0-9]{1,5})(?:\.[0-9]{1,3})?', value)
+    if match is None: raise RuntimeError('Weston parent DISPLAY must be a local :N or :N.screen')
+    socket_path = pathlib.Path('/tmp/.X11-unix') / ('X' + str(int(match.group(1))))
+    if not socket_path.is_socket(): raise RuntimeError('Weston parent X11 Unix socket is unavailable')
+    return value
+
+
 def create_runtime():
     # The canonical runner may inherit a very long TMPDIR; Wayland Unix
     # socket paths must fit sockaddr_un. This directory holds only small
@@ -155,6 +164,7 @@ def main():
     for option in ('helper-sha256', 'webview-test-sha256', 'gtk-test-sha256', 'weston-sha256'):
         parser.add_argument('--' + option, required=True)
     parser.add_argument('--built-not-before', type=float, required=True)
+    parser.add_argument('--parent-display', required=True, help='Local Unix X11 display for Weston only')
     args = parser.parse_args()
     if not args.report.is_absolute(): raise RuntimeError('Gate report path must be absolute')
     report = args.report
@@ -162,7 +172,7 @@ def main():
     if report.exists() or report.is_symlink() or any(p.exists() or p.is_symlink() for p in paths.values()):
         raise RuntimeError('Gate report paths must be fresh')
     report.parent.mkdir(parents=True, exist_ok=True)
-    record = {'status': 'failed', 'backend': 'headless Weston/pixman', 'scope': 'nested Wayland; not physical DRM/GPU', 'tests': [], 'started': time.time()}
+    record = {'status': 'failed', 'backend': 'X11-hosted Weston/pixman', 'scope': 'real Wayland clients; not physical DRM/GPU', 'tests': [], 'started': time.time()}
     weston = ctest = weston_log = ctest_log = runtime_dir = None
     interrupted = {}
     def interrupt(number, _frame): raise InterruptedError('Signal ' + str(number))
@@ -192,13 +202,14 @@ def main():
         runtime = runtime_dir.name
         os.chmod(runtime, 0o700)
         env = wayland_environment(runtime, build, os.environ)
+        parent_env = dict(env, DISPLAY=validate_parent_display(args.parent_display))
         for name in ('webview', 'gtk'):
             probe = subprocess.run(['ldd', str(binaries[name][0])], env=env, text=True, capture_output=True, timeout=15, check=True)
             match = re.search(r'^\s*libnativekit_webview\.so\s*=>\s*(.*?)\s+\(0x[0-9a-fA-F]+\)', probe.stdout, re.M)
             if 'not found' in probe.stdout or not match or pathlib.Path(match.group(1)).resolve() != binaries['helper'][0].resolve():
                 raise RuntimeError('C ABI test is not linked to the pinned fresh helper')
-        weston = subprocess.Popen([str(args.weston), '--backend=headless', '--renderer=pixman',
-            '--socket=nativekit-gate', '--idle-time=0', '--no-config'], env=env, stdin=subprocess.DEVNULL,
+        weston = subprocess.Popen([str(args.weston), '--backend=x11', '--renderer=pixman',
+            '--socket=nativekit-gate', '--idle-time=0', '--no-config'], env=parent_env, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         weston_log = Capture(weston, paths['weston']); wait_socket(weston, pathlib.Path(runtime) / 'nativekit-gate')
         ctest = subprocess.Popen(['ctest', '--test-dir', str(build), '--output-on-failure', '--output-junit', str(paths['junit']),
