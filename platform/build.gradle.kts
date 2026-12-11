@@ -471,7 +471,7 @@ kotlin {
 val browserHostGateEnabled = providers.gradleProperty("browserHostTests").orNull == "true"
 tasks.register("verifyBrowserHostRuntime") {
     group = "verification"
-    description = "Requires fresh RHI/Text/Image/font resources, served-byte proof, and all 30 browser host cases"
+    description = "Requires fresh RHI/Text/Image/font resources, served-byte proof, and all 31 browser host cases"
     if (browserHostGateEnabled && kotlin.targets.findByName("wasmJs") != null) dependsOn("wasmJsBrowserTest")
     doLast {
         check(browserHostGateEnabled && kotlin.targets.findByName("wasmJs") != null) { "Enable -PbrowserHostTests=true and wasmJs; supply CHROME_BIN and current source producer tools" }
@@ -492,10 +492,11 @@ tasks.register("verifyBrowserHostRuntime") {
                 "sdkOwnsRenderingPointerTextResizeAndShutdown", "removingTheMountDisposesJobsAndReleasesItsReservation",
                 "createFailureClosesThePartialOwnerAndAllowsReopening", "cancellingFontStartupAbortsFetchesAndReleasesTheMount",
                 "lostWebGlSurfaceReopensWithoutRecreatingApplicationState", "fullPageWindowFitsTheVisualViewportWhenTheKeyboardChangesIt",
-                "failedApplicationShutdownIsReportedAndStillReleasesTheMount", "embeddedWindowsHaveIndependentInputFocus"),
+                "failedApplicationShutdownIsReportedAndStillReleasesTheMount", "embeddedWindowsHaveIndependentInputFocus",
+                "observedHostFrameFollowsPrepareDrawAndPresent"),
             "BrowserHostSourceAssetsTest" to setOf("freshSourceAssets"))
         val expected = required.flatMap { (owner, names) -> names.map { "$owner.$it" } }.toSet()
-        check(expected.size == 30) { "Update the explicit browser host runtime ledger when changing its source set" }
+        check(expected.size == 31) { "Update the explicit browser host runtime ledger when changing its source set" }
         val found = mutableSetOf<String>()
         val parser = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
             setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
