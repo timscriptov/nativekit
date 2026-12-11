@@ -35,10 +35,23 @@ int main(){
     assert(nk_webview_abi_version()==1);
     nk_gtk_probe probe{};if(nk_gtk_host_probe(&probe)!=0){std::fprintf(stderr,"GTK prerequisites: %s\n",nk_gtk_host_last_error());return 77;}
     assert(probe.abi_version==1&&probe.gtk_ready&&probe.webkit_ready&&probe.renderer_native&&probe.overlay_native);
-    auto host=nk_gtk_host_create("NativeKit GTK system surface integration",640,480,1);assert(host);assert(nk_gtk_host_realize(host)==0);
+    auto host=nk_gtk_host_create("NativeKit GTK system surface integration",640,480,0);assert(host);assert(nk_gtk_host_realize(host)==0);
     nk_gtk_surface surface{};assert(nk_gtk_host_renderer_acquire(host,&surface)==0);assert(surface.display&&surface.window&&surface.generation);
     assert(nk_gtk_host_close(host)==NK_GTK_BUSY);
     nk_gtk_size size{};assert(nk_gtk_host_size(host,&size)==0);assert(size.drawable_width==size.logical_width*size.scale);assert(size.drawable_height==size.logical_height*size.scale);
+    // Match Kotlin startup: acquire native child handles while logically hidden, then show.
+    // Wayland is allowed to ignore a minimize request; visibility must not await a new state-bit event.
+    assert(nk_gtk_host_pump(host)>=0);assert(nk_gtk_host_size(host,&size)==0);assert(!size.visible);
+    assert(nk_gtk_host_set_visible(host,1)==0);
+    until(host,[&]{assert(nk_gtk_host_size(host,&size)==0);return size.visible!=0;});
+    assert(nk_gtk_host_set_visible(host,0)==0);
+    until(host,[&]{assert(nk_gtk_host_size(host,&size)==0);return size.visible==0;});
+    assert(nk_gtk_host_pump(host)>=0);
+    assert(nk_gtk_host_set_visible(host,1)==0);
+    until(host,[&]{assert(nk_gtk_host_size(host,&size)==0);return size.visible!=0;});
+    nk_gtk_surface reshown{};assert(nk_gtk_host_renderer_acquire(host,&reshown)==0);
+    assert(reshown.kind==surface.kind&&reshown.display==surface.display&&reshown.window==surface.window&&reshown.generation==surface.generation);
+    assert(nk_gtk_host_renderer_release(host,reshown.generation)==0);
     WebState state;auto view=nk_webview_create(NK_WEBVIEW_GTK,nk_gtk_host_webview_container(host),0,1,1,nullptr,navigation,webEvent,&state);assert(view);
     nk_webview_bounds(view,-10,20,400,300);nk_webview_clip(view,20,20,200,120,1);nk_webview_visible(view,1);
     nk_webview_load_html(view,"<!doctype html><title>real native overlay</title><input id='field'><p>clipped WebKit</p>",nullptr);

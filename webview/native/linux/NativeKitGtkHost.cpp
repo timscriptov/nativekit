@@ -91,7 +91,7 @@ struct nk_gtk_host {
     GdkWindow *rendererWindow=nullptr,*overlayWindow=nullptr,*parentWindow=nullptr;
     uintptr_t rendererNative=0,overlayNative=0;bool frameSurfacesRegistered=false;
     uint32_t surfaceKind=0;uint64_t generation=1;unsigned leases=0;
-    bool realized=false,realizationAttempted=false,surfaceValid=false,requestedVisible=true,actualVisible=false,focused=false,rendererFocused=false,probing=false,resetting=false;
+    bool realized=false,realizationAttempted=false,surfaceValid=false,requestedVisible=true,focused=false,rendererFocused=false,probing=false,resetting=false;
     nk_gtk_size lastSize{};
     std::deque<Event> events;size_t queuedText=0;bool closeRequested=false;
     std::unordered_set<guint16> keys;
@@ -166,7 +166,13 @@ void readSize(nk_gtk_host *host,nk_gtk_size &size){
     size.logical_width=std::max(1,allocation.width);size.logical_height=std::max(1,allocation.height);
     size.scale=std::max(1,gtk_widget_get_scale_factor(host->renderer));
     size.drawable_width=size.logical_width*size.scale;size.drawable_height=size.logical_height*size.scale;
-    size.visible=host->actualVisible;size.focused=host->focused;
+    // A show request need not produce a new window-state event (notably when a Wayland
+    // compositor ignored the preceding minimize). Sample current GTK/GDK mapping instead of
+    // retaining a false visibility latch from hidden realization. Focus is independent.
+    auto window=gtk_widget_get_window(host->window);
+    size.visible=host->requestedVisible&&gtk_widget_get_visible(host->window)&&gtk_widget_get_mapped(host->window)&&
+        window&&!gdk_window_is_destroyed(window)&&!(gdk_window_get_state(window)&(GDK_WINDOW_STATE_ICONIFIED|GDK_WINDOW_STATE_WITHDRAWN));
+    size.focused=host->focused;
 #ifdef GDK_WINDOWING_X11
     if(GDK_IS_X11_DISPLAY(gtk_widget_get_display(host->window))){size.origin_known=gdk_window_get_origin(gtk_widget_get_window(host->window),&size.origin_x,&size.origin_y);}
 #endif
@@ -184,9 +190,8 @@ gboolean windowFocus(GtkWidget *,GdkEventFocus *input,gpointer data){
     if(!input->in){host->keys.clear();host->contacts.clear();Event reset;reset.value.type=NK_GTK_EVENT_RESET;host->enqueue(std::move(reset));imeFocus(host,false);}
     else if(host->rendererFocused)imeFocus(host,true);return FALSE;
 }
-gboolean windowState(GtkWidget *,GdkEventWindowState *input,gpointer data){
-    auto host=static_cast<nk_gtk_host *>(data);host->actualVisible=host->requestedVisible&&!(input->new_window_state&(GDK_WINDOW_STATE_ICONIFIED|GDK_WINDOW_STATE_WITHDRAWN));
-    sizeChanged(nullptr,nullptr,host);return FALSE;
+gboolean windowState(GtkWidget *,GdkEventWindowState *,gpointer data){
+    sizeChanged(nullptr,nullptr,data);return FALSE;
 }
 gboolean rendererFocus(GtkWidget *,GdkEventFocus *input,gpointer data){
     auto host=static_cast<nk_gtk_host *>(data);host->rendererFocused=input->in;
@@ -354,7 +359,7 @@ int nk_gtk_host_realize(nk_gtk_host *host){
     host->parentWindow=parent;if(parent)g_object_ref(parent);
     if(!host->rendererWindow||!host->overlayWindow||host->rendererWindow==parent||host->overlayWindow==parent||host->rendererWindow==host->overlayWindow||
         !gdk_window_ensure_native(host->rendererWindow)||!gdk_window_ensure_native(host->overlayWindow))return fail(NK_GTK_UNAVAILABLE,"GTK did not create distinct native renderer and overlay children");
-    host->realized=true;host->surfaceValid=true;host->actualVisible=host->requestedVisible;
+    host->realized=true;host->surfaceValid=true;
     gdk_window_set_opaque_region(host->overlayWindow,nullptr);
 #ifdef GDK_WINDOWING_X11
     if(host->surfaceKind==NK_GTK_SURFACE_X11)gdk_window_raise(host->overlayWindow);
@@ -403,7 +408,7 @@ int nk_gtk_host_pump(nk_gtk_host *host){
     return count;
 }
 int nk_gtk_host_set_title(nk_gtk_host *host,const char *title){if(!host)return NK_GTK_INVALID;int status=host->check();if(status)return status;gtk_window_set_title(GTK_WINDOW(host->window),title?title:"");return 0;}
-int nk_gtk_host_set_visible(nk_gtk_host *host,int visible){if(!host)return NK_GTK_INVALID;int status=host->check();if(status)return status;host->requestedVisible=visible;if(!visible)host->actualVisible=false;if(host->realized){if(visible){gtk_window_deiconify(GTK_WINDOW(host->window));gtk_window_present(GTK_WINDOW(host->window));}else gtk_window_iconify(GTK_WINDOW(host->window));}return 0;}
+int nk_gtk_host_set_visible(nk_gtk_host *host,int visible){if(!host)return NK_GTK_INVALID;int status=host->check();if(status)return status;host->requestedVisible=visible;if(host->realized){if(visible){gtk_window_deiconify(GTK_WINDOW(host->window));gtk_window_present(GTK_WINDOW(host->window));}else gtk_window_iconify(GTK_WINDOW(host->window));}return 0;}
 int nk_gtk_host_set_fullscreen(nk_gtk_host *host,int fullscreen){if(!host)return NK_GTK_INVALID;int status=host->check();if(status)return status;if(fullscreen)gtk_window_fullscreen(GTK_WINDOW(host->window));else gtk_window_unfullscreen(GTK_WINDOW(host->window));return 0;}
 int nk_gtk_host_set_cursor(nk_gtk_host *host,const char *name){if(!host)return NK_GTK_INVALID;int status=host->check();if(status)return status;if(!host->rendererWindow)return NK_GTK_NOT_READY;auto cursor=name?gdk_cursor_new_from_name(gtk_widget_get_display(host->window),name):nullptr;gdk_window_set_cursor(host->rendererWindow,cursor);if(cursor)g_object_unref(cursor);return 0;}
 int nk_gtk_host_focus_renderer(nk_gtk_host *host){if(!host)return NK_GTK_INVALID;int status=host->check();if(status)return status;gtk_widget_grab_focus(host->renderer);return 0;}
