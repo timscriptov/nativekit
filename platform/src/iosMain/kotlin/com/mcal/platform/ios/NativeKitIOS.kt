@@ -168,16 +168,18 @@ public class IOSWindowController private constructor(private val application: Na
         val insets = content.safeAreaInsets.useContents {
             UiInsets(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
         }
-        ui.prepare(w / density, h / density, insets)
-        val originInWindow = content.convertPoint(CGPointMake(0.0, 0.0), toView = null)
-        val originOnScreen = content.window?.convertPoint(originInWindow, toWindow = null) ?: originInWindow
-        originOnScreen.useContents {
-            accessibility?.setWindowMetrics(UiRect(x.toFloat(), y.toFloat(), w / density, h / density), 1f, active && visible,
-                screenOriginKnown = content.window != null)
+        ui.withHostFrame {
+            ui.prepare(w / density, h / density, insets)
+            val originInWindow = content.convertPoint(CGPointMake(0.0, 0.0), toView = null)
+            val originOnScreen = content.window?.convertPoint(originInWindow, toWindow = null) ?: originInWindow
+            originOnScreen.useContents {
+                accessibility?.setWindowMetrics(UiRect(x.toFloat(), y.toFloat(), w / density, h / density), 1f, active && visible,
+                    screenOriginKnown = content.window != null)
+            }
+            accessibility?.update(ui.semantics(), ui::performAccessibilityAction)
+            ui.draw(GraphicsCanvas(device.beginFrame(ui.theme.colors.surface), { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), seconds)
+            device.present()
         }
-        accessibility?.update(ui.semantics(), ui::performAccessibilityAction)
-        ui.draw(GraphicsCanvas(device.beginFrame(ui.theme.colors.surface), { window?.resolveImage(it) }, ui.theme.colors.surfaceContainer), seconds)
-        device.present()
     }
     internal fun touch(touch: UITouch, action: PointerAction) {
         if (closed || !focused) return
