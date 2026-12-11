@@ -189,7 +189,25 @@ async fn prefer_decoded_codec(transceiver: &RTCRtpTransceiver) -> Result<()> {
     };
     let sender = transceiver.sender().await;
     let mut codecs = sender.get_parameters().await.rtp_parameters.codecs;
-    codecs.retain(|codec| codec.capability.mime_type.eq_ignore_ascii_case(mime));
+    codecs.retain(|codec| {
+        if !codec.capability.mime_type.eq_ignore_ascii_case(mime) {
+            return false;
+        }
+        if transceiver.kind() != RTPCodecType::Video {
+            return true;
+        }
+        // The SDK encoder is OpenH264 Baseline and its RTP packetizer can
+        // emit FU-A, which requires non-interleaved packetization mode 1.
+        // Do not advertise mode 0 or a High-profile format for this sender.
+        let parameters = &codec.capability.sdp_fmtp_line;
+        let value = |name: &str| parameters.split(';').filter_map(|part| part.trim().split_once('='))
+            .find_map(|(key, value)| key.trim().eq_ignore_ascii_case(name).then_some(value.trim()));
+        let Some(profile) = value("profile-level-id") else { return false };
+        value("packetization-mode") == Some("1")
+            && profile.len() == 6
+            && profile.bytes().all(|c| c.is_ascii_hexdigit())
+            && (profile[..4].eq_ignore_ascii_case("4200") || profile[..4].eq_ignore_ascii_case("42e0"))
+    });
     if codecs.is_empty() {
         return Err(failure("Unavailable", "No compatible decoded media codec"));
     }

@@ -187,6 +187,9 @@ fn assert_decoded_offer_codecs(description: &Value) {
         }
     }
     assert!(audio && video && opus_parameters && h264_packetization_one, "Decoded codec offer is incomplete");
+    for section in sdp.split("\nm=").skip(1).filter_map(|s| s.strip_prefix("video ")) {
+        assert_h264_section(section);
+    }
 }
 
 fn video_section_for_track<'a>(offer: &'a Value, track: &str) -> &'a str {
@@ -210,11 +213,25 @@ fn video_section_for_mid<'a>(offer: &'a Value, mid: &str) -> &'a str {
 }
 fn assert_h264_section(section: &str) {
     let codecs: Vec<_> = section.lines().filter_map(|line| {
-        line.strip_prefix("a=rtpmap:")?.split_whitespace().nth(1)
+        let mut fields = line.strip_prefix("a=rtpmap:")?.split_whitespace();
+        Some((fields.next()?, fields.next()?))
     }).collect();
-    assert!(!codecs.is_empty() && codecs.iter().all(|codec| codec.eq_ignore_ascii_case("H264/90000")), "Raw video m-line advertised an unsupported codec");
-    assert!(section.lines().any(|line| line.starts_with("a=fmtp:") && line.contains("packetization-mode=1") && line.contains("profile-level-id=")), "H264 packetization/profile parameters disappeared");
+    assert!(!codecs.is_empty() && codecs.iter().all(|(_,codec)| codec.eq_ignore_ascii_case("H264/90000")), "Raw video m-line advertised an unsupported codec");
+    for (payload, _) in codecs {
+        let prefix = format!("a=fmtp:{payload} ");
+        let fmtp = section.lines().find_map(|line| line.strip_prefix(&prefix)).expect("H264 payload has no fmtp");
+        assert_supported_h264_fmtp(fmtp);
+    }
     assert!(section.lines().any(|line| line.starts_with("a=rtcp-fb:") && line.contains("nack")), "H264 feedback disappeared");
+}
+fn assert_supported_h264_fmtp(fmtp: &str) {
+    let parameters: Vec<_> = fmtp.split(';').filter_map(|part| part.trim().split_once('='))
+        .map(|(key,value)| (key.trim(), value.trim())).collect();
+    assert!(parameters.iter().any(|(key,value)| key.eq_ignore_ascii_case("packetization-mode") && *value == "1"), "H264 payload must use packetization mode 1");
+    let profile = parameters.iter().find(|(key,_)| key.eq_ignore_ascii_case("profile-level-id"))
+        .map(|(_,value)| *value).expect("H264 payload has no profile");
+    assert!(profile.len() == 6 && profile.bytes().all(|c| c.is_ascii_hexdigit()) &&
+        (profile[..4].eq_ignore_ascii_case("4200") || profile[..4].eq_ignore_ascii_case("42e0")), "H264 payload profile is not supported by the raw encoder");
 }
 async fn negotiate_codec_offer(runtime: u64, sender: u64, offer: &Value) {
     let receiver = ffi_request(runtime, json!({"op":"peer","configuration":{"iceServers":[],"relayOnly":false}})).await["id"].as_u64().unwrap();
@@ -224,12 +241,11 @@ async fn negotiate_codec_offer(runtime: u64, sender: u64, offer: &Value) {
     ffi_request(runtime, json!({"op":"localDescription","peer":receiver,"description":answer})).await;
     ffi_request(runtime, json!({"op":"remoteDescription","peer":sender,"description":answer})).await;
 }
-async fn negotiated_sender_codecs(runtime: u64, peer: u64, track: &str) -> Vec<String> {
+async fn negotiated_sender_codecs(runtime: u64, peer: u64, track: &str) -> Vec<webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecParameters> {
     let owner = owner(runtime).unwrap();
     let peer = owner.peer(peer).await.unwrap();
     let sender = peer.locals.lock().await.get(track).unwrap().sender.clone();
-    sender.get_parameters().await.rtp_parameters.codecs.into_iter()
-        .map(|codec| codec.capability.mime_type.to_ascii_lowercase()).collect()
+    sender.get_parameters().await.rtp_parameters.codecs
 }
 
 #[tokio::test]
@@ -266,7 +282,7 @@ async fn encoded_vp8_passthrough_remains_available_in_offers() {
         "Encoded VP8 offer disappeared after removing a raw track"
     );
     negotiate_codec_offer(runtime, peer, &offer).await;
-    assert!(negotiated_sender_codecs(runtime, peer, &encoded).await.iter().any(|codec| codec == "video/vp8"), "Negotiated encoded sender lost VP8");
+    assert!(negotiated_sender_codecs(runtime, peer, &encoded).await.iter().any(|codec| codec.capability.mime_type.eq_ignore_ascii_case("video/vp8")), "Negotiated encoded sender lost VP8");
     job_value(nk_webrtc_close(runtime)).await;
 }
 
@@ -287,7 +303,8 @@ async fn raw_h264_offer_remains_filtered_after_encoded_vp8_removal() {
     assert!(video_section_for_mid(&offer, &encoded_mid).lines().any(|line| line.to_ascii_lowercase().contains(" vp8/90000")), "Encoded recvonly m-line lost VP8");
     negotiate_codec_offer(runtime, peer, &offer).await;
     let codecs = negotiated_sender_codecs(runtime, peer, &raw).await;
-    assert!(!codecs.is_empty() && codecs.iter().all(|codec| codec == "video/h264"), "Negotiated raw sender codec changed");
+    assert!(!codecs.is_empty() && codecs.iter().all(|codec| codec.capability.mime_type.eq_ignore_ascii_case("video/h264")), "Negotiated raw sender codec changed");
+    for codec in &codecs { assert_supported_h264_fmtp(&codec.capability.sdp_fmtp_line); }
     job_value(nk_webrtc_close(runtime)).await;
 }
 fn ffi_events(runtime: u64, peer: u64) -> Vec<Value> {
