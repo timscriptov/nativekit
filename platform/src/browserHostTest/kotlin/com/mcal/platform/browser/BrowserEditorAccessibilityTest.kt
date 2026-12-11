@@ -125,6 +125,7 @@ private external interface BrowserAccessibilityNode : JsAny {
     fun click()
     fun key(value: String)
     fun select(start: Int, end: Int)
+    fun echoSelection(start: Int, end: Int, direction: String)
     fun input(value: String, start: Int, end: Int)
 }
 private fun accessibilityNode(root: String, role: String, label: String): BrowserAccessibilityNode = js("""{
@@ -147,6 +148,12 @@ private fun accessibilityNode(root: String, role: String, label: String): Browse
         },click(){element.click();},
         key(value){element.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,cancelable:true,key:value}));},
         select(start,end){element.setSelectionRange(start,end);element.dispatchEvent(new Event('select',{bubbles:true}));},
+        echoSelection(start,end,direction){
+            const actualDirection=element.selectionStart===element.selectionEnd?'none':element.selectionDirection==='backward'?'backward':'forward';
+            if(element.selectionStart!==start||element.selectionEnd!==end||actualDirection!==direction)
+                throw new Error('SDK readonly DOM selection does not match the published scene range: '+element.selectionStart+':'+element.selectionEnd+' '+actualDirection+' vs '+start+':'+end+' '+direction);
+            element.dispatchEvent(new Event('select',{bubbles:true}));
+        },
         input(value,start,end){element.value=value;element.setSelectionRange(start,end);
             element.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:value}));}};
 }""")
@@ -293,9 +300,17 @@ class BrowserEditorAccessibilityTest {
             }
             // Model publication can queue select after the update guard clears. An event carrying
             // that already-published selection must not behave like a new user selection action.
-            locked.select(0, 0); running.readSnapshot()
-            assertTrue(field.focused, "Background readonly textarea selection stole DOM focus; " + browserFocusState(root))
-            assertTrue(scene.semantics().single { it.key == "editor" }.focused, "Background readonly textarea selection stole scene focus; " + browserFocusState(root))
+            val lockedSelection = assertNotNull(scene.semantics().single { it.key == "locked" }.selection)
+            assertEquals("${lockedSelection.min}:${lockedSelection.max}", locked.selection,
+                "Readonly DOM selection must match the published scene range before echo")
+            val lockedDirection = when {
+                lockedSelection.collapsed -> "none"
+                lockedSelection.start > lockedSelection.end -> "backward"
+                else -> "forward"
+            }
+            locked.echoSelection(lockedSelection.min, lockedSelection.max, lockedDirection); running.readSnapshot()
+            assertTrue(field.focused, "Readonly selection model echo $lockedSelection/$lockedDirection stole DOM focus; " + browserFocusState(root))
+            assertTrue(scene.semantics().single { it.key == "editor" }.focused, "Readonly selection model echo $lockedSelection/$lockedDirection stole scene focus; " + browserFocusState(root))
             field.select(1, 2); running.readSnapshot()
             assertEquals(TextRange(0, 2), scene.textSelection()); assertEquals("0:2", field.selection)
             field.input("x👨‍👩‍👧‍👦y سلام", 2, 2); running.readSnapshot()
