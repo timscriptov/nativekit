@@ -55,8 +55,16 @@ public final class NativeKitSecrets {
         return generator.generateKey();
     }
     private void syncDirectory(File directory) throws Exception {
-        java.io.FileDescriptor descriptor=android.system.Os.open(directory.getAbsolutePath(),android.system.OsConstants.O_RDONLY|android.system.OsConstants.O_DIRECTORY,0);
-        try { android.system.Os.fsync(descriptor); } finally { android.system.Os.close(descriptor); }
+        // Public Android SDK has no O_DIRECTORY. Avoid blocking on a substituted FIFO,
+        // reject a final symlink, then validate the opened fd rather than rechecking its path.
+        int flags=android.system.OsConstants.O_RDONLY|android.system.OsConstants.O_NONBLOCK
+            |android.system.OsConstants.O_NOFOLLOW|android.system.OsConstants.O_CLOEXEC;
+        java.io.FileDescriptor descriptor=android.system.Os.open(directory.getAbsolutePath(),flags,0);
+        try {
+            if(!android.system.OsConstants.S_ISDIR(android.system.Os.fstat(descriptor).st_mode))
+                throw new IOException("Secret storage path is not a directory");
+            android.system.Os.fsync(descriptor);
+        } finally { android.system.Os.close(descriptor); }
     }
     private File path(String app,String key) throws Exception {
         if(key==null || key.length()>256)throw new IllegalArgumentException();
