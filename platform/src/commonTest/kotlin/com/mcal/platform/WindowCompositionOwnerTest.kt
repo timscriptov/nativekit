@@ -1,3 +1,5 @@
+@file:OptIn(com.mcal.webview.WebViewHostApi::class)
+
 package com.mcal.platform
 
 import com.mcal.capture.CaptureOwner

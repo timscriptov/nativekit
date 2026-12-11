@@ -167,7 +167,7 @@ class WebRtcRuntimeConformanceTest {
                     assertTrue(track.local)
                     val offer = rtpPeer.createOffer()
                     assertEquals(WebRtcDescriptionType.Offer, offer.type)
-                    assertContains(videoCodecs(offer), WebRtcCodec.VP8, "RTP receive mode must not force a decoded H264-only offer")
+                    assertContains(videoCodecNames(offer), "vp8", "RTP receive mode must not force a decoded H264-only offer")
                 } else {
                     assertFalse(WebRtcReceiveMode.Rtp in runtime.capabilities.receiveModes)
                     assertEquals(
@@ -219,7 +219,7 @@ private fun mediaSection(sdp: String, kind: String): List<String> {
     return lines.subList(start, end)
 }
 
-private fun videoCodecs(description: WebRtcDescription): Set<WebRtcCodec> {
+private fun videoCodecNames(description: WebRtcDescription): Set<String> {
     val section = mediaSection(description.sdp, "video")
     if (section.isEmpty()) throw AssertionError("Offer omitted the video media section")
     val payloads = section.first().split(Regex("\\s+")).drop(3).toSet()
@@ -232,8 +232,12 @@ private fun videoCodecs(description: WebRtcDescription): Set<WebRtcCodec> {
         name.takeUnless { it in auxiliary }
     }.toSet()
     if (primaryNames.isEmpty()) throw AssertionError("Offer omitted active video codec mappings")
+    return primaryNames
+}
+
+private fun videoCodecs(description: WebRtcDescription): Set<WebRtcCodec> {
     val codecs = linkedSetOf<WebRtcCodec>()
-    for (name in primaryNames) {
+    for (name in videoCodecNames(description)) {
         val codec = WebRtcCodec.entries.firstOrNull { it.mimeType.substringAfter('/').equals(name, ignoreCase = true) }
             ?: throw AssertionError("Offer included unsupported video codec: $name")
         if (codec == WebRtcCodec.Opus) throw AssertionError("Video offer included an audio codec")
