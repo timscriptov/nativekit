@@ -26,6 +26,8 @@ abstract class BuildRendererBrowserResources : DefaultTask() {
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val rendererSources: ConfigurableFileCollection
     @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val modulesDirectory: DirectoryProperty
     @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val rustNotices: DirectoryProperty
+    @get:Internal abstract val registryNotices: DirectoryProperty
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val registryNoticeSources: ConfigurableFileCollection
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val sdkLicense: RegularFileProperty
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val recipe: RegularFileProperty
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val moduleRecipe: RegularFileProperty
@@ -149,6 +151,8 @@ abstract class BuildRendererBrowserResources : DefaultTask() {
         check(sha(tar) == checksum) { "Registry archive changed during notice staging: $name-$version" }
         val archivedManifest = File(temporaryDir,"notice-manifests/$name-$version.toml").also { it.parentFile.mkdirs() }
         archivedManifest.delete()
+        val archivedVcs = File(temporaryDir,"notice-manifests/$name-$version.vcs.json")
+        archivedVcs.delete()
         var manifestFound = false
         var expandedBytes = 0L; var entries = 0
         archives.tarTree(tar).visit {
@@ -158,6 +162,10 @@ abstract class BuildRendererBrowserResources : DefaultTask() {
                 if (relativePath.pathString == "$name-$version/Cargo.toml") {
                     check(!manifestFound && size in 1..1024L*1024) { "Missing/duplicate/oversize normalized registry manifest: $name-$version" }
                     copyTo(archivedManifest); manifestFound = true
+                }
+                if (relativePath.pathString == "$name-$version/.cargo_vcs_info.json") {
+                    check(!archivedVcs.exists() && size in 1..65536) { "Invalid registry VCS identity: $name-$version" }
+                    copyTo(archivedVcs)
                 }
             }
         }
@@ -199,7 +207,41 @@ abstract class BuildRendererBrowserResources : DefaultTask() {
                 }
             }
         }
-        check(hashes.isNotEmpty() && primary) { "Full locked license payload missing: $name-$version ($checksum); upstream evidence required before packaging" }
+        if (!primary) {
+            // Some published crates omit workspace-root licenses. Require exact upstream
+            // bytes pinned to the VCS identity inside the checksum-verified crate.
+            val supplied = File(registryNotices.get().asFile,"$name-$version")
+            val provenance = File(supplied,"provenance.json")
+            check(provenance.isFile && provenance.length() in 1..65536 && archivedVcs.isFile) {
+                "Full locked license payload missing: $name-$version ($checksum); upstream evidence required before packaging"
+            }
+            val proof = JsonSlurper().parse(provenance) as Map<*,*>
+            val vcs = JsonSlurper().parse(archivedVcs) as Map<*,*>
+            val commit = (vcs["git"] as? Map<*,*>)?.get("sha1") as? String
+            check(proof["crate"] == name && proof["version"] == version && proof["licenseExpression"] == license &&
+                proof["registryChecksum"] == checksum && commit?.matches(Regex("[0-9a-f]{40}")) == true &&
+                proof["vcsCommit"] == commit && (proof["upstreamUrl"] as? String)?.startsWith("https://") == true) {
+                "Upstream license provenance differs from locked crate: $name-$version"
+            }
+            val suppliedFiles = proof["files"] as? Map<*,*> ?: error("Missing upstream license inventory: $name-$version")
+            check(suppliedFiles.isNotEmpty() && suppliedFiles.size <= 256) { "Invalid upstream license inventory: $name-$version" }
+            for ((path, expected) in suppliedFiles) {
+                check(path is String && expected is String && expected.matches(Regex("[0-9a-f]{64}"))) { "Invalid upstream notice path/hash" }
+                val relative = safePath(path)
+                val file = File(supplied,relative)
+                check(!Files.isSymbolicLink(file.toPath()) && file.canonicalFile.toPath().startsWith(supplied.canonicalFile.toPath()) &&
+                    file.isFile && file.length() in 1..8L*1024*1024 && file.length() <= maximumTree-bytes && sha(file) == expected) {
+                    "Upstream notice payload differs from provenance: $name-$version/$relative"
+                }
+                val output = File(destination,relative).also { it.parentFile.mkdirs() }
+                check(!output.exists()) { "Duplicate upstream notice path: $name-$version/$relative" }
+                file.copyTo(output); hashes[relative] = expected; bytes += file.length()
+                val leaf = file.name.uppercase()
+                if (leaf.startsWith("LICENSE") || leaf.startsWith("LICENCE") || leaf.startsWith("COPYING") || relative == licenseFile) primary = true
+            }
+            provenance.copyTo(File(destination,"provenance.json")); hashes["provenance.json"] = sha(provenance)
+        }
+        check(hashes.isNotEmpty() && primary) { "Full locked license payload missing: $name-$version ($checksum)" }
         return mapOf("name" to name, "version" to version, "license" to license, "licenseFile" to licenseFile, "registry" to source,
             "manifestSha256" to sha(archivedManifest), "registryChecksum" to checksum, "source" to "https://crates.io/api/v1/crates/$name/$version/download", "files" to hashes)
     }
@@ -266,6 +308,8 @@ abstract class BuildRendererBrowserResources : DefaultTask() {
         hashes["recipe/rhi-build.gradle.kts"] = sha(moduleRecipe.get().asFile)
         hashes["license/SDK"] = sha(sdkLicense.get().asFile)
         for (file in files(rustNotices.get().asFile)) hashes["license/rust/"+file.relativeTo(rustNotices.get().asFile).invariantSeparatorsPath] = sha(file)
+        val registry = registryNotices.get().asFile
+        for (file in registryNoticeSources.files.filter(File::isFile)) hashes["license/registry/"+file.relativeTo(registry).invariantSeparatorsPath] = sha(file)
         return hashes
     }
     @TaskAction fun build() {
@@ -400,6 +444,8 @@ val buildRendererResources = tasks.register<BuildRendererBrowserResources>("buil
     rendererSources.from(rendererDirectory.map { it.asFileTree.matching { include("Cargo.toml","Cargo.lock","build.rs","build-wasm.sh","rust-toolchain","rust-toolchain.toml","src/**","include/**",".cargo/**") } })
     modulesDirectory.set(layout.projectDirectory.dir("src/wasmJsMain/resources/nativekit/renderer/0.1.0-alpha.1"))
     rustNotices.set(rootProject.layout.projectDirectory.dir("media/native/wasm-notices/rust"))
+    registryNotices.set(layout.projectDirectory.dir("native/wasm-notices/registry"))
+    registryNoticeSources.from(registryNotices.map { it.asFileTree })
     sdkLicense.set(rootProject.layout.projectDirectory.file("LICENSE"))
     recipe.set(layout.projectDirectory.file("renderer-browser-resources.gradle.kts"))
     moduleRecipe.set(layout.projectDirectory.file("build.gradle.kts"))
