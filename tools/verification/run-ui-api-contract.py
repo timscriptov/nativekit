@@ -184,10 +184,21 @@ def main():
             "init_script_sha256": sha256(init_script),
             "fixture_build_gradle_sha256": sha256(build_script),
             "results": [],
+            "pending_cases": [
+                {
+                    "case": case,
+                    "target": target,
+                    "task": f":ui-api-contract:compileKotlin{target[0].upper() + target[1:]}",
+                }
+                for case in cases
+                for target in targets
+            ],
+            "stop_reason": None,
             "status": "running",
         }
         report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
+        stopped_early = False
         for case in cases:
             inventory = source_inventory(project_dir, case)
             for target in targets:
@@ -221,12 +232,13 @@ def main():
                         process.wait()
                         return_code = 124
                         timed_out = True
-                if timed_out:
-                    raise RuntimeError(f"Gradle task timed out; stop case sequence and service cleanup: {log_path}")
                 if log_path.stat().st_size > MAX_LOG_BYTES:
                     raise RuntimeError(f"Bounded case log exceeded {MAX_LOG_BYTES} bytes: {log_path}")
                 output = log_path.read_text(encoding="utf-8", errors="replace")
-                ok, outcome, witnesses = expected_outcome(case, return_code, output, task_name)
+                if timed_out:
+                    ok, outcome, witnesses = False, "task-timeout", []
+                else:
+                    ok, outcome, witnesses = expected_outcome(case, return_code, output, task_name)
                 report["results"].append({
                     "case": case,
                     "target": target,
@@ -235,20 +247,44 @@ def main():
                     "started_at_utc": started,
                     "finished_at_utc": now_utc(),
                     "return_code": return_code,
+                    "timed_out": timed_out,
                     "outcome": outcome,
                     "expected_contract_observed": ok,
                     "witnesses": witnesses,
                     "source_sha256": inventory,
                     "log": str(log_path.relative_to(repo)),
                 })
+                report["pending_cases"].pop(0)
+                fatal = (
+                    timed_out
+                    or outcome in ("infrastructure-error", "compile-task-not-observed")
+                    or (case == "positive" and not ok)
+                )
+                if fatal:
+                    reason = "task-timeout" if timed_out else outcome
+                    report["stop_reason"] = {
+                        "case": case,
+                        "target": target,
+                        "task": f":ui-api-contract:{task_name}",
+                        "reason": reason,
+                    }
+                    report["status"] = "failed"
+                    report["finished_at_utc"] = now_utc()
+                    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+                    print(f"{case}/{target}: stopped after {reason}; log={log_path}", flush=True)
+                    stopped_early = True
+                    break
                 report["status"] = "running"
                 report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
                 print(f"{case}/{target}: {outcome}; log={log_path}", flush=True)
+            if stopped_early:
+                break
 
         passed = all(result["expected_contract_observed"] for result in report["results"])
-        report["status"] = "passed" if passed else "failed"
-        report["finished_at_utc"] = now_utc()
-        report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        if not stopped_early:
+            report["status"] = "passed" if passed else "failed"
+            report["finished_at_utc"] = now_utc()
+            report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(f"ui-api-contract {report['status']}: {report_path}", flush=True)
         return 0 if passed else 1
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
