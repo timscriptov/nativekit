@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import json
 import pathlib
+import socket
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -43,6 +44,58 @@ class WaylandRunnerTest(unittest.TestCase):
         for key in ('DISPLAY', 'WEBKIT_EXEC_PATH', 'WAYLAND_SOCKET', 'WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS'):
             self.assertNotIn(key, env)
         self.assertEqual(env['TMPDIR'], '/long/host/cache')
+
+    def test_audio_routes_preserve_explicit_values_without_replacement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = pathlib.Path(directory) / 'runtime'
+            pulse = runtime / 'pulse' / 'native'
+            pipewire = runtime / 'pipewire-0'
+            pulse.parent.mkdir(parents=True)
+            runtime.mkdir(exist_ok=True)
+            with socket.socket(socket.AF_UNIX) as server:
+                server.bind(str(pulse))
+            with socket.socket(socket.AF_UNIX) as server:
+                server.bind(str(pipewire))
+            inherited = {
+                'XDG_RUNTIME_DIR': str(runtime),
+                'PULSE_SERVER': 'unix:/configured/pulse',
+                'PIPEWIRE_RUNTIME_DIR': '/configured/pipewire',
+            }
+            env = module.wayland_environment('/tmp/private-wayland', pathlib.Path('/build'), inherited)
+            self.assertEqual(env['PULSE_SERVER'], inherited['PULSE_SERVER'])
+            self.assertEqual(env['PIPEWIRE_RUNTIME_DIR'], inherited['PIPEWIRE_RUNTIME_DIR'])
+            self.assertEqual(inherited['XDG_RUNTIME_DIR'], str(runtime))
+
+    def test_audio_routes_are_derived_only_from_existing_unix_sockets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = pathlib.Path(directory).resolve() / 'runtime'
+            pulse = runtime / 'pulse' / 'native'
+            pipewire = runtime / 'pipewire-0'
+            pulse.parent.mkdir(parents=True)
+            runtime.mkdir(exist_ok=True)
+            with socket.socket(socket.AF_UNIX) as server:
+                server.bind(str(pulse))
+            pulse_only = module.wayland_environment('/tmp/private-wayland', pathlib.Path('/build'), {
+                'XDG_RUNTIME_DIR': str(runtime),
+            })
+            self.assertEqual(pulse_only['PULSE_SERVER'], 'unix:' + str(pulse))
+            self.assertNotIn('PIPEWIRE_RUNTIME_DIR', pulse_only)
+
+            with socket.socket(socket.AF_UNIX) as server:
+                server.bind(str(pipewire))
+            env = module.wayland_environment('/tmp/private-wayland', pathlib.Path('/build'), {
+                'XDG_RUNTIME_DIR': str(runtime),
+            })
+            self.assertEqual(env['PULSE_SERVER'], 'unix:' + str(pulse))
+            self.assertEqual(env['PIPEWIRE_RUNTIME_DIR'], str(runtime))
+
+            empty_runtime = pathlib.Path(directory).resolve() / 'empty-runtime'
+            empty_runtime.mkdir()
+            no_routes = module.wayland_environment('/tmp/private-wayland', pathlib.Path('/build'), {
+                'XDG_RUNTIME_DIR': str(empty_runtime),
+            })
+            self.assertNotIn('PULSE_SERVER', no_routes)
+            self.assertNotIn('PIPEWIRE_RUNTIME_DIR', no_routes)
 
     def test_parent_display_only_accepts_existing_local_unix_socket(self):
         with patch.object(pathlib.Path, 'is_socket', autospec=True, return_value=True) as probe:

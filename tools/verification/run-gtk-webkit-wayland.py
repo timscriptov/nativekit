@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Run real Wayland GTK/WebKit C ABI tests on an owned X11-hosted Weston."""
+"""Run real Wayland GTK/WebKit C ABI tests on an owned X11-hosted Weston.
+
+Test clients retain the host's configured or existing PulseAudio/PipeWire Unix routes while Weston
+uses a private XDG runtime. This is runner environment setup, not a claim about GStreamer behavior.
+"""
 import argparse
 import fcntl
 import contextlib
@@ -126,8 +130,30 @@ def create_runtime():
     return tempfile.TemporaryDirectory(prefix='nativekit-wayland-', dir='/tmp')
 
 
+def preserve_audio_routes(inherited):
+    """Keep inherited desktop audio endpoints while Weston uses a private XDG runtime."""
+    env = dict(inherited)
+    original_runtime = inherited.get('XDG_RUNTIME_DIR')
+    if not original_runtime:
+        return env
+    runtime = pathlib.Path(original_runtime)
+    if not runtime.is_absolute():
+        return env
+
+    pulse_socket = runtime / 'pulse' / 'native'
+    if 'PULSE_SERVER' not in env and pulse_socket.is_socket():
+        env['PULSE_SERVER'] = 'unix:' + str(pulse_socket)
+
+    pipewire_socket = runtime / 'pipewire-0'
+    if 'PIPEWIRE_RUNTIME_DIR' not in env and pipewire_socket.is_socket():
+        env['PIPEWIRE_RUNTIME_DIR'] = str(runtime)
+    return env
+
+
 def wayland_environment(runtime, build, inherited):
-    env = dict(inherited, XDG_RUNTIME_DIR=runtime, WAYLAND_DISPLAY='nativekit-gate',
+    # Keep only existing desktop audio routes; do not expose or mirror the parent runtime tree.
+    env = preserve_audio_routes(inherited)
+    env.update(XDG_RUNTIME_DIR=runtime, WAYLAND_DISPLAY='nativekit-gate',
                GDK_BACKEND='wayland', XDG_SESSION_TYPE='wayland')
     for key in ('DISPLAY', 'WAYLAND_SOCKET', 'LD_PRELOAD', 'LD_AUDIT',
                 'WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS', 'WEBKIT_EXEC_PATH'):
