@@ -28,6 +28,26 @@ private fun gpuGate(kind: String): GpuGate = js("""{
 }""")
 private fun realPause(): Promise<JsBoolean> = js("new Promise(resolve=>setTimeout(()=>resolve(true),20))")
 
+private external interface RealGpuDevices : JsAny {
+    val count: Int
+    fun destroy(index: Int): Promise<JsBoolean>
+    fun distinct(first: Int, second: Int): Boolean
+    fun restore()
+}
+
+/** Capture only devices actually created by the original browser API. */
+private fun captureRealGpuDevices(): RealGpuDevices = js("""{
+    const prototype=globalThis.GPUAdapter.prototype, original=prototype.requestDevice, devices=[];
+    prototype.requestDevice=function(...args) {
+        return original.apply(this,args).then(device=>{devices.push(device);return device;});
+    };
+    return {get count(){return devices.length;},
+        async destroy(index){const device=devices[index];if(!device)throw new Error('Missing real GPUDevice');
+            device.destroy();const info=await device.lost;return info.reason==='destroyed';},
+        distinct(first,second){return !!devices[first]&&!!devices[second]&&devices[first]!==devices[second];},
+        restore(){prototype.requestDevice=original;}};
+}""")
+
 private external interface GpuClassificationFixture : JsAny { fun restore() }
 private fun unknownGpuClassification(): Promise<GpuClassificationFixture> = js("""(async()=>{
     const module=await import(/* webpackIgnore: true */ new URL('nativekit/renderer/0.1.0-alpha.1/renderer.js',document.baseURI).href);
@@ -84,6 +104,55 @@ class BrowserWgpuOwnerTest {
             assertEquals(-2, (pending.await().exceptionOrNull() as WgpuException).status)
             near(second.readSnapshot(), 8, 8, 18, 52, 86, 255)
         } finally { context.close(); second.close() }
+    }
+
+    @Test fun realDeviceLossPreservesSiblingAndRecreatedDevice() = runTest {
+        verifyRendererBrowserGateEnvironment()
+        val devices = captureRealGpuDevices()
+        var first: WgpuContext? = null
+        var sibling: WgpuContext? = null
+        var replacement: WgpuContext? = null
+        try {
+            val owner = WgpuContext.open(17, 19, backend = WgpuBackend.WebGPU).also { first = it }
+            val other = WgpuContext.open(17, 19, backend = WgpuBackend.WebGPU).also { sibling = it }
+            assertEquals(2, devices.count)
+            assertTrue(devices.distinct(0, 1))
+            owner.render(0xff123456.toInt(), emptyList())
+            other.render(0xff00ff00.toInt(), emptyList())
+            assertTrue(devices.destroy(0).await().toBoolean())
+            var status: Int? = null
+            for (attempt in 0 until 150) {
+                status = (runCatching { owner.render(-1, emptyList()) }.exceptionOrNull() as? WgpuException)?.status
+                if (status == -4) break
+                realPause().await()
+            }
+            assertEquals(-4, status, "A destroyed live GPUDevice must report device loss")
+            assertEquals(-4, (runCatching { owner.readSnapshot() }.exceptionOrNull() as WgpuException).status)
+            near(other.readSnapshot(), 8, 8, 0, 255, 0, 255)
+            owner.close(); first = null
+            val recreated = WgpuContext.open(17, 19, backend = WgpuBackend.WebGPU).also { replacement = it }
+            assertEquals(3, devices.count)
+            assertTrue(devices.distinct(0, 2)); assertTrue(devices.distinct(1, 2))
+            recreated.render(0xff123456.toInt(), emptyList())
+            near(recreated.readSnapshot(), 8, 8, 18, 52, 86, 255)
+            near(other.readSnapshot(), 8, 8, 0, 255, 0, 255)
+        } finally { replacement?.close(); sibling?.close(); first?.close(); devices.restore() }
+    }
+
+    @Test fun closeWhileRealMapIsPendingPreservesSibling() = runTest {
+        verifyRendererBrowserGateEnvironment()
+        val first = WgpuContext.open(17, 19, backend = WgpuBackend.WebGPU)
+        val sibling = WgpuContext.open(17, 19, backend = WgpuBackend.WebGPU)
+        val gate = gpuGate("map")
+        try {
+            first.render(-1, emptyList()); sibling.render(0xff123456.toInt(), emptyList())
+            val pending = async(start = CoroutineStart.UNDISPATCHED) { runCatching { first.readSnapshot() } }
+            gate.started.await()
+            first.close()
+            assertEquals(-2, (pending.await().exceptionOrNull() as WgpuException).status)
+            gate.restore()
+            near(sibling.readSnapshot(), 8, 8, 18, 52, 86, 255)
+        } finally { gate.restore(); first.close(); sibling.close() }
     }
 
     @Test fun cancelledCreationClosesTheLateContextAndReleasesItsCanvas() = runTest {

@@ -146,7 +146,7 @@ tasks.register("verifyRendererBrowserRuntime") {
         val state = tasks.named("wasmJsBrowserTest").get().state
         check(state.executed && !state.skipped && state.failure == null) { "Renderer browser gate requires a fresh executed test task" }
         val required = mapOf(
-            "BrowserWgpuOwnerTest" to setOf("freshSourceAssets", "unavailableAdapterClassificationStaysUnknownAcrossTheBrowserBridge", "cancelledReadbackReleasesItsSlotWithoutClosingTheRenderer", "closeRejectsPendingSnapshotAndLeavesSiblingUsable", "cancelledCreationClosesTheLateContextAndReleasesItsCanvas"),
+            "BrowserWgpuOwnerTest" to setOf("freshSourceAssets", "unavailableAdapterClassificationStaysUnknownAcrossTheBrowserBridge", "cancelledReadbackReleasesItsSlotWithoutClosingTheRenderer", "closeRejectsPendingSnapshotAndLeavesSiblingUsable", "realDeviceLossPreservesSiblingAndRecreatedDevice", "closeWhileRealMapIsPendingPreservesSibling", "cancelledCreationClosesTheLateContextAndReleasesItsCanvas"),
             "WgpuContextContractTest" to setOf("uploadsClipsMasksAndPixelOwnership", "snapshotsRetainDimensionsAcrossResizeAndSuspension", "failedFrameAndSiblingClosePreserveTheLiveOwner", "invalidInputAndCancelledCreationDoNotRequirePlatformAdapters"))
         val expected = required.flatMap { (owner, names) -> names.map { "$owner.$it" } }.toSet()
         val found = mutableSetOf<String>()

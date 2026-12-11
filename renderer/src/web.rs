@@ -248,9 +248,15 @@ impl Context {
             let lost = signals.clone();
             renderer
                 .device
-                .set_device_lost_callback(move |reason, message| {
-                    if reason != wgpu::DeviceLostReason::Destroyed {
-                        lost.fail(message);
+                .set_device_lost_callback(move |_reason, message| {
+                    // Context::drop marks the owner closed before its own destroy.
+                    // A destroyed device while the owner is live is still a loss.
+                    if !lost.closed.load(Ordering::Acquire) {
+                        lost.fail(if message.is_empty() {
+                            "Browser GPU device was lost; reopen the renderer".into()
+                        } else {
+                            message
+                        });
                     }
                 });
             let uncaptured = signals.clone();
