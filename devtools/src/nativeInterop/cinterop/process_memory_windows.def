@@ -1,0 +1,4 @@
+headers = process_memory_windows.h
+headerFilter = process_memory_windows.h
+package = com.mcal.devtools.interop.windows
+linkerOpts = -lpsapi
