@@ -177,6 +177,7 @@ abstract class BuildNativeWasmResources : DefaultTask() {
             processes.exec {
                 commandLine(wasmOpt.get().asFile.absolutePath,raw.absolutePath,"-O2","--mvp-features",
                     "--enable-reference-types","--enable-multivalue","--enable-bulk-memory","--enable-sign-ext",
+                    "--enable-nontrapping-float-to-int",
                     "--enable-mutable-globals","-o",wasm.absolutePath)
                 environment("BINARYEN_CORES","1")
             }
