@@ -61,6 +61,16 @@ browser gate, plus background-network suppression. The fixture terminates, kills
 and joins that owned process before removing the profile. It does not attach to an existing
 browser or close a user's browser.
 
+For the separate passive-receive gate, use the same pinned arguments and a new
+report path with `passive_harness.py` in place of `harness.py`. It runs three
+independent sessions: Chrome to a Native decoded receiver without a local
+video sender (two RGBA phases and retained-frame ownership), Chrome VP8 to a
+Native RTP receiver without a local video sender (real nonempty packets and no
+decoded frame), and Native H264 to a passive Browser decoded receiver. It also
+requires Browser RTP mode to fail before peer creation. The VP8 scenario uses
+Chrome's codec preference API to select the codec being tested; no SDP is edited.
+The original duplex/restart fixture and its assertions remain unchanged.
+
 If `--chrome` is omitted, the fixture prints a structured `ready` record with a local URL and
 waits for root to launch an appropriately configured Chrome at that URL. Root then owns that
 external browser process/profile. This mode does not silently skip browser execution: absence

@@ -10,6 +10,7 @@ import kotlin.js.*
 private external interface RtcAudio: JsAny {val samples: Float32Array;val channels: Int;val sampleRate: Int;val timestampNanos: String;val droppedFrames: Int;val lease: JsAny}
 private external interface RtcFrame: JsAny {val width: Int;val height: Int;val rgba: Uint8Array;val timestampNanos: String;val error: String?;val lease: JsAny}
 private external interface RtcBridge: JsAny {
+    fun capabilities(): String
     fun request(json: String): Promise<JsString>
     fun poll(peer: Int): String
     fun reserve(peer: Int,track: String,bytes: Int): JsAny?
@@ -29,7 +30,11 @@ internal actual suspend fun platformWebRtc(options: WebRtcRuntimeOptions): WebRt
     catch(e: Throwable){withContext(NonCancellable){bridge.close().await()};throw e}
 }
 private class WasmWebRtcDriver(private val bridge: RtcBridge): WebRtcDriver {
-    override val capabilities=WebRtcCapabilities("RTCPeerConnection",true,true,true,true,true,false,false)
+    override val capabilities: WebRtcCapabilities = Json.parseToJsonElement(bridge.capabilities()).jsonObject.let { info ->
+        val codecs=info.getValue("decodedCodecs").jsonArray.mapNotNull { item -> WebRtcCodec.entries.firstOrNull{it.mimeType.equals(item.jsonPrimitive.content,true)} }.toSet()
+        val modes=info.getValue("receiveModes").jsonArray.mapNotNull { item -> WebRtcReceiveMode.entries.firstOrNull{it.name.equals(item.jsonPrimitive.content,true)} }.toSet()
+        WebRtcCapabilities("RTCPeerConnection",true,true,true,true,true,false,false,codecs,modes)
+    }
     override suspend fun request(json: String): String {
         try{return bridge.request(json).await().toString()}catch(e: CancellationException){
             if(Json.parseToJsonElement(json).jsonObject["op"]?.jsonPrimitive?.content=="peer")withContext(NonCancellable){bridge.close().await()};throw e

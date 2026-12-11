@@ -160,6 +160,31 @@ async fn ffi_request(runtime: u64, value: Value) -> Value {
     let bytes = serde_json::to_vec(&value).unwrap();
     job_value(unsafe { nk_webrtc_request(runtime, bytes.as_ptr(), bytes.len()) }).await
 }
+
+#[tokio::test]
+async fn passive_decoded_answer_filters_video_while_rtp_preserves_vp8() {
+    let options = br#"{"maximumPeers":3,"maximumTracksPerPeer":4,"eventCapacity":32,"maximumEncodedFrameBytes":4194304,"maximumBufferBytes":33554432}"#;
+    let runtime = unsafe { nk_webrtc_open(options.as_ptr(), options.len()) };
+    assert_ne!(runtime, 0);
+    let caps = ffi_request(runtime, json!({"op":"capabilities"})).await;
+    assert_eq!(caps["receiveModes"], json!(["automatic","decoded","rtp"]));
+    let sender = ffi_request(runtime, json!({"op":"peer","configuration":{"iceServers":[],"relayOnly":false}})).await["id"].as_u64().unwrap();
+    let track = ffi_request(runtime, json!({"op":"addEncoded","peer":sender,"codec":"video/VP8"})).await["id"].as_str().unwrap().to_owned();
+    let offer = ffi_request(runtime, json!({"op":"offer","peer":sender})).await;
+    let section = video_section_for_track(&offer, &track);
+    let mid = video_section_mid(section).to_owned();
+    assert!(section.lines().any(|line| line.to_ascii_lowercase().contains(" vp8/90000")));
+    for mode in ["decoded", "rtp"] {
+        let receiver = ffi_request(runtime, json!({"op":"peer","configuration":{"iceServers":[],"relayOnly":false,"receiveMode":mode}})).await["id"].as_u64().unwrap();
+        ffi_request(runtime, json!({"op":"remoteDescription","peer":receiver,"description":offer})).await;
+        let answer = ffi_request(runtime, json!({"op":"answer","peer":receiver})).await;
+        let video = video_section_for_mid(&answer, &mid);
+        if mode == "decoded" { assert_h264_section(video); }
+        else { assert!(video.lines().any(|line|line.to_ascii_lowercase().contains(" vp8/90000"))); }
+        job_value(nk_webrtc_peer_close(runtime, receiver)).await;
+    }
+    job_value(nk_webrtc_close(runtime)).await;
+}
 fn assert_decoded_offer_codecs(description: &Value) {
     let sdp = description["sdp"].as_str().expect("Missing offer SDP");
     let mut kind = "";

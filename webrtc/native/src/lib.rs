@@ -25,7 +25,8 @@ use webrtc::{
     },
     rtp_transceiver::{
         rtp_codec::{RTCRtpCodecCapability, RTPCodecType}, rtp_sender::RTCRtpSender,
-        RTCRtpTransceiver,
+        rtp_transceiver_direction::RTCRtpTransceiverDirection, RTCRtpTransceiver,
+        RTCRtpTransceiverInit,
     },
     track::track_local::{track_local_static_sample::TrackLocalStaticSample, TrackLocal},
     util::marshal::Marshal,
@@ -143,6 +144,8 @@ struct PacketQueue {
     decoder: codecs::Receiver,
     _lease: Lease,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReceiveMode { Automatic, Decoded, Rtp }
 struct Peer {
     budget: Arc<Budget>,
     pc: Arc<RTCPeerConnection>,
@@ -155,6 +158,7 @@ struct Peer {
     options: Options,
     serial: tokio::sync::Mutex<()>,
     close_gate: tokio::sync::Mutex<()>,
+    receive_mode: ReceiveMode,
 }
 fn owners() -> &'static Mutex<BTreeMap<u64, Arc<Owner>>> {
     static O: OnceLock<Mutex<BTreeMap<u64, Arc<Owner>>>> = OnceLock::new();
@@ -362,6 +366,12 @@ impl Owner {
         if peers.len() >= self.options.maximum_peers {
             return Err(failure("Limit", "Peer connection limit exceeded"));
         }
+        let mode = match v["configuration"]["receiveMode"].as_str().unwrap_or("automatic") {
+            "automatic" => ReceiveMode::Automatic,
+            "decoded" => ReceiveMode::Decoded,
+            "rtp" => ReceiveMode::Rtp,
+            _ => return Err(failure("Configuration", "Unknown receive mode")),
+        };
         let mut m = MediaEngine::default();
         m.register_default_codecs().map_err(backend)?;
         let registry = register_default_interceptors(Registry::new(), &mut m).map_err(backend)?;
@@ -399,6 +409,7 @@ impl Owner {
             options: self.options.clone(),
             serial: Default::default(),
             close_gate: Default::default(),
+            receive_mode: mode,
         });
         let weak = Arc::downgrade(&peer);
         pc.on_ice_candidate(Box::new(move |candidate| {
@@ -476,11 +487,11 @@ impl Owner {
             let local_count=p.locals.lock().await.len();
             let mime=track.codec().capability.mime_type;
             let video=mime.eq_ignore_ascii_case("video/h264");
-            let reserve = match codecs::receiver_storage(&mime, p.options.maximum_encoded_frame_bytes).and_then(|bytes| bytes.checked_add(PACKETS * MAX_PACKET).ok_or_else(|| failure("Limit", "Remote RTP storage overflow"))) {
+            let reserve = match (if p.receive_mode == ReceiveMode::Rtp { Ok(0) } else { codecs::receiver_storage(&mime, p.options.maximum_encoded_frame_bytes) }).and_then(|bytes| bytes.checked_add(PACKETS * MAX_PACKET).ok_or_else(|| failure("Limit", "Remote RTP storage overflow"))) {
                 Ok(bytes) => bytes, Err(e) => { p.enqueue(json!({"type":"error","kind":e.0,"message":e.1})); return; }
             };
             let lease=match p.budget.reserve(reserve){Ok(v)=>v,Err(e)=>{p.enqueue(json!({"type":"error","kind":e.0,"message":e.1}));return}};
-            let decoder=match codecs::Receiver::new(&mime,p.options.maximum_encoded_frame_bytes,p.budget.clone()){Ok(v)=>v,Err(e)=>{p.enqueue(json!({"type":"error","kind":e.0,"message":e.1}));return}};
+            let decoder=if p.receive_mode == ReceiveMode::Rtp { codecs::Receiver::Encoded } else { match codecs::Receiver::new(&mime,p.options.maximum_encoded_frame_bytes,p.budget.clone()){Ok(v)=>v,Err(e)=>{p.enqueue(json!({"type":"error","kind":e.0,"message":e.1}));return}} };
             {let mut queues=lock(&p.remote);if queues.len()+local_count>=p.options.maximum_tracks_per_peer{drop(queues);p.enqueue(json!({"type":"error","kind":"Limit","message":"Remote track limit exceeded"}));let p=p.clone();executor().spawn(async move{p.close().await;});return}queues.insert(id.clone(),PacketQueue{packets:VecDeque::new(),dropped:0,decoder,_lease:lease});}
             p.enqueue(json!({"type":"track","track":id,"kind":track.kind().to_string().to_lowercase(),"local":false,"label":track.id()}));
             let task_id=id.clone();let weak=Arc::downgrade(&p);let task=executor().spawn(async move{
@@ -508,6 +519,9 @@ impl Owner {
         if op == "peer" {
             return self.create(&v).await;
         }
+        if op == "capabilities" {
+            return Ok(json!({"receiveModes":["automatic","decoded","rtp"],"decodedCodecs":["audio/opus","video/H264"]}));
+        }
         if op == "devices" {
             return Err(unavailable(
                 "Native device enumeration requires the SDK audio/capture bridge",
@@ -528,7 +542,19 @@ impl Owner {
             return Err(failure("Closed", "Peer connection is closed"));
         }
         match op {
-            "offer" => serde_json::to_value(
+            "offer" => {
+                if p.receive_mode == ReceiveMode::Decoded {
+                    for kind in [RTPCodecType::Audio, RTPCodecType::Video] {
+                        if !p.pc.get_transceivers().await.iter().any(|t| t.kind() == kind) {
+                            p.pc.add_transceiver_from_kind(kind, Some(RTCRtpTransceiverInit {
+                                direction: RTCRtpTransceiverDirection::Recvonly,
+                                send_encodings: Vec::new(),
+                            })).await.map_err(backend)?;
+                        }
+                    }
+                    for transceiver in p.pc.get_transceivers().await { if transceiver.direction().has_recv() { prefer_decoded_codec(&transceiver).await?; } }
+                }
+                serde_json::to_value(
                 p.pc.create_offer(Some(RTCOfferOptions {
                     ice_restart: v["iceRestart"].as_bool().unwrap_or(false),
                     ..Default::default()
@@ -536,9 +562,14 @@ impl Owner {
                 .await
                 .map_err(backend)?,
             )
-            .map_err(backend),
-            "answer" => serde_json::to_value(p.pc.create_answer(None).await.map_err(backend)?)
-                .map_err(backend),
+            .map_err(backend)
+            },
+            "answer" => {
+                if p.receive_mode == ReceiveMode::Decoded {
+                    for transceiver in p.pc.get_transceivers().await { if transceiver.direction().has_recv() { prefer_decoded_codec(&transceiver).await?; } }
+                }
+                serde_json::to_value(p.pc.create_answer(None).await.map_err(backend)?).map_err(backend)
+            },
             "localDescription" => {
                 let d: RTCSessionDescription =
                     serde_json::from_value(v["description"].clone()).map_err(backend)?;

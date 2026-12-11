@@ -27,7 +27,8 @@ public data class WebRtcIceCandidate(public val candidate: String, public val sd
     init { require(candidate.length<=16384 && '\u0000' !in candidate); require(sdpMid==null || sdpMid.length<=256); require(sdpMLineIndex==null || sdpMLineIndex in 0..65535);require(usernameFragment==null || usernameFragment.length<=256) }
     override fun toString(): String = "WebRtcIceCandidate(length=${candidate.length}, mLine=$sdpMLineIndex)"
 }
-public class WebRtcConfiguration(iceServers: List<WebRtcIceServer> = emptyList(), public val relayOnly: Boolean = false) {
+public enum class WebRtcReceiveMode { Automatic, Decoded, Rtp }
+public class WebRtcConfiguration(iceServers: List<WebRtcIceServer> = emptyList(), public val relayOnly: Boolean = false, public val receiveMode: WebRtcReceiveMode = WebRtcReceiveMode.Automatic) {
     public val iceServers: List<WebRtcIceServer> = iceServers.toList()
     init { require(this.iceServers.size<=32) }
     override fun toString(): String = "WebRtcConfiguration(serverCount=${iceServers.size}, relayOnly=$relayOnly)"
@@ -42,7 +43,7 @@ public data class WebRtcRuntimeOptions(
 ) {
     init { require(maximumPeers in 1..64 && maximumTracksPerPeer in 1..32 && eventCapacity in 8..4096);require(operationTimeoutMillis in 100..300_000 && maximumEncodedFrameBytes in 1024..16*1024*1024 && maximumBufferBytes in 1024*1024..1024*1024*1024) }
 }
-public data class WebRtcCapabilities(public val backend: String, public val deviceCapture: Boolean, public val pcmInput: Boolean, public val pcmOutput: Boolean, public val rgbaInput: Boolean, public val rgbaOutput: Boolean, public val encodedInput: Boolean, public val rtpOutput: Boolean)
+public data class WebRtcCapabilities(public val backend: String, public val deviceCapture: Boolean, public val pcmInput: Boolean, public val pcmOutput: Boolean, public val rgbaInput: Boolean, public val rgbaOutput: Boolean, public val encodedInput: Boolean, public val rtpOutput: Boolean, public val decodedCodecs: Set<WebRtcCodec> = emptySet(), public val receiveModes: Set<WebRtcReceiveMode> = setOf(WebRtcReceiveMode.Automatic))
 /** Values follow the W3C state names so new states do not break older clients. */
 public data class WebRtcState(public val connection: String="new", public val ice: String="new", public val gathering: String="new", public val signaling: String="stable", public val failure: WebRtcException?=null)
 public data class WebRtcDevice(public val id: String, public val label: String, public val kind: String, public val group: String)

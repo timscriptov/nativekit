@@ -39,11 +39,19 @@ internal actual suspend fun platformWebRtc(options: WebRtcRuntimeOptions): WebRt
     val api=RtcApi(webRtcLibrary());val bytes=options.json().encodeToByteArray();val id=bytes.usePinned{api.open(it.addressOf(0),bytes.size.toULong())}
     if(id==0uL)throw rtcError("Limit","Native WebRTC runtime could not be reserved")
     val driver=NativeWebRtcDriver(api,id)
-    try{currentCoroutineContext().ensureActive();return driver}catch(e: Throwable){withContext(NonCancellable){driver.closeAndJoin()};throw e}
+    try{driver.probe();currentCoroutineContext().ensureActive();return driver}catch(e: Throwable){withContext(NonCancellable){driver.closeAndJoin()};throw e}
 }
 private class NativeWebRtcDriver(private val api: RtcApi,id: ULong): WebRtcDriver {
     private val handle=atomic(id.toLong());private val closing=atomic<CompletableDeferred<Unit>?>(null)
-    override val capabilities=WebRtcCapabilities("webrtc-rs/0.17.3+Opus+OpenH264",false,true,true,true,true,true,true)
+    override var capabilities=WebRtcCapabilities("webrtc-rs/0.17.3+Opus+OpenH264",false,true,true,true,true,true,true)
+        private set
+    suspend fun probe() {
+        val response=try {rtcReply(request("{\"op\":\"capabilities\"}")).jsonObject} catch (_: WebRtcException) {return}
+        val modes=response["receiveModes"]?.jsonArray?.mapNotNull { item -> WebRtcReceiveMode.entries.firstOrNull{it.name.equals(item.jsonPrimitive.content,true)} }?.toSet() ?: return
+        val codecs=response["decodedCodecs"]?.jsonArray?.mapNotNull { item -> WebRtcCodec.entries.firstOrNull{it.mimeType.equals(item.jsonPrimitive.content,true)} }?.toSet() ?: return
+        if(WebRtcReceiveMode.Automatic !in modes)return
+        capabilities=capabilities.copy(decodedCodecs=codecs,receiveModes=modes)
+    }
     private fun id(): ULong = handle.value.takeIf{it!=0L}?.toULong()?:throw rtcClosed()
     override suspend fun request(json: String): String {
         val bytes=json.encodeToByteArray();val job=bytes.usePinned{api.request(id(),it.addressOf(0),bytes.size.toULong())}

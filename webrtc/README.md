@@ -20,6 +20,20 @@ reference counts and access-unit/fragment sizes are validated before decoder all
 RTP reorder, media and signaling queues have explicit limits; no unbounded frame queue is used.
 Native VP8 remains encoded transport only; raw native video tracks negotiate H264.
 
+`WebRtcConfiguration.receiveMode` defaults to `Automatic`, preserving existing
+negotiation and encoded RTP behavior. Select `Decoded` before creating a peer to
+restrict receiving transceivers, including passive ones, to codecs the backend can
+decode. Native selects Opus and H264 Baseline/Constrained Baseline with H264
+packetization mode 1. Browser preferences use the codecs actually exposed by the
+browser. If a required preference or compatible codec is unavailable, peer setup
+or negotiation fails explicitly. Select `Rtp` on Native for encoded packets
+without constructing decoded media; browsers reject that mode before opening a peer.
+`capabilities.receiveModes` and `capabilities.decodedCodecs` describe the loaded
+backend rather than assuming every compiled SDK can use a newer native runtime.
+Automatic mode may negotiate a codec that Native exposes only as RTP; it does not
+guarantee an RGBA frame for that codec. Browser codec support and profile details
+remain dependent on the actual browser and device.
+
 Use `sendMicrophone`, `playAudio`, `sendCamera` or `sendCapture` to compose directly with
 SDK Audio/Capture devices and lifecycle ownership. Audio conversion uses SDK PcmConverter.
 A borrowed AudioRuntime is preserved; a helper-created runtime is closed with its binding.

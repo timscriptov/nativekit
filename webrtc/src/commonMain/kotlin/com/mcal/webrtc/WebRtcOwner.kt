@@ -13,6 +13,9 @@ import kotlinx.serialization.json.*
 internal fun rtcObject(block: JsonObjectBuilder.()->Unit): JsonObject = buildJsonObject(block)
 internal fun rtcError(kind: String, message: String): WebRtcException = WebRtcException(WebRtcFailure.entries.firstOrNull{it.name==kind}?:WebRtcFailure.Backend,message.take(4096))
 internal fun rtcClosed(): WebRtcException = rtcError("Closed","WebRTC owner is closed")
+internal fun requireReceiveMode(capabilities: WebRtcCapabilities,mode: WebRtcReceiveMode) {
+    if(mode !in capabilities.receiveModes)throw rtcError("Unavailable","Requested WebRTC receive mode is unavailable")
+}
 internal fun rtcReply(json: String): JsonElement {
     if(json.length>1024*1024)throw rtcError("Limit","WebRTC reply exceeds its bound")
     val value=Json.parseToJsonElement(json).jsonObject
@@ -24,7 +27,7 @@ internal fun WebRtcRuntimeOptions.json(): String = rtcObject {
     put("maximumEncodedFrameBytes",maximumEncodedFrameBytes);put("maximumBufferBytes",maximumBufferBytes)
 }.toString()
 private fun WebRtcConfiguration.json(): JsonObject = rtcObject {
-    put("relayOnly",relayOnly);putJsonArray("iceServers") {for(server in iceServers)add(rtcObject {
+    put("relayOnly",relayOnly);put("receiveMode",receiveMode.name.lowercase());putJsonArray("iceServers") {for(server in iceServers)add(rtcObject {
         putJsonArray("urls"){for(url in server.urls)add(url)};put("username",server.username);put("credential",server.credential)
     })}
 }
@@ -66,6 +69,7 @@ private class OwnedWebRtc(parent: CoroutineScope,private val options: WebRtcRunt
     }
     override suspend fun createPeer(configuration: WebRtcConfiguration): WebRtcPeer = gate.withLock {
         checkOpen();if(peers.size>=options.maximumPeers)throw rtcError("Limit","Peer connection limit exceeded")
+        requireReceiveMode(driver.capabilities,configuration.receiveMode)
         var id=0
         try {
             val response=withTimeout(options.operationTimeoutMillis){rtcReply(driver.request(rtcObject{put("op","peer");put("configuration",configuration.json())}.toString())).jsonObject}

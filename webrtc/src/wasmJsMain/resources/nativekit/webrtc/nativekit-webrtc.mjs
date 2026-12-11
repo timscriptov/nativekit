@@ -13,6 +13,18 @@ export async function openWebRtc(optionsJson) {
   if (!globalThis.RTCPeerConnection || !globalThis.MediaStream) throw fail('Unavailable','Browser WebRTC is unavailable');
   const peers=new Map(); let nextPeer=1, closed=false;
   const maxPeers=options.maximumPeers, maxTracks=options.maximumTracksPerPeer, capacity=options.eventCapacity;
+  const receiveCaps=kind=>globalThis.RTCRtpReceiver?.getCapabilities?.(kind)?.codecs || [];
+  const supported=(kind)=>receiveCaps(kind).filter(codec => (kind==='audio'?['audio/opus']:['video/vp8','video/h264']).includes(codec.mimeType.toLowerCase()));
+  const decodedModes=typeof globalThis.RTCRtpTransceiver?.prototype?.setCodecPreferences==='function' && supported('audio').length>0 && supported('video').length>0;
+  const decodedCodecs=[...supported('audio'),...supported('video')].map(codec=>codec.mimeType.toLowerCase()).filter((value,index,all)=>all.indexOf(value)===index);
+  const configureDecoded=p=>{
+    for(const transceiver of p.pc.getTransceivers()) {
+      if(transceiver.direction==='sendonly'||transceiver.direction==='inactive'||transceiver.stopped)continue;
+      const kind=transceiver.receiver.track.kind,codecs=supported(kind);
+      if(!codecs.length)throw fail('Unavailable','No browser decoded media codec available');
+      transceiver.setCodecPreferences(codecs);
+    }
+  };
   if (!Number.isInteger(maxPeers) || maxPeers<1 || maxPeers>64 || !Number.isInteger(maxTracks) || maxTracks<1 || maxTracks>32 || !Number.isInteger(capacity) || capacity<8 || capacity>4096) throw fail('Configuration','Invalid WebRTC limits');
   const maximum=options.maximumBufferBytes,encoded=options.maximumEncodedFrameBytes;
   if(!Number.isSafeInteger(maximum)||maximum<1048576||maximum>1073741824||!Number.isSafeInteger(encoded)||encoded<1024||encoded>16777216)throw fail('Configuration','Invalid WebRTC buffer limits');
@@ -58,9 +70,13 @@ export async function openWebRtc(optionsJson) {
     if(r.op==='peer') {
       if(peers.size>=maxPeers)throw fail('Limit','Peer connection limit exceeded');
       const config=r.configuration;
+      const mode=config.receiveMode||'automatic';
+      if(mode==='rtp')throw fail('Unavailable','Browser does not expose received RTP');
+      if(mode==='decoded'&&!decodedModes)throw fail('Unavailable','Browser codec preferences are unavailable');
+      if(!['automatic','decoded'].includes(mode))throw fail('Configuration','Unknown receive mode');
       if(!Array.isArray(config.iceServers)||config.iceServers.length>32)throw fail('Configuration','Invalid ICE server list');
       const pc=new RTCPeerConnection({iceServers:config.iceServers,iceTransportPolicy:config.relayOnly?'relay':'all',bundlePolicy:'max-bundle',rtcpMuxPolicy:'require'});
-      const p={pc,events:[],tracks:new Map(),nextTrack:1,closed:false,overflow:false,context:null,serial:Promise.resolve()};const id=nextPeer++;peers.set(id,p);
+      const p={pc,mode,events:[],tracks:new Map(),nextTrack:1,closed:false,overflow:false,context:null,serial:Promise.resolve()};const id=nextPeer++;peers.set(id,p);
       pc.onicecandidate=e=>enqueue(p,{type:'ice',candidate:e.candidate?e.candidate.toJSON():null});
       for(const event of ['connectionstatechange','iceconnectionstatechange','icegatheringstatechange','signalingstatechange'])pc['on'+event]=()=>enqueue(p,{type:'state',...state(p)});
       pc.onnegotiationneeded=()=>enqueue(p,{type:'negotiationNeeded'});pc.ontrack=e=>remote(p,e.track,e.receiver);
@@ -68,8 +84,14 @@ export async function openWebRtc(optionsJson) {
     }
     const p=get(r.peer), pc=p.pc;
     switch(r.op) {
-      case 'offer': return await pc.createOffer({iceRestart:!!r.iceRestart});
-      case 'answer': return await pc.createAnswer();
+      case 'offer': {
+        if(p.mode==='decoded') {
+          for(const kind of ['audio','video'])if(!pc.getTransceivers().some(t=>t.receiver.track.kind===kind))pc.addTransceiver(kind,{direction:'recvonly'});
+          configureDecoded(p);
+        }
+        return await pc.createOffer({iceRestart:!!r.iceRestart});
+      }
+      case 'answer': if(p.mode==='decoded')configureDecoded(p);return await pc.createAnswer();
       case 'localDescription': await pc.setLocalDescription(r.description); return pc.localDescription?.toJSON() || null;
       case 'remoteDescription': await pc.setRemoteDescription(r.description); return null;
       case 'ice': await pc.addIceCandidate(r.candidate);return null;
@@ -126,6 +148,7 @@ export async function openWebRtc(optionsJson) {
     }
   }
   return {
+    capabilities() {return JSON.stringify({decodedCodecs,receiveModes:decodedModes?['automatic','decoded']:['automatic']});},
     async request(json) {
       let r;try {r=JSON.parse(text(json));}catch(e){return failed(e);}
       // Each peer serializes mutations. Runtime close bypasses pending permission prompts.
