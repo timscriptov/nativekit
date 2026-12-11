@@ -8,6 +8,7 @@ import kotlinx.cinterop.*
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.*
 import platform.UIKit.*
+import platform.darwin.NSObject
 
 /** A distinct UIKit mirror per session prevents an old input connection editing a later field. */
 internal class IOSTextInput(private val parent: UIView, private val changed: () -> Unit) : UiTextInput {
@@ -42,8 +43,8 @@ internal class IOSTextInput(private val parent: UIView, private val changed: () 
         }
         this.readOnly = readOnly; this.singleLine = singleLine; this.sensitive = sensitive; this.bounds = bounds
         val view = checkNotNull(mirror)
-        view.secureTextEntry = sensitive; view.editable = !readOnly
-        view.frame = CGRectMake(bounds.x.toDouble(), bounds.y.toDouble(), 1.0, 1.0)
+        view.secureTextEntry = sensitive; view.setEditable(!readOnly)
+        view.setFrame(CGRectMake(bounds.x.toDouble(), bounds.y.toDouble(), 1.0, 1.0))
         if (readOnly) view.resignFirstResponder()
     }
     override fun updateEditingState(key: String, state: UiTextEditingState, onSubmit: () -> Unit, onEdit: (UiTextEdit) -> Unit) {

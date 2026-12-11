@@ -8,9 +8,11 @@ import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import platform.CoreFoundation.*
 import platform.Foundation.*
-import platform.MobileCoreServices.*
+import platform.CoreServices.UTTypeCreatePreferredIdentifierForTag
+import platform.CoreServices.kUTTagClassMIMEType
 import platform.UIKit.*
 import platform.UniformTypeIdentifiers.UTType
+import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import platform.posix.*
@@ -119,7 +121,7 @@ private fun makePicker(options: FilePickerOptions): UIDocumentPickerViewControll
     return if (version >= 14) {
         val types = identifiers.map { UTType.typeWithIdentifier(it) ?: throw SystemServiceUnavailableException("Unknown iOS file type: $it") }
         UIDocumentPickerViewController(forOpeningContentTypes = types, asCopy = true)
-    } else UIDocumentPickerViewController(documentTypes = identifiers, inMode = UIDocumentPickerModeImport)
+    } else UIDocumentPickerViewController(documentTypes = identifiers, inMode = UIDocumentPickerMode.UIDocumentPickerModeImport)
 }
 
 private fun utiForMime(mime: String): String {
@@ -135,7 +137,7 @@ private fun utiForMime(mime: String): String {
                 ?: throw SystemServiceUnavailableException("No iOS file type for $mime")
             try {
                 val buffer = allocArray<ByteVar>(4096)
-                check(CFStringGetCString(identifier, buffer, 4096, kCFStringEncodingUTF8) != 0.toUByte())
+                check(CFStringGetCString(identifier, buffer, 4096, kCFStringEncodingUTF8))
                 buffer.toKString()
             } finally { CFRelease(identifier) }
         } finally { CFRelease(value) }
