@@ -4,6 +4,8 @@ import com.mcal.rhi.GraphicsCacheDiagnostics
 import com.mcal.rhi.GraphicsDiagnostics
 import com.mcal.ui.geometry.UiInsets
 import com.mcal.ui.render.UiCanvas
+import com.mcal.ui.runtime.UiHostFrameObservation
+import com.mcal.ui.runtime.UiHostFrameObserver
 import com.mcal.ui.runtime.UiScene
 import kotlin.time.TimeSource
 
@@ -20,6 +22,8 @@ public data class HostFrameSample(
     public val drawn: Boolean,
     /** SDK retained cache accounting; neither physical VRAM nor process memory. */
     public val graphics: GraphicsCacheDiagnostics?,
+    /** Whole host wall-clock interval, including accessibility/present; never GPU completion time. */
+    public val hostNanos: Long? = null,
 )
 
 /**
@@ -32,6 +36,7 @@ public class FrameProfiler internal constructor(private val maximumFrames: Int, 
     init { require(maximumFrames in 1..4096) }
     private val samples = ArrayDeque<HostFrameSample>()
     private var active: HostFrameSession? = null
+    private val observations = LinkedHashSet<SceneObservation>()
     private var closed = false
 
     /** Source-compatible timing-only history. */
@@ -48,6 +53,59 @@ public class FrameProfiler internal constructor(private val maximumFrames: Int, 
         check(!closed) { "Frame profiler is closed" }
         check(active == null) { "Finish or cancel the previous profiled frame" }
         return HostFrameSession(this, scene, graphics, nowNanos).also { active = it }
+    }
+
+    /**
+     * Observe actual SDK host frames without driving a scene. Prefer one profiler per scene/UI
+     * owner. Resolve optional cache accounting at successful frame completion so a host's current
+     * graphics device can change during recovery. Close the returned handle or this profiler.
+     */
+    public fun observe(scene: UiScene, graphics: () -> GraphicsDiagnostics? = { null }, onFailure: (Throwable) -> Unit = {}): AutoCloseable {
+        check(!closed) { "Frame profiler is closed" }
+        check(observations.size < 16) { "Too many observed scenes" }
+        val observation = SceneObservation(this, graphics, onFailure)
+        observations.add(observation)
+        try { observation.attach(scene) }
+        catch (error: Throwable) { observation.close(); throw error }
+        return observation
+    }
+
+    private class SceneObservation(
+        private var profiler: FrameProfiler?,
+        private var graphics: (() -> GraphicsDiagnostics?)?,
+        private var onFailure: ((Throwable) -> Unit)?,
+    ) : UiHostFrameObserver, AutoCloseable {
+        private var registration: AutoCloseable? = null
+        fun attach(scene: UiScene) {
+            // Capture the original reporter in the registration, including an in-flight notification
+            // that detaches this attachment before subsequently throwing.
+            val callback = onFailure
+            registration = scene.observeHostFrames(this) { error -> close(); callback?.invoke(error) }
+        }
+        override fun onDetached(scene: UiScene) { close() }
+        override fun beginFrame(scene: UiScene): UiHostFrameObservation {
+            val owner = checkNotNull(profiler)
+            check(!owner.closed && owner.active == null) { "A profiled frame is already active" }
+            val frame = HostFrameSession(owner, scene, null, owner.nowNanos, automatic = true, initialGraphicsProvider = graphics)
+            owner.active = frame
+            return ProfiledObservation(frame)
+        }
+        override fun close() {
+            val owner = profiler ?: return
+            profiler = null; graphics = null; onFailure = null
+            owner.observations.remove(this)
+            val handle = registration; registration = null
+            handle?.close()
+        }
+    }
+    private class ProfiledObservation(frame: HostFrameSession) : UiHostFrameObservation {
+        private var frame: HostFrameSession? = frame
+        override fun onPrepareStart() { frame?.startObservedPhase(true) }
+        override fun onPrepareEnd() { frame?.endObservedPhase(true) }
+        override fun onDrawStart() { frame?.startObservedPhase(false) }
+        override fun onDrawEnd() { frame?.endObservedPhase(false) }
+        override fun onFrameFinished() { frame?.finish() }
+        override fun close() { val current = frame; frame = null; current?.close() }
     }
 
     internal fun complete(frame: HostFrameSession, sample: HostFrameSample) {
@@ -75,6 +133,7 @@ public class FrameProfiler internal constructor(private val maximumFrames: Int, 
     override fun close() {
         if (closed) return
         closed = true
+        for (observation in observations.toList()) observation.close()
         active?.close()
         samples.clear()
     }
@@ -91,7 +150,11 @@ public class HostFrameSession internal constructor(
     initialScene: UiScene,
     initialGraphics: GraphicsDiagnostics?,
     private val nowNanos: () -> Long,
+    private val automatic: Boolean = false,
+    initialGraphicsProvider: (() -> GraphicsDiagnostics?)? = null,
 ) : AutoCloseable {
+    private var graphicsProvider = initialGraphicsProvider
+    private val hostStarted = nowNanos()
     private var scene: UiScene? = initialScene
     private var graphics: GraphicsDiagnostics? = initialGraphics
     private val composition = initialScene.compositionCount
@@ -103,7 +166,21 @@ public class HostFrameSession internal constructor(
     private var prepared = false
     private var drawn = false
     private var measuring = false
+    private var observedPrepare = false
+    private var observedStarted = 0L
     private var closed = false
+
+    internal fun startObservedPhase(prepare: Boolean) {
+        requirePhase(automatic && !closed && !measuring, "Invalid observed frame phase")
+        observedStarted = nowNanos(); observedPrepare = prepare; measuring = true
+    }
+    internal fun endObservedPhase(prepare: Boolean) {
+        requirePhase(automatic && !closed && measuring && observedPrepare == prepare, "Mismatched observed frame phase")
+        val elapsed = (nowNanos() - observedStarted).coerceAtLeast(0)
+        measuring = false
+        if (prepare) { prepareNanos = saturatedNanos(prepareNanos, elapsed); prepared = true }
+        else { drawNanos = saturatedNanos(drawNanos, elapsed); drawn = true }
+    }
 
     public fun <T> prepare(operation: () -> T): T {
         requirePhase(!closed && !measuring && !prepared, "Prepare a profiled frame exactly once")
@@ -132,12 +209,14 @@ public class HostFrameSession internal constructor(
     /** Publish after synchronous host operations succeed; skipped draw and async GPU completion are distinct. */
     public fun finish(): HostFrameSample {
         try {
-            check(!closed && !measuring && prepared) { "Cannot finish an incomplete or closed profiled frame" }
+            check(!closed && !measuring && (prepared || automatic)) { "Cannot finish an incomplete or closed profiled frame" }
             val current = checkNotNull(scene)
+            val cache = (graphicsProvider?.invoke() ?: graphics)?.cacheDiagnostics()
+            val hostNanos = (nowNanos() - hostStarted).coerceAtLeast(0)
             val sample = HostFrameSample(FrameSample(prepareNanos, drawNanos,
                 (current.compositionCount - composition).coerceAtLeast(0), (current.subtreeCompositionCount - subtree).coerceAtLeast(0),
                 (current.layoutCount - layouts).coerceAtLeast(0), (current.drawCount - draws).coerceAtLeast(0)),
-                drawn, graphics?.cacheDiagnostics())
+                drawn, cache, hostNanos)
             profiler.complete(this, sample)
             return sample
         } finally { close() }
@@ -147,7 +226,7 @@ public class HostFrameSession internal constructor(
     override fun close() {
         if (closed) return
         closed = true
-        scene = null; graphics = null
+        scene = null; graphics = null; graphicsProvider = null
         profiler.release(this)
     }
 }
@@ -156,3 +235,6 @@ private fun monotonicNanos(): () -> Long {
     val origin = TimeSource.Monotonic.markNow()
     return { origin.elapsedNow().inWholeNanoseconds.coerceAtLeast(0) }
 }
+
+private fun saturatedNanos(first: Long, second: Long): Long =
+    if (first > Long.MAX_VALUE - second) Long.MAX_VALUE else first + second
