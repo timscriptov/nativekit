@@ -168,4 +168,70 @@ class DesktopPackagingTest {
         assertEquals("legacy", File(output, "nativekit_runtime.dll").readText())
     }
 
+    @Test fun windowsRootUsesLargerBoundWithoutBufferingOrReplacingOnFailure() {
+        val project = ProjectBuilder.builder().build()
+        val task = project.tasks.create("windowsLargeRoot", PrepareDesktopResources::class.java)
+        val runtime = File(project.projectDir, "large-runtime.zip")
+        val names = listOf("Inter.ttf", "JetBrainsMono-Regular.ttf", "NotoSerif.ttf", "NotoSansArabic.ttf", "NotoSansHebrew.ttf")
+        val fonts = archive(File(project.projectDir, "large-fonts.jar"), names.associate { "fonts/$it" to "font" })
+        val sdl = archive(File(project.projectDir, "large-sdl.zip"), mapOf("SDL2.dll" to "sdl", "README-SDL.txt" to "notice"))
+        val output = File(project.projectDir, "large-output")
+        task.host.set("windows"); task.runtime.set(runtime); task.fonts.set(fonts); task.sdl.set(sdl)
+        task.sdlSha256.set(hash(sdl)); task.directory.set(output)
+        fun encodeHash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        fun largeArchive(size: Long, withEvidence: Boolean): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val block = ByteArray(64 * 1024) { (it % 251).toByte() }
+            ZipOutputStream(runtime.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("lib/nativekit_runtime.dll"))
+                var remaining = size
+                while (remaining > 0) {
+                    val count = minOf(remaining, block.size.toLong()).toInt()
+                    zip.write(block, 0, count); digest.update(block, 0, count); remaining -= count
+                }
+                zip.closeEntry()
+                val rootHash = digest.digest().joinToString("") { "%02x".format(it) }
+                if (withEvidence) {
+                    val validation = JsonOutput.toJson(mapOf("windowsDependencyClosure" to emptyList<Any>()))
+                    val validationBytes = validation.encodeToByteArray()
+                    val inventory = JsonOutput.toJson(mapOf("target" to "mingwX64", "files" to mapOf(
+                        "lib/nativekit_runtime.dll" to rootHash, "licenses/validation.json" to encodeHash(validationBytes))))
+                    for ((name, value) in listOf("licenses/validation.json" to validation, "licenses/package.json" to inventory)) {
+                        zip.putNextEntry(ZipEntry(name)); zip.write(value.encodeToByteArray()); zip.closeEntry()
+                    }
+                }
+                return rootHash
+            }
+        }
+        fun stagedHash(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input ->
+                val block = ByteArray(64 * 1024)
+                while (true) { val count = input.read(block); if (count < 0) break; digest.update(block, 0, count) }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+        val expected = largeArchive(32L * 1024 * 1024 + 50_479, withEvidence = true)
+        task.sha256.set(hash(runtime)); task.unpack()
+        assertEquals(expected, stagedHash(File(output, "nativekit_runtime.dll")))
+        val previous = File(output, "keep.txt").apply { writeText("previous") }
+        for (evidence in listOf(true, false)) {
+            largeArchive(64L * 1024 * 1024 + 1, withEvidence = evidence)
+            task.sha256.set(hash(runtime)); assertFailsWith<IllegalStateException> { task.unpack() }
+            assertEquals("previous", previous.readText())
+            assertEquals(expected, stagedHash(File(output, "nativekit_runtime.dll")))
+        }
+        largeArchive(32L * 1024 * 1024 + 50_479, withEvidence = true)
+        task.sha256.set(hash(runtime))
+        ZipOutputStream(fonts.outputStream()).use { zip ->
+            for (name in names) { zip.putNextEntry(ZipEntry("fonts/$name")); zip.write("font".encodeToByteArray()); zip.closeEntry() }
+            zip.putNextEntry(ZipEntry("fonts/OFL.txt"))
+            val block = ByteArray(64 * 1024)
+            repeat(512) { zip.write(block) }
+            zip.write(0); zip.closeEntry()
+        }
+        assertFailsWith<IllegalStateException> { task.unpack() }
+        assertEquals("previous", previous.readText())
+    }
+
 }
