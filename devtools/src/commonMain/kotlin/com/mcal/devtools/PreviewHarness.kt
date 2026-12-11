@@ -26,7 +26,7 @@ public enum class IdleResult { Idle, AnimationActive, FrameLimitReached }
  * measurer is approximate; pass an SDK text-engine measurer for production font geometry.
  */
 public class PreviewHarness private constructor(
-    public val scene: UiScene, public val lifecycle: Lifecycle, public val canvas: RecordingCanvas,
+    @InternalUiApi public val scene: UiScene, public val lifecycle: Lifecycle, public val canvas: RecordingCanvas,
     private val owner: UiCompositionOwner, public val approximateTextMetrics: Boolean,
     width: Float, height: Float,
 ) {
