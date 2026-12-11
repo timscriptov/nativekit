@@ -13,6 +13,7 @@ import com.mcal.ui.runtime.mutableStateOf
 import com.mcal.ui.semantics.*
 import com.mcal.ui.text.PasswordVisualTransformation
 import com.mcal.ui.text.TextRange
+import com.mcal.ui.text.VisualTransformation
 import com.mcal.ui.text.input.TextFieldValue
 import kotlinx.browser.document
 import kotlinx.coroutines.test.runTest
@@ -23,6 +24,8 @@ private class EditingApplication(initial: String, private val editorWidth: Float
     override val identity = ApplicationIdentity("com.nativekit.platform.test", "fixtures")
     val editing = mutableStateOf(TextFieldValue(initial))
     val showEditor = mutableStateOf(true)
+    val showApply = mutableStateOf(true)
+    val editorPassword = mutableStateOf(false)
     val checked = mutableStateOf(false)
     val level = mutableStateOf(40f)
     var clicks = 0
@@ -33,8 +36,9 @@ private class EditingApplication(initial: String, private val editorWidth: Float
             Column(Modifier.fillMaxSize().padding(20f), gap = 8f) {
                 Text("Browser shaped editor")
                 if (showEditor.value) TextField(editing.value, { editing.value = it },
-                    Modifier.width(editorWidth).height(56f).testTag("editor").semantics { contentDescription = "Document" })
-                Button("apply", "Apply", Modifier.width(160f).height(48f)) { clicks++ }
+                    Modifier.width(editorWidth).height(56f).testTag("editor").semantics { contentDescription = "Document" },
+                    visualTransformation = if (editorPassword.value) PasswordVisualTransformation() else VisualTransformation.None)
+                if (showApply.value) Button("apply", "Apply", Modifier.width(160f).height(48f)) { clicks++ }
                 Switch("sound", "Sound", checked.value, Modifier.width(180f).height(48f)) { checked.value = it }
                 Slider("level", "Volume", level.value, 0f..100f, Modifier.width(240f).height(48f)) { level.value = it }
                 TextField("Locked", { forbiddenEdits++ }, Modifier.width(240f).height(56f).testTag("locked")
@@ -122,6 +126,7 @@ private external interface BrowserAccessibilityNode : JsAny {
     val height: Double
     fun focus()
     fun notifyHeadlessFocus()
+    fun lateFocus()
     fun click()
     fun key(value: String)
     fun select(start: Int, end: Int)
@@ -145,7 +150,7 @@ private fun accessibilityNode(root: String, role: String, label: String): Browse
         notifyHeadlessFocus(){
             if(document.activeElement!==element)throw new Error('SDK accessibility element must actually be focused');
             if(focusEvents===0)element.dispatchEvent(new FocusEvent('focus'));
-        },click(){element.click();},
+        },lateFocus(){element.dispatchEvent(new FocusEvent('focus'));},click(){element.click();},
         key(value){element.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,cancelable:true,key:value}));},
         select(start,end){element.setSelectionRange(start,end);element.dispatchEvent(new Event('select',{bubbles:true}));},
         echoSelection(start,end,direction){
@@ -336,6 +341,75 @@ class BrowserEditorAccessibilityTest {
             assertNull(document.getElementById(root)!!.querySelector("[data-nativekit-editor]"))
             button.click(); nativeEditor.lateInput("late closed editor")
             assertEquals(1, app.clicks); assertEquals(retained, app.editing.value.text)
+            assertTrue(errors.isEmpty(), errors.toString())
+        } finally { try { host?.let { it.close(); it.awaitClosed() } } finally { removeMount(root); foreground.restore() } }
+        assertEquals(1, app.closes)
+    }
+
+    @Test fun retiredAccessibilityNodesCannotTargetRecreatedSemanticKeys() = runTest {
+        verifyBrowserHostSourceAssets()
+        val foreground = foregroundFixture(); val root = mount()
+        val app = EditingApplication("original"); val errors = mutableListOf<Throwable>()
+        var host: BrowserApplication? = null
+        try {
+            val running = openEditingHost(root, app, errors); host = running
+            running.readSnapshot()
+            val scene = running.window.scene
+            val oldField = accessibilityNode(root, "textbox", "Document")
+            val oldButton = accessibilityNode(root, "button", "Apply")
+            app.showEditor.value = false; app.showApply.value = false; running.readSnapshot()
+            assertFalse(oldField.connected); assertFalse(oldButton.connected)
+            app.editing.value = TextFieldValue("recreated")
+            app.showEditor.value = true; app.showApply.value = true; running.readSnapshot()
+            val field = accessibilityNode(root, "textbox", "Document")
+            val button = accessibilityNode(root, "button", "Apply")
+            assertTrue(field.connected); assertTrue(button.connected)
+            assertFalse(oldField.connected); assertFalse(oldButton.connected)
+            field.input("new field works", 3, 3); button.click(); running.readSnapshot()
+            assertEquals("new field works", app.editing.value.text); assertEquals(1, app.clicks)
+
+            val slider = accessibilityNode(root, "slider", "Volume")
+            slider.focus(); assertTrue(slider.focused)
+            if (slider.focusEvents == 0) slider.notifyHeadlessFocus()
+            running.readSnapshot()
+            assertTrue(scene.semantics().single { it.key == "level" }.focused)
+            val retained = app.editing.value
+            // Simulate delayed events retained by the browser/AT across remove and same-key re-add.
+            // Focus is deliberately delivered to the retired node, never directly to the scene.
+            oldField.input("late old editor", 4, 4); oldField.select(1, 2); oldField.lateFocus()
+            oldButton.click(); oldButton.key("Enter"); oldButton.lateFocus()
+            running.readSnapshot()
+            assertEquals(retained, app.editing.value, "Retired editor actions must not target its recreated semantic key")
+            assertEquals(1, app.clicks, "Retired button actions must not activate its recreated semantic key")
+            assertTrue(scene.semantics().single { it.key == "level" }.focused, "Retired focus/select events must not change scene focus")
+            assertTrue(slider.focused, "Retired callbacks must not move current DOM focus")
+            field.input("current field still works", 2, 2); button.click(); running.readSnapshot()
+            assertEquals("current field still works", app.editing.value.text); assertEquals(2, app.clicks)
+
+            // A password change replaces the DOM element without removing the semantic key.
+            app.editorPassword.value = true; running.readSnapshot()
+            val password = accessibilityNode(root, "textbox", "Document")
+            assertFalse(field.connected); assertTrue(password.connected); assertEquals("", password.value)
+            assertNull(scene.semantics().single { it.key == "editor" }.value)
+            val toggle = accessibilityNode(root, "switch", "Sound")
+            toggle.focus(); assertTrue(toggle.focused)
+            if (toggle.focusEvents == 0) toggle.notifyHeadlessFocus()
+            running.readSnapshot()
+            val beforePasswordEdit = app.editing.value
+            field.input("stale plain editor", 1, 1); field.select(0, 1); field.lateFocus()
+            running.readSnapshot()
+            assertEquals(beforePasswordEdit, app.editing.value, "Replaced plain-text callbacks must not modify the new password editor")
+            assertTrue(scene.semantics().single { it.key == "sound" }.focused)
+            assertTrue(toggle.focused)
+            password.input("current password editor works", 3, 3); button.click(); running.readSnapshot()
+            assertEquals("current password editor works", app.editing.value.text); assertEquals(3, app.clicks)
+            assertNull(scene.semantics().single { it.key == "editor" }.value)
+            running.close(); running.awaitClosed()
+            val closedValue = app.editing.value
+            assertFalse(password.connected); assertFalse(button.connected)
+            password.input("late closed editor", 1, 1); password.select(0, 1); password.lateFocus()
+            button.click(); button.key("Enter"); button.lateFocus()
+            assertEquals(closedValue, app.editing.value); assertEquals(3, app.clicks)
             assertTrue(errors.isEmpty(), errors.toString())
         } finally { try { host?.let { it.close(); it.awaitClosed() } } finally { removeMount(root); foreground.restore() } }
         assertEquals(1, app.closes)
