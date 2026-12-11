@@ -139,7 +139,8 @@ NATIVEKIT_OPUS_FIXTURES=/tmp/nativekit-opus-fixtures cargo test --locked \
   --manifest-path media/native/Cargo.toml --features system-tests --test opus
 ```
 
-Use an empty output directory. The generator creates synthetic audio and a hash
+Use an empty output directory. The generator requires FFmpeg, Python 3 and
+a system libopus for the clipping reference. It creates synthetic audio and a hash
 manifest; it does not download media or ship FFmpeg in the SDK.
 The Opus system test uses `NATIVEKIT_OPUS_FIXTURES` with stereo
 CELT in `celt.opus`, `celt.webm`, `celt.mp4`, unknown-size `live.webm`, mono SILK/Hybrid in `silk.opus` and
@@ -151,8 +152,11 @@ trim MP4's reference to its declared 113808 valid samples (FFmpeg emits the fina
 full Opus packet past the sample-table duration). Tests compare complete PCM,
 continuous positions and four seeks, including the final sample after EOF.
 The three `laced-{xiph,fixed,ebml}.webm` cases contain 2.5 ms Opus packets in
-seven-packet blocks without declared frame/block durations. There are 17 files
-and 68 seeks in each Native/Wasm matrix.
+seven-packet blocks without declared frame/block durations. The matrix also includes a synthetic Chrome MediaRecorder fixture with
+a clipped onset (`chrome-opus-transient.webm`). Opus normalization applies
+stateful soft clipping to complete packets before container trimming; seek
+replay resets that state. Its Xiph.Org attribution is in `OPUS-PCM-LICENSE`.
+There are 18 files and 72 seeks in each Native/Wasm matrix.
 `tests/worker-opus.mjs` runs the same matrix through actual asynchronous Wasm IO.
 The Linux common-API integration test adds `-PmediaOpusTests=true` to
 `-PmediaNativeTests=true` for `:media:linuxX64Test`, with the same fixture variable

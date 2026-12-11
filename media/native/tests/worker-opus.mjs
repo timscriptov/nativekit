@@ -14,7 +14,7 @@ const engine=createMediaEngine(module,{async read(id,position,destination) {
     const count=Math.min(destination.length,97,bytes.length-position);
     destination.set(bytes.subarray(position,position+count)); reads++; return count;
 }});
-for (const [name,channels] of [['celt.opus',2],['celt.webm',2],['live.webm',2],['laced-xiph.webm',2],['laced-fixed.webm',2],['laced-ebml.webm',2],['celt.mp4',2],['silk.opus',1],['hybrid.opus',1],['surround.opus',6],['gain.opus',2],['gain.mp4',2],['channels-3.opus',3],['channels-4.opus',4],['channels-5.opus',5],['channels-7.opus',7],['channels-8.opus',8]]) {
+for (const [name,channels] of [['chrome-opus-transient.webm',1],['celt.opus',2],['celt.webm',2],['live.webm',2],['laced-xiph.webm',2],['laced-fixed.webm',2],['laced-ebml.webm',2],['celt.mp4',2],['silk.opus',1],['hybrid.opus',1],['surround.opus',6],['gain.opus',2],['gain.mp4',2],['channels-3.opus',3],['channels-4.opus',4],['channels-5.opus',5],['channels-7.opus',7],['channels-8.opus',8]]) {
     const bytes=readFileSync(join(fixtures,name));sources.set(++id,bytes);
     const opened=await engine.open(id,bytes.length,'{}');
     try {
@@ -41,4 +41,4 @@ for (const [name,channels] of [['celt.opus',2],['celt.webm',2],['live.webm',2],[
     } finally {engine.close(opened.native);sources.delete(id);}
 }
 assert(reads>1000);assert.equal(sources.size,0);
-console.log(`MEDIA_OPUS_WASM_DONE formats=17 seeks=68 asyncReads=${reads}`);
+console.log(`MEDIA_OPUS_WASM_DONE formats=18 seeks=72 asyncReads=${reads}`);

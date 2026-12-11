@@ -89,6 +89,7 @@ abstract class BuildMediaBrowserResources : DefaultTask() {
                 File(modulesDirectory.get().asFile,name).copyTo(File(component,name))
             }
             sdkLicense.get().asFile.copyTo(File(component,"LICENSE.txt"))
+            File(source,"OPUS-PCM-LICENSE").copyTo(File(component,"licenses/OPUS-PCM-LICENSE"))
             File(source,"Cargo.lock").copyTo(File(component,"Cargo.lock"))
             rustNotices.get().asFile.copyRecursively(File(component,"licenses/rust"))
             val notices=packages.filter { it["id"] in compiled && it["name"] != "nativekit-media" }
@@ -138,7 +139,7 @@ abstract class BuildMediaBrowserResources : DefaultTask() {
 val buildMediaResources=tasks.register<BuildMediaBrowserResources>("buildMediaBrowserResources") {
     group="build"; description="Builds the bounded Asyncify Media decoder, workers and dependency notices from SDK sources"
     nativeDirectory.set(layout.projectDirectory.dir("native"))
-    nativeSources.from(nativeDirectory.map { it.asFileTree.matching { exclude("target/**"); include("Cargo.toml","Cargo.lock","src/**","vendor/**") } })
+    nativeSources.from(nativeDirectory.map { it.asFileTree.matching { exclude("target/**"); include("OPUS-PCM-LICENSE", "Cargo.toml","Cargo.lock","src/**","vendor/**") } })
     modulesDirectory.set(layout.projectDirectory.dir("src/wasmJsMain/resources/nativekit/media"))
     rustNotices.set(nativeDirectory.dir("wasm-notices/rust"))
     sdkLicense.set(rootProject.layout.projectDirectory.file("LICENSE"))

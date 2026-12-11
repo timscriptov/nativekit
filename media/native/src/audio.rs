@@ -62,6 +62,7 @@ pub struct AudioDecoder {
     start_ts: Timestamp,
     opus_delay: u64,
     opus_vorbis_order: bool,
+    opus_clip_memory: Vec<f32>,
     pcm: Vec<f32>,
     read_at: usize,
     packet_position: u64,
@@ -180,6 +181,7 @@ impl AudioDecoder {
             start_ts,
             opus_delay,
             opus_vorbis_order,
+            opus_clip_memory: Vec::new(),
             pcm: Vec::new(),
             read_at: 0,
             packet_position: 0,
@@ -353,23 +355,31 @@ impl AudioDecoder {
                     return Ok(());
                 }
             }
-            if frames == 0 {
+            if frames == 0 && !is_opus {
                 continue;
             }
             self.pcm.resize(decoded_frames * channels, 0.0);
             audio.copy_to_slice_interleaved(&mut self.pcm);
+            if self.pcm.iter().any(|x| !x.is_finite()) {
+                return Err(MediaError::new(
+                    ErrorKind::Decode,
+                    "Decoded audio contains non-finite samples",
+                ));
+            }
+            if is_opus {
+                self.opus_clip_memory.resize(channels, 0.0);
+                crate::opus_pcm::soft_clip(&mut self.pcm, &mut self.opus_clip_memory);
+            }
+            if frames == 0 {
+                self.pcm.clear();
+                continue;
+            }
             if skip > 0 {
                 self.pcm.drain(..skip * channels);
             }
             self.pcm.truncate(frames * channels);
             if self.opus_vorbis_order {
                 canonical_opus_channels(&mut self.pcm, channels);
-            }
-            if self.pcm.iter().any(|x| !x.is_finite()) {
-                return Err(MediaError::new(
-                    ErrorKind::Decode,
-                    "Decoded audio contains non-finite samples",
-                ));
             }
             // PCM output is normalized like the common Audio API, without altering encoded input.
             self.pcm.iter_mut().for_each(|x| *x = x.clamp(-1.0, 1.0));
@@ -548,6 +558,7 @@ impl AudioDecoder {
             .map_err(|e| self.control.error(e))?;
         self.end = false;
         self.packet_clock = None;
+        self.opus_clip_memory.fill(0.0);
         self.pcm.clear();
         self.read_at = 0;
         // Limit total preroll separately from each packet scan, even for hostile timestamps.

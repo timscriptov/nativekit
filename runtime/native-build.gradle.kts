@@ -37,7 +37,7 @@ object NativeRuntimeBuild {
             val base=File(root,module)
             base.walkTopDown().onEnter{it.name !in setOf("target","build",".git")}.filter{it.isFile}.forEach { file ->
                 val relative=file.relativeTo(base).invariantSeparatorsPath
-                if(relative=="Cargo.toml" || relative=="Cargo.lock" || relative=="build.rs" || relative=="exports.txt" || relative.startsWith("src/") || relative.startsWith("include/") || relative.startsWith("vendor/"))
+                if(relative=="OPUS-PCM-LICENSE" || relative=="Cargo.toml" || relative=="Cargo.lock" || relative=="build.rs" || relative=="exports.txt" || relative.startsWith("src/") || relative.startsWith("include/") || relative.startsWith("vendor/"))
                     result["$module/$relative"]=hash(file)
             }
         }
@@ -508,6 +508,7 @@ NativeRuntimeBuild.targets.forEach { target ->
                 if(headers.isDirectory)headers.copyRecursively(staged.resolve("licenses/headers/$module"))
             }
             NativeRuntimeBuild.manifests.forEach { path -> File(root,path).copyTo(staged.resolve("licenses/exports/$path").also{it.parentFile.mkdirs()}) }
+            File(root,"media/native/OPUS-PCM-LICENSE").copyTo(staged.resolve("licenses/OPUS-PCM-LICENSE").also { it.parentFile.mkdirs() })
             val rustNotices=File(root,"media/native/wasm-notices/rust")
             check(rustNotices.isDirectory && rustNotices.walkTopDown().any(File::isFile)){"Missing Rust standard library notices"}
             rustNotices.copyRecursively(staged.resolve("licenses/rust"))

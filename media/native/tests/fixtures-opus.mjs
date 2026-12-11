@@ -3,6 +3,7 @@ import {mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 
 const directory=process.argv[2];
 assert(directory,'usage: node fixtures-opus.mjs empty-output-directory (requires FFmpeg with libopus)');
@@ -95,6 +96,13 @@ for(const [name,count] of channels) {
     ffmpeg('-c:a','libopus','-i',path(name),...trim,'-c:a','pcm_f32le','-f','f32le',path(name+'.f32'));
     assert.equal(readFileSync(path(name+'.f32')).length,frames*count*4,name);
 }
+const transient = 'chrome-opus-transient.webm';
+writeFileSync(path(transient), readFileSync(new URL(transient, import.meta.url)));
+ffmpeg('-request_sample_fmt','flt','-c:a','libopus','-i',path(transient),'-c:a','pcm_f32le','-f','f32le',path(transient+'.f32'));
+assert.equal(readFileSync(path(transient+'.f32')).length,43200*4);
+const clip = spawnSync('python3', [fileURLToPath(new URL('opus-soft-clip-reference.py', import.meta.url)),
+    path(transient+'.f32')], {encoding:'utf8'});
+assert.equal(clip.status,0,clip.error?.message??clip.stderr);
 const files=Object.fromEntries(readdirSync(root).map(name=>{const data=readFileSync(path(name));return [name,{bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')}];}));
-writeFileSync(path('manifest.json'),JSON.stringify({frames,sampleRate:48000,fixtures:channels.size,opusConfigurations:modes,files},null,2)+'\n');
-console.log(`MEDIA_OPUS_FIXTURES_DONE formats=${channels.size} frames=${frames} directory=${root}`);
+writeFileSync(path('manifest.json'),JSON.stringify({frames,sampleRate:48000,fixtures:channels.size+1,opusConfigurations:modes,files},null,2)+'\n');
+console.log(`MEDIA_OPUS_FIXTURES_DONE formats=${channels.size+1} frames=${frames} directory=${root}`);

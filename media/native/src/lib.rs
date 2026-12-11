@@ -1,5 +1,6 @@
 //! Supplied media decoding engine. Codec backends own their OS decoding resources;
 //! no microphone, camera, or speaker stream is opened by this API.
+mod opus_pcm;
 mod audio;
 pub mod ffi;
 mod source;

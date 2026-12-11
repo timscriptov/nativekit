@@ -34,6 +34,7 @@ fn opus_containers_match_reference_pcm_and_seek() {
     let root = Path::new(&root);
     let mut failures = Vec::new();
     for (name, channels) in [
+        ("chrome-opus-transient.webm", 1),
         ("celt.opus", 2),
         ("celt.webm", 2),
         ("live.webm", 2),
