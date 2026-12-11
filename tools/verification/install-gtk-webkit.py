@@ -14,7 +14,6 @@ import stat
 import subprocess
 import tempfile
 import time
-import urllib.request
 
 SCRIPT = pathlib.Path(__file__).with_name('gtk-webkit-prerequisites.py')
 spec = importlib.util.spec_from_file_location('gtk_webkit_prerequisites', SCRIPT)
@@ -135,13 +134,12 @@ def leave_leaf(original, affinity, leaf):
 def download(package, base, directory):
     name = pathlib.PurePosixPath(package['filename']).name
     archive = directory / name
-    with urllib.request.urlopen(base + package['filename'], timeout=90) as source, archive.open('xb') as dest:
-        remaining = package['size']
-        while True:
-            chunk = source.read(min(1024 * 1024, remaining + 1))
-            if not chunk: break
-            if len(chunk) > remaining: raise RuntimeError('Oversized package download')
-            dest.write(chunk); remaining -= len(chunk)
+    # The host previously could not reach Ubuntu mirrors over IPv6. Keep TLS
+    # verification and HTTPS-only redirects while explicitly selecting IPv4.
+    subprocess.run(['/usr/bin/curl', '-4', '--fail', '--silent', '--show-error',
+                    '--location', '--proto', '=https', '--proto-redir', '=https',
+                    '--max-time', '180', '--max-filesize', str(package['size']),
+                    '--output', str(archive), base + package['filename']], check=True)
     prereq.verify_archive(archive, package)
     return archive
 
