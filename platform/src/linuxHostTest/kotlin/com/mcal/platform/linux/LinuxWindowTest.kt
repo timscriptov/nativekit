@@ -1,6 +1,11 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 package com.mcal.platform.linux
 
+import com.mcal.ui.*
+import com.mcal.ui.runtime.*
+import com.mcal.ui.layout.Arrangement
+import com.mcal.ui.unit.dp
+
 import com.mcal.input.*
 import com.mcal.platform.desktop.*
 import com.mcal.platform.*
@@ -48,8 +53,8 @@ class LinuxWindowTest {
                 creates++
                 val owner = pthread_self()
                 window.input.listen { events += it; false }
-                window.scene.setContent {
-                    Column(Modifier.fillMaxSize().padding(16f), gap = 12f) {
+                window.setContent {
+                    Column(Modifier.fillMaxSize().padding(16f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("NativeKit · Привет")
                         Text("Count: ${count.value}")
                         Button({ count.value++ }, Modifier.width(220f).height(48f).testTag("increase")) { Text("Increase") }
@@ -119,7 +124,7 @@ class LinuxWindowTest {
                 assertNotNull(host.nativeWindow)
                 assertTrue(host.pixelSize.first > 0 && host.pixelSize.second > 0)
                 val ownerThread = pthread_self()
-                window.scene.setContent {
+                window.setContent {
                     Column(Modifier.fillMaxSize().padding(16f)) {
                         Text("Actual Linux SDL host observation")
                         Text(label.value)
@@ -213,7 +218,7 @@ class LinuxWindowTest {
             override val identity=com.mcal.platform.ApplicationIdentity("com.nativekit.platform.test","fixtures")
             override fun create(window: ApplicationWindow) {
         kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
-                window.scene.setContent { Text("OpenGL native host") }
+                window.setContent { Text("OpenGL native host") }
                 window.scope.launch { delay(100); window.close() }
             }
             override fun closed() { closed = true }

@@ -1,5 +1,10 @@
 @file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, com.mcal.webview.WebViewHostApi::class)
 package com.mcal.platform
+
+import com.mcal.ui.*
+import com.mcal.ui.runtime.*
+import com.mcal.ui.layout.Arrangement
+import com.mcal.ui.unit.dp
 import com.mcal.input.InputDispatcher
 import com.mcal.lifecycle.*
 import com.mcal.ui.render.UiTextMeasurer
@@ -34,7 +39,7 @@ class WindowImageResourcesTest {
         val images=WindowImageResources(scope,life,identity){_,lifecycle,_->imageLife=lifecycle;binding};images.open()
         val scene=UiScene(UiTextMeasurer{_,_->1f});val window=ApplicationWindow(scene,InputDispatcher(),scope,life,imageResources=images,requestClose={})
         val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>();var sceneJoined=false
-        window.scene.setContent{LaunchedEffect("cleanup"){try{awaitCancellation()}finally{withContext(NonCancellable){entered.complete(Unit);release.await()}}}}
+        window.setContent{LaunchedEffect("cleanup"){try{awaitCancellation()}finally{withContext(NonCancellable){entered.complete(Unit);release.await()}}}}
         scene.prepare(100f,100f);runCurrent();scene.close();images.stop();life.moveTo(LifecycleState.Destroyed);scope.cancel();entered.await()
         assertEquals(LifecycleState.Created,imageLife.state.value);assertNull(images.resolve("owned"));assertEquals(0,binding.closes)
         binding.beforeClose={assertTrue(sceneJoined)};release.complete(Unit);parent.join();scene.closeAndJoin();sceneJoined=true

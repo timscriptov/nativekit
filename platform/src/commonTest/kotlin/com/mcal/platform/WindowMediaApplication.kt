@@ -1,5 +1,10 @@
 package com.mcal.platform
 
+import com.mcal.ui.*
+import com.mcal.ui.runtime.*
+import com.mcal.ui.layout.Arrangement
+import com.mcal.ui.unit.dp
+
 import com.mcal.io.RandomAccessSource
 import com.mcal.media.*
 import kotlinx.atomicfu.atomic
@@ -30,7 +35,7 @@ internal class WindowMediaApplication(private val seek: Boolean) : NativeKitAppl
     override fun create(window: ApplicationWindow) {
         kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
         owner.value = window.media
-        window.scene.setContent { Text("NativeKit window-owned Media") }
+        window.setContent { Text("NativeKit window-owned Media") }
         window.scope.launch {
             try {
                 val media = openMediaRuntime(); root.value = media

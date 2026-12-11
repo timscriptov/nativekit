@@ -1,5 +1,10 @@
 package com.mcal.platform.browser
 
+import com.mcal.ui.*
+import com.mcal.ui.runtime.*
+import com.mcal.ui.layout.Arrangement
+import com.mcal.ui.unit.dp
+
 import com.mcal.audio.*
 import com.mcal.platform.*
 import kotlinx.browser.document
@@ -16,7 +21,7 @@ private class AudioApplication : NativeKitApplication {
     var stopped = false
     var closed = false
     override fun create(window: ApplicationWindow) {
-        window.scene.setContent { Text("NativeKit audio") }
+        window.setContent { Text("NativeKit audio") }
         window.scope.launch {
             try {
                 val audio = AudioRuntime.open()

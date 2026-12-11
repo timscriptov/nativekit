@@ -1,6 +1,11 @@
 @file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
 package com.mcal.platform.browser
 
+import com.mcal.ui.*
+import com.mcal.ui.runtime.*
+import com.mcal.ui.layout.Arrangement
+import com.mcal.ui.unit.dp
+
 import com.mcal.lifecycle.LifecycleState
 import com.mcal.platform.*
 import com.mcal.rhi.WgpuBackend
@@ -31,8 +36,8 @@ private class EditingApplication(initial: String, private val editorWidth: Float
     var forbiddenEdits = 0
     var closes = 0
     override fun create(window: ApplicationWindow) {
-        window.scene.setContent {
-            Column(Modifier.fillMaxSize().padding(20f), gap = 8f) {
+        window.setContent {
+            Column(Modifier.fillMaxSize().padding(20f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Browser shaped editor")
                 if (showEditor.value) {
                     val modifier = Modifier.width(editorWidth).height(56f).testTag("editor")
@@ -41,14 +46,14 @@ private class EditingApplication(initial: String, private val editorWidth: Float
                         modifier, visualTransformation = PasswordVisualTransformation())
                     else TextField(editing.value, { editing.value = it }, modifier)
                 }
-                if (showApply.value) Button("apply", "Apply", Modifier.width(160f).height(48f)) { clicks++ }
-                Switch("sound", "Sound", checked.value, Modifier.width(180f).height(48f)) { checked.value = it }
-                Slider("level", "Volume", level.value, 0f..100f, Modifier.width(240f).height(48f)) { level.value = it }
+                if (showApply.value) Button(onClick = { clicks++ }, modifier = Modifier.width(160f).height(48f).testTag("apply")) { Text("Apply") }
+                Switch(checked = checked.value, onCheckedChange = { checked.value = it }, modifier = Modifier.width(180f).height(48f).testTag("sound").semantics { contentDescription = "Sound" })
+                Slider(value = level.value, onValueChange = { level.value = it }, valueRange = 0f..100f, modifier = Modifier.width(240f).height(48f).testTag("level").semantics { contentDescription = "Volume" })
                 TextField("Locked", { forbiddenEdits++ }, Modifier.width(240f).height(56f).testTag("locked")
                     .semantics { contentDescription = "Read only" }, readOnly = true)
                 TextField("private-value", {}, Modifier.width(240f).height(56f).testTag("secret")
                     .semantics { contentDescription = "Password" }, visualTransformation = PasswordVisualTransformation())
-                Button("blocked", "Blocked", Modifier.width(160f).height(48f), enabled = false) { forbiddenEdits++ }
+                Button(onClick = { forbiddenEdits++ }, modifier = Modifier.width(160f).height(48f).testTag("blocked"), enabled = false) { Text("Blocked") }
             }
         }
     }

@@ -1,6 +1,11 @@
 @file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
 package com.mcal.platform.browser
 
+import com.mcal.ui.*
+import com.mcal.ui.runtime.*
+import com.mcal.ui.layout.Arrangement
+import com.mcal.ui.unit.dp
+
 import com.mcal.assets.AssetSource
 import com.mcal.image.ui.AsyncImage
 import com.mcal.image.ui.ImageUiOwner
@@ -41,8 +46,8 @@ class BrowserAsyncImageWindowTest {
         val application=object:NativeKitApplication {
             override fun create(window:ApplicationWindow){
                 assertNotNull(window.scope.coroutineContext[ImageUiOwner])
-                window.scene.setContent {Surface(Modifier.fillMaxSize(),color=0xff000000.toInt(),radius=0f){
-                    AsyncImage(source,"owned-image",Modifier.fillMaxSize(),loading={},error={errors.add(AssertionError("AsyncImage: $it"))})
+                window.setContent {Surface(Modifier.fillMaxSize(),color=0xff000000.toInt(),radius=0.dp){
+                    AsyncImage(source,Modifier.fillMaxSize(),loading={},error={errors.add(AssertionError("AsyncImage: $it"))})
                 }}
             }
         }.withIdentity(ApplicationIdentity("com.nativekit.image.browser.test","image-gate"))

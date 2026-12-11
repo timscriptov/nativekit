@@ -1,6 +1,11 @@
 @file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
 package com.mcal.platform.browser
 
+import com.mcal.ui.*
+import com.mcal.ui.runtime.*
+import com.mcal.ui.layout.Arrangement
+import com.mcal.ui.unit.dp
+
 import com.mcal.lifecycle.LifecycleState
 import com.mcal.platform.*
 import com.mcal.rhi.WgpuBackend
@@ -92,8 +97,8 @@ private class Demo : NativeKitApplication {
         kotlin.test.assertNotNull(window.scope.coroutineContext[com.mcal.image.ui.ImageUiOwner])
         creates++
         window.scope.launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { stopped = true } }
-        window.scene.setContent {
-            Column(Modifier.fillMaxSize().padding(20f), gap = 16f) {
+        window.setContent {
+            Column(Modifier.fillMaxSize().padding(20f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("Привет · NativeKit")
                 Text("Count: ${count.value}")
                 Button({ count.value++ }, Modifier.width(220f).height(48f).testTag("increase")) { Text("Increase") }

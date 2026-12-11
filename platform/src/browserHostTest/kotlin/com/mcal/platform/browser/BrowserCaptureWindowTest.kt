@@ -1,6 +1,11 @@
 @file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
 package com.mcal.platform.browser
 
+import com.mcal.ui.*
+import com.mcal.ui.runtime.*
+import com.mcal.ui.layout.Arrangement
+import com.mcal.ui.unit.dp
+
 import com.mcal.capture.*
 import com.mcal.platform.*
 import com.mcal.ui.Modifier
@@ -36,8 +41,8 @@ private class CameraApplication : NativeKitApplication {
                 if (it != null) first.complete(it)
             }
         }
-        window.scene.setContent {
-            Column(Modifier.fillMaxSize().padding(20f), gap = 16f) {
+        window.setContent {
+            Column(Modifier.fillMaxSize().padding(20f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("NativeKit camera")
                 frame.value?.let {
                     Image(UiImage(checkNotNull(it.resource), it.width, it.height), "Camera",
