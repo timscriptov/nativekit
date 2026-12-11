@@ -4,6 +4,7 @@ package com.mcal.image.ui
 import com.mcal.assets.AssetSource
 import com.mcal.lifecycle.Lifecycle
 import com.mcal.lifecycle.LifecycleState
+import com.mcal.ui.Column
 import com.mcal.ui.Modifier
 import com.mcal.ui.Text
 import com.mcal.ui.platform.testTag
@@ -13,6 +14,7 @@ import com.mcal.ui.runtime.Composable
 import com.mcal.ui.runtime.UiCompositionOwner
 import com.mcal.ui.runtime.UiScene
 import com.mcal.ui.runtime.mutableStateOf
+import com.mcal.ui.runtime.internal.CompositionBridge
 import com.mcal.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runCurrent
@@ -30,7 +32,61 @@ private fun ExtractedImageSlots(source: AssetSource) {
         error = { failure -> Text(failure.name, Modifier.testTag("failure")) })
 }
 
+// Thirty-two ordinary component/container levels deliberately exceed the old explicit-key bound.
+// This read-only SPI observation proves the precondition; AsyncImage receives no caller key.
+@Composable
+private fun DeeplyNestedImage(depth: Int, source: AssetSource, pathLengths: MutableList<Int>) {
+    Column(Modifier.size(20.dp)) {
+        if (depth == 0) {
+            pathLengths.add(CompositionBridge.scopedKey("image").length)
+            AsyncImage(source, Modifier.size(20.dp))
+        } else DeeplyNestedImage(depth - 1, source, pathLengths)
+    }
+}
+
 class ComposableAsyncImageTest {
+    @Test fun deepOrdinaryComponentsLoadDistinctImagesAndRetireOnlyTheRemovedCallWithoutExplicitKeys() = runTest {
+        val lifecycle = Lifecycle(LifecycleState.Started)
+        val backend = FakeImageBackend(false)
+        val images = ImageUiOwner(this, lifecycle, backend, smallLimits, 2, ManualImageClock())
+        val scene = UiScene(UiTextMeasurer { text, _ -> text.length * 8f })
+        scene.attachOwner(UiCompositionOwner(lifecycle, coroutineContext + images))
+        val firstVisible = mutableStateOf(true); val pathLengths = mutableListOf<Int>()
+        val first = AssetSource.File("first"); val second = AssetSource.File("second")
+        try {
+            scene.setComposableContent {
+                if (firstVisible.value) DeeplyNestedImage(32, first, pathLengths)
+                DeeplyNestedImage(32, second, pathLengths)
+            }
+            scene.prepare(100f, 100f); runCurrent(); scene.prepare(100f, 100f)
+            assertTrue(pathLengths.size >= 2)
+            assertTrue(pathLengths.all { it > 1024 }, "Exercise the actual compiler path beyond the legacy explicit-key bound")
+            val ready = ImageCommands(); scene.draw(GraphicsCanvas(ready, images::resolve))
+            assertEquals(2, backend.opens); assertEquals(2, ready.pixels.size)
+            val ids = ready.pixels.associate { it.rgba[0].toInt() to it.source }
+            assertEquals(setOf(10, 90), ids.keys); assertEquals(2, ids.values.toSet().size)
+            firstVisible.value = false
+            scene.prepare(100f, 100f); runCurrent(); scene.prepare(100f, 100f)
+            assertNull(images.resolve(checkNotNull(ids[10])))
+            assertNotNull(images.resolve(checkNotNull(ids[90])))
+            assertEquals(2, backend.opens); assertEquals(1, backend.closes)
+            val retained = ImageCommands(); scene.draw(GraphicsCanvas(retained, images::resolve))
+            assertEquals(ids[90], retained.pixels.single().source)
+        } finally { scene.closeAndJoin(); images.closeAndJoin() }
+        assertEquals(2, backend.closes); assertEquals(1, backend.closed)
+    }
+
+    @Test fun compilerIdentityHashesAllBytesAndLegacyExplicitKeyValidationRemainsBounded() {
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hashWidgetIdentity("abc"))
+        val sharedPrefix = "nested/".repeat(200)
+        val first = hashWidgetIdentity(sharedPrefix + "first")
+        val second = hashWidgetIdentity(sharedPrefix + "second")
+        assertEquals(64, first.length); assertEquals(64, second.length); assertNotEquals(first, second)
+        assertEquals(64, privateWidgetKey("a".repeat(1024)).length)
+        assertFailsWith<IllegalArgumentException> { privateWidgetKey("") }
+        assertFailsWith<IllegalArgumentException> { privateWidgetKey("a".repeat(1025)) }
+    }
+
     @Test fun ordinaryImageCallSitesKeepIndependentResourcesAndDisposeOnlyTheRemovedCall() = runTest {
         val lifecycle = Lifecycle(LifecycleState.Started)
         val backend = FakeImageBackend(false)

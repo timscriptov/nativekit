@@ -50,5 +50,10 @@ private fun sameSource(previous:AssetSource?,next:AssetSource):Boolean=when {
 }
 internal fun privateWidgetKey(key:String):String {
     require(key.length in 1..1024)
-    return SHA256().digest(key.encodeToByteArray(throwOnInvalidSequence=true)).joinToString(""){(it.toInt()and 255).toString(16).padStart(2,'0')}
+    return hashWidgetIdentity(key)
 }
+
+/** Compiler-owned paths can grow with ordinary component nesting; hash every UTF-8 byte rather
+ * than applying the legacy explicit-key bound or truncating away a distinguishing suffix. */
+internal fun hashWidgetIdentity(identity:String):String =
+    SHA256().digest(identity.encodeToByteArray(throwOnInvalidSequence=true)).joinToString(""){(it.toInt()and 255).toString(16).padStart(2,'0')}

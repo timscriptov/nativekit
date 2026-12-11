@@ -34,7 +34,8 @@ public fun AsyncImage(
     error: (@Composable (AsyncImageFailure) -> Unit)? = null,
 ): Unit = CompositionBridge.currentScope().AsyncImage(
     source = source,
-    key = CompositionBridge.scopedKey("image"),
+    // The full compiler path is unique but may exceed the legacy 1024-character app-key limit.
+    key = hashWidgetIdentity(CompositionBridge.scopedKey("image")),
     modifier = modifier,
     contentDescription = contentDescription,
     policy = policy,
