@@ -76,17 +76,6 @@ class ComposableAsyncImageTest {
         assertEquals(2, backend.closes); assertEquals(1, backend.closed)
     }
 
-    @Test fun compilerIdentityHashesAllBytesAndLegacyExplicitKeyValidationRemainsBounded() {
-        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hashWidgetIdentity("abc"))
-        val sharedPrefix = "nested/".repeat(200)
-        val first = hashWidgetIdentity(sharedPrefix + "first")
-        val second = hashWidgetIdentity(sharedPrefix + "second")
-        assertEquals(64, first.length); assertEquals(64, second.length); assertNotEquals(first, second)
-        assertEquals(64, privateWidgetKey("a".repeat(1024)).length)
-        assertFailsWith<IllegalArgumentException> { privateWidgetKey("") }
-        assertFailsWith<IllegalArgumentException> { privateWidgetKey("a".repeat(1025)) }
-    }
-
     @Test fun ordinaryImageCallSitesKeepIndependentResourcesAndDisposeOnlyTheRemovedCall() = runTest {
         val lifecycle = Lifecycle(LifecycleState.Started)
         val backend = FakeImageBackend(false)

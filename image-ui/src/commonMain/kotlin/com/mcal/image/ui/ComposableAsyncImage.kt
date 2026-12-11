@@ -5,11 +5,17 @@ package com.mcal.image.ui
 import com.mcal.assets.AssetPolicy
 import com.mcal.assets.AssetSource
 import com.mcal.ui.Modifier
-import com.mcal.ui.runtime.Composable
-import com.mcal.ui.runtime.internal.CompositionBridge
+import com.mcal.ui.Image
+import com.mcal.ui.Skeleton
+import com.mcal.ui.Surface
+import com.mcal.ui.RecomposeScope
+import com.mcal.ui.runtime.*
 import com.mcal.ui.unit.Dp
 import com.mcal.ui.unit.dp
 import com.mcal.ui.widget.UiContentScale
+import kotlinx.coroutines.CancellationException
+
+private class WidgetRender(val generation: Long, val update: ImageUiUpdate)
 
 /**
  * Loads into the SDK window's image owner. Composition identity is supplied by the compiler's
@@ -32,20 +38,40 @@ public fun AsyncImage(
     skeleton: AsyncImageSkeleton = AsyncImageSkeleton(),
     loading: (@Composable () -> Unit)? = null,
     error: (@Composable (AsyncImageFailure) -> Unit)? = null,
-): Unit = CompositionBridge.currentScope().AsyncImage(
-    source = source,
-    // The full compiler path is unique but may exceed the legacy 1024-character app-key limit.
-    key = hashWidgetIdentity(CompositionBridge.scopedKey("image")),
-    modifier = modifier,
-    contentDescription = contentDescription,
-    policy = policy,
-    visible = visible,
-    animate = animate,
-    playback = playback,
-    contentScale = contentScale,
-    cornerRadius = cornerRadius.value,
-    tint = tint,
-    skeleton = skeleton,
-    loading = loading?.let { slot -> { CompositionBridge.invokeContent(slot) } },
-    error = error?.let { slot -> { failure -> CompositionBridge.invokeContent { slot(failure) } } },
-)
+) {
+    require(cornerRadius.value.isFinite() && cornerRadius.value >= 0)
+    val selectedPolicy = policy ?: when (source) {
+        is AssetSource.File -> if (source.revision != null) AssetPolicy.CacheFirst else AssetPolicy.Bypass
+        is AssetSource.Network -> if (!source.partition.isNullOrBlank()) AssetPolicy.CacheFirst else AssetPolicy.Bypass
+        is AssetSource.Bytes -> AssetPolicy.Bypass
+    }
+    val request = remember { WidgetImageRequest() }
+    RecomposeScope {
+    val generation = request.select(source, selectedPolicy, visible, animate, playback)
+    val render = remember { mutableStateOf(WidgetRender(generation, ImageUiUpdate.Loading)) }
+    DisposableEffect(generation) { onDispose { request.detach(generation) } }
+    if (visible) LaunchedEffect(generation) {
+        val session = request.begin(generation)
+        if (session < 0) throw CancellationException("Image attachment is no longer current")
+        fun update(value: ImageUiUpdate) {
+            if (request.current(generation, session)) render.value = WidgetRender(generation, value)
+        }
+        val owner = coroutineContext[ImageUiOwner]
+        if (owner == null) update(ImageUiUpdate.Failed(AsyncImageFailure.MissingOwner))
+        else owner.present(source, selectedPolicy, animate, playback, ::update)
+    }
+    val state = render.value.takeIf { it.generation == generation }?.update ?: ImageUiUpdate.Loading
+    if (!visible) {
+        if (skeleton.color == null) Surface(modifier, radius = skeleton.radius.dp) {}
+        else Surface(modifier, color = skeleton.color, radius = skeleton.radius.dp) {}
+    } else when (state) {
+        is ImageUiUpdate.Ready -> Image(state.image, contentDescription, modifier,
+            tint = tint, contentScale = contentScale, cornerRadius = cornerRadius)
+        is ImageUiUpdate.Failed -> if (error != null) error(state.failure)
+            else if (skeleton.color == null) Surface(modifier, radius = skeleton.radius.dp) {}
+            else Surface(modifier, color = skeleton.color, radius = skeleton.radius.dp) {}
+        ImageUiUpdate.Loading -> if (loading != null) loading()
+            else Skeleton(modifier, skeleton.radius.dp, skeleton.color, skeleton.highlightColor)
+    }
+    }
+}

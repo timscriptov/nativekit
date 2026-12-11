@@ -3,7 +3,6 @@ package com.mcal.image.ui
 import com.mcal.assets.AssetSource
 import com.mcal.assets.AssetPolicy
 import com.mcal.ui.widget.UiImage
-import org.kotlincrypto.hash.sha2.SHA256
 
 /** Deliberately excludes exception text, URLs, headers and credential/account identifiers. */
 public enum class AsyncImageFailure { MissingOwner, Unavailable, CapacityOrDecode, ResetUnsupported }
@@ -48,12 +47,3 @@ private fun sameSource(previous:AssetSource?,next:AssetSource):Boolean=when {
     previous is AssetSource.Network&&next is AssetSource.Network->previous.url==next.url&&previous.partition==next.partition&&previous.headers.entries==next.headers.entries
     else->false
 }
-internal fun privateWidgetKey(key:String):String {
-    require(key.length in 1..1024)
-    return hashWidgetIdentity(key)
-}
-
-/** Compiler-owned paths can grow with ordinary component nesting; hash every UTF-8 byte rather
- * than applying the legacy explicit-key bound or truncating away a distinguishing suffix. */
-internal fun hashWidgetIdentity(identity:String):String =
-    SHA256().digest(identity.encodeToByteArray(throwOnInvalidSequence=true)).joinToString(""){(it.toInt()and 255).toString(16).padStart(2,'0')}

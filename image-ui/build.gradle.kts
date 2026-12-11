@@ -4,7 +4,7 @@ plugins { alias(libs.plugins.kotlin.multiplatform) }
 kotlin {
     sourceSets.commonMain.dependencies {
         api(project(":ui")); api(project(":image")); api(project(":ui-renderer"))
-        implementation(libs.atomicfu);implementation(libs.kotlincrypto.sha2)
+        implementation(libs.atomicfu)
     }
     sourceSets.commonTest.dependencies { implementation(libs.coroutines.test);implementation(project(":rhi")) }
     if(providers.gradleProperty("imageUiRuntimeTests").orNull=="true") {

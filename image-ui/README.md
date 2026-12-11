@@ -1,10 +1,10 @@
 # Image UI
 
-`UiScope.AsyncImage(AssetSource, key, ...)` loads SDK bytes/files/network assets and
+`AsyncImage(AssetSource, ...)` loads SDK bytes/files/network assets and
 renders exact straight-alpha RGBA through the existing UiPixels/GraphicsCanvas
 path. It creates no GPU cache. Loading/error slots and skeleton style are optional;
-use explicit dimensions in `modifier` to keep loading layout stable. Keys must be
-unique within a declarative scope and stable across reorder. Default errors draw
+use explicit dimensions in `modifier` to keep loading layout stable. Composition
+identity is provided by the compiler; use `key(...)` for movable list items. Default errors draw
 a static placeholder; a custom error slot can present localized failure content.
 
 The host creates one `ImageUiOwner.open(parentUiScope, lifecycle, applicationId,
@@ -23,8 +23,7 @@ dispatcher. No application platform adapter is required.
 ```kotlin
 AsyncImage(
     source = AssetSource.Network(url, partition = accountCredentialVersion),
-    key = "avatar",
-    modifier = Modifier.width(64f).height(64f),
+    modifier = Modifier.size(64.dp),
     contentDescription = "Profile picture",
     playback = ImagePlayback.Once,
 )
@@ -34,7 +33,7 @@ Default policy is CacheFirst for files with an explicit revision and networks wi
 an explicit nonblank credential partition, and Bypass otherwise. Namespace and
 partition must change when account/credentials change. An explicit policy can
 choose OfflineOnly/Refresh/Bypass. Resource IDs contain only owner/slot counters;
-widget keys are hashed before entering the diagnostic tree. Errors are sanitized
+resource identities contain no source data. Errors are sanitized
 enums and never include URLs, headers, source objects or exception strings.
 
 Visibility=false draws a static placeholder and does not load or animate. Effect removal/source replacement and
