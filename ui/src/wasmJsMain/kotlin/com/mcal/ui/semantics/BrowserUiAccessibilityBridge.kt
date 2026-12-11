@@ -47,7 +47,8 @@ private fun accessibilityTree(parent: HTMLElement, action: (String, String, Stri
                 // Publishing another field's model must never act like a user's focus/selection.
                 const entry=nodes.get(node.key);
                 if(entry?.element!==element)return;
-                const start=element.selectionStart||0,end=element.selectionEnd||0,direction=element.selectionDirection;
+                const start=element.selectionStart||0,end=element.selectionEnd||0;
+                const direction=start===end?'none':element.selectionDirection==='backward'?'backward':'forward';
                 if(start===entry.start&&end===entry.end&&direction===entry.direction)return;
                 request(node.key,'SetSelection',null,direction==='backward'?end:start,direction==='backward'?start:end);
             });
@@ -69,7 +70,7 @@ private fun accessibilityTree(parent: HTMLElement, action: (String, String, Stri
                     if(!node.password&&element.value!==(node.value||''))element.value=node.value||'';
                     if(!node.password&&node.anchor!==undefined){
                         entry.start=Math.min(node.anchor,node.caret);entry.end=Math.max(node.anchor,node.caret);
-                        entry.direction=node.anchor>node.caret?'backward':'forward';
+                        entry.direction=entry.start===entry.end?'none':node.anchor>node.caret?'backward':'forward';
                         if(element.selectionStart!==entry.start||element.selectionEnd!==entry.end||element.selectionDirection!==entry.direction)
                             element.setSelectionRange(entry.start,entry.end,entry.direction);
                     }
