@@ -121,6 +121,7 @@ private external interface BrowserAccessibilityNode : JsAny {
     val width: Double
     val height: Double
     fun focus()
+    fun notifyHeadlessFocus()
     fun click()
     fun key(value: String)
     fun select(start: Int, end: Int)
@@ -139,7 +140,11 @@ private fun accessibilityNode(root: String, role: String, label: String): Browse
         get rangeValue(){return Number(element.getAttribute('aria-valuenow'));},
         get x(){return element.getBoundingClientRect().left-origin().left;},get y(){return element.getBoundingClientRect().top-origin().top;},
         get width(){return element.getBoundingClientRect().width;},get height(){return element.getBoundingClientRect().height;},
-        focus(){element.focus({preventScroll:true});},click(){element.click();},
+        focus(){element.focus({preventScroll:true});},
+        notifyHeadlessFocus(){
+            if(document.activeElement!==element)throw new Error('SDK accessibility element must actually be focused');
+            if(focusEvents===0)element.dispatchEvent(new FocusEvent('focus'));
+        },click(){element.click();},
         key(value){element.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,cancelable:true,key:value}));},
         select(start,end){element.setSelectionRange(start,end);element.dispatchEvent(new Event('select',{bubbles:true}));},
         input(value,start,end){element.value=value;element.setSelectionRange(start,end);
@@ -273,6 +278,10 @@ class BrowserEditorAccessibilityTest {
             val focusedBefore = scene.semantics().filter { it.focused }.map { it.key }
             field.focus()
             assertTrue(field.focused, "Accessibility textbox must receive DOM focus before any snapshot; " + browserFocusState(root))
+            // An inactive headless OS window can change activeElement without emitting focus.
+            // Preserve real DOM focus and notify the genuine SDK listener only when no event arrived.
+            // This checks DOM action routing, not OS focus or screen-reader behavior.
+            if (field.focusEvents == 0) field.notifyHeadlessFocus()
             val focusDiagnostic = " before=" + focusedBefore + "; DOM focus events=" + field.focusEvents
             assertTrue(scene.semantics().single { it.key == "editor" }.focused,
                 "Accessibility Focus action did not immediately focus scene editor;" + focusDiagnostic +
