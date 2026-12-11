@@ -91,7 +91,8 @@ class GtkWindowHostTest {
                         }
                         val initial = awaitFrame { it.compositions > 0 && it.draws == 1L }
                         assertEquals(1L, initial.layouts)
-                        val bounds = assertNotNull(window.scene.bounds("page"))
+                        val placement = window.scene.diagnosticTree().nodes.singleOrNull { it.key.endsWith(":native:page") }
+                        val bounds = assertNotNull(placement, "The composed native WebView placement must exist").bounds
                         assertTrue(bounds.width > 0 && bounds.height > 0, "The SDK WebView widget must be placed in the GTK window")
                         page.loadHtml("""<!doctype html><meta charset="utf-8">
                             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-eval'">
