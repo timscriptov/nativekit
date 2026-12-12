@@ -117,14 +117,14 @@ public class MediaVideoPlayer internal constructor(
     private var generation=0L
     private val startup=scope.async(context=parent ?: EmptyCoroutineContext,start=CoroutineStart.LAZY){
         if(options.audioMode==MediaVideoAudio.Required) {
-            val opened=openMediaAudioPlayer(runtime,input,options.audio.copy(source=options.audio.source.copy(paused=true)),options.audioDecode,false,false,audioFactory)
+            val opened=openMediaAudioPlayer(runtime,input,options.audio.copy(source=options.audio.source.copy(paused=true)),options.audioDecode,closeSource=false,countAsPlayer=false,preserveLeadingSilence=true,audioFactory=audioFactory)
             synchronized(runtime.lock){audio=opened}
             scope.launch {
                 val terminal=opened.state.first { it is MediaPlayerState.Failed || it == MediaPlayerState.Closed }
                 fail((terminal as? MediaPlayerState.Failed)?.error ?: mediaClosed())
             }
         }
-        // The freshly opened, paused audio epoch is already at its first sample.
+        // The paused audio epoch includes any leading gap on the video timeline.
         replace(0,seekAudio=false)
     }
     internal suspend fun initialize(){startup.start();startup.await()}

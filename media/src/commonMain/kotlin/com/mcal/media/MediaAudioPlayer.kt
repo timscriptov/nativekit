@@ -43,13 +43,13 @@ public data class MediaPlaybackPosition(
 )
 
 internal suspend fun openMediaAudioPlayer(runtime: MediaRuntime, source: RandomAccessSource, options: MediaAudioPlayerOptions,
-    decode: MediaDecodeOptions, closeSource: Boolean, countAsPlayer: Boolean = true, audioFactory: suspend () -> MediaPlayerAudio): MediaAudioPlayer {
+    decode: MediaDecodeOptions, closeSource: Boolean, countAsPlayer: Boolean = true, preserveLeadingSilence: Boolean = false, audioFactory: suspend () -> MediaPlayerAudio): MediaAudioPlayer {
     rejectMediaReentry(runtime)
     val input = MediaSourceOwner(runtime, source, closeSource)
     var player: MediaAudioPlayer? = null
     try {
         val frozen = options.snapshot(); val parent = currentCoroutineContext()[MediaCall]
-        val created = runtime.createPlayer(frozen.bufferBytes(decode), countAsPlayer) { lease -> MediaAudioPlayer(runtime, source, input, lease, frozen, decode, audioFactory, parent) }
+        val created = runtime.createPlayer(frozen.bufferBytes(decode), countAsPlayer) { lease -> MediaAudioPlayer(runtime, source, input, lease, frozen, decode, preserveLeadingSilence, audioFactory, parent) }
         player = created; created.initialize(); currentCoroutineContext().ensureActive(); runtime.alive(); return created
     } catch (error: Throwable) {
         withContext(NonCancellable) {
@@ -69,7 +69,7 @@ internal suspend fun openMediaAudioPlayer(runtime: MediaRuntime, source: RandomA
 public class MediaAudioPlayer internal constructor(
     private val runtime: MediaRuntime, sourceArgument: RandomAccessSource, private val input: MediaSourceOwner,
     private val lease: MediaLease, private val options: MediaAudioPlayerOptions, private val decode: MediaDecodeOptions,
-    audioFactory: suspend () -> MediaPlayerAudio, parent: MediaCall?,
+    private val preserveLeadingSilence: Boolean, audioFactory: suspend () -> MediaPlayerAudio, parent: MediaCall?,
 ) : AsyncCloseable {
     private var sourceRef: RandomAccessSource? = sourceArgument
     private var factory: (suspend () -> MediaPlayerAudio)? = audioFactory
@@ -147,14 +147,17 @@ public class MediaAudioPlayer internal constructor(
             decoder = runtime.openAudio(checkNotNull(sourceRef), decode, closeSource = false)
             val selected = decoder.info
             synchronized(runtime.lock) { alive(); if (metadata != null && metadata != selected) throw MediaException(MediaFailure.FormatChanged,"Stable media source changed between playback epochs") }
-            val first = if (frame == null) selected.firstFrame else decoder.seek(frame)
+            val requested = frame ?: if (preserveLeadingSilence) 0L else selected.firstFrame
+            val first = if (frame == null) selected.firstFrame
+                else decoder.seek(if (preserveLeadingSilence) maxOf(requested, selected.firstFrame) else requested)
+            val timelineStart = if (preserveLeadingSilence) minOf(requested, first) else first
             output = mediaCall(runtime) { checkNotNull(audio).open(selected.format, options) }
             currentCoroutineContext().ensureActive()
-            val created = Epoch(decoder, output, first, synchronized(runtime.lock) { if (generation == Long.MAX_VALUE) throw MediaException(MediaFailure.Limit,"Too many playback epochs"); generation+1 })
+            val created = Epoch(decoder, output, timelineStart, first, synchronized(runtime.lock) { if (generation == Long.MAX_VALUE) throw MediaException(MediaFailure.Limit,"Too many playback epochs"); generation+1 })
             epoch = created
             synchronized(runtime.lock) {
                 alive(); metadata = selected; generation = created.id; current = created
-                last = MediaPlaybackPosition(generation,first,mediaFrameNanos(first,selected.format.sampleRate),0,0,0,0,0,0,false)
+                last = MediaPlaybackPosition(generation,timelineStart,mediaFrameNanos(timelineStart,selected.format.sampleRate),0,0,0,0,0,0,false)
                 mutableState.value = if (playing.value) MediaPlayerState.Playing else MediaPlayerState.Paused
             }
             created.output.setPaused(!playing.value); created.start()
@@ -200,7 +203,7 @@ public class MediaAudioPlayer internal constructor(
             throw error
         } finally { synchronized(runtime.lock) { tasks.removeAll { it === task } } }
     }
-    private inner class Epoch(val decoder: MediaAudioDecoder, val output: MediaPlayerOutput, first: Long, val id: Long) : AsyncCloseable {
+    private inner class Epoch(val decoder: MediaAudioDecoder, val output: MediaPlayerOutput, private val first: Long, private val firstDecoded: Long, val id: Long) : AsyncCloseable {
         private var pcm: FloatArray? = FloatArray(options.decodeBufferFrames * decoder.info.format.channels)
         private var timeline: MediaPlayerTimeline? = MediaPlayerTimeline(options.maximumTimelineSegments, first)
         private var decoded = 0L
@@ -225,6 +228,11 @@ public class MediaAudioPlayer internal constructor(
                     }
                     try {
                         val buffer = checkNotNull(pcm)
+                        var silentAt = first
+                        while (silentAt < firstDecoded) {
+                            val frames = minOf(firstDecoded - silentAt, options.decodeBufferFrames.toLong()).toInt()
+                            silentAt += write(buffer, 0, frames, silentAt)
+                        }
                         while (true) {
                             playing.first { it }; currentCoroutineContext().ensureActive()
                             val read = decoder.read(buffer)
@@ -232,15 +240,7 @@ public class MediaAudioPlayer internal constructor(
                             synchronized(runtime.lock) { if (read.frames.toLong() > Long.MAX_VALUE-decoded) throw MediaException(MediaFailure.Limit,"Playback is too long"); decoded += read.frames }
                             var offset = 0
                             while (offset < read.frames) {
-                                playing.first { it }; currentCoroutineContext().ensureActive()
-                                val first = read.firstFrame+offset
-                                while (!synchronized(runtime.lock) { checkNotNull(timeline).hasCapacity(first) }) {
-                                    playing.first { it }
-                                    val raw = output.playback(); synchronized(runtime.lock) { if (current === this@Epoch) last = snapshot(raw,false) }; delay(1)
-                                }
-                                val n = output.write(buffer,offset,read.frames-offset)
-                                if (n !in 1..read.frames-offset) throw MediaException(MediaFailure.Internal,"Invalid playback write count")
-                                synchronized(runtime.lock) { checkNotNull(timeline).record(first,n) }; offset += n
+                                offset += write(buffer, offset, read.frames - offset, read.firstFrame + offset)
                             }
                             if (read.end) break
                         }
@@ -278,11 +278,24 @@ public class MediaAudioPlayer internal constructor(
                 }
             }
         }
+        private suspend fun write(buffer: FloatArray, offset: Int, frames: Int, first: Long): Int {
+            playing.first { it }; currentCoroutineContext().ensureActive()
+            while (!synchronized(runtime.lock) { checkNotNull(timeline).hasCapacity(first) }) {
+                playing.first { it }
+                val raw = output.playback()
+                synchronized(runtime.lock) { if (current === this@Epoch) last = snapshot(raw,false) }
+                delay(1)
+            }
+            val n = output.write(buffer, offset, frames)
+            if (n !in 1..frames) throw MediaException(MediaFailure.Internal,"Invalid playback write count")
+            synchronized(runtime.lock) { checkNotNull(timeline).record(first,n) }
+            return n
+        }
         fun start() { work.start() }
         fun snapshot(raw: AudioPlaybackPosition, complete: Boolean): MediaPlaybackPosition {
             val mapping = checkNotNull(timeline); val frame = mapping.observe(raw.sourceFrames)
             return MediaPlaybackPosition(id,frame,mediaFrameNanos(frame,decoder.info.format.sampleRate),decoded,
-                decoded-minOf(raw.sourceFrames,mapping.accepted),raw.convertedFrames,raw.outputFrames,raw.deviceLatencyNanos,raw.clockNanos,complete)
+                decoded-(minOf(raw.sourceFrames,mapping.accepted)-(firstDecoded-first)).coerceAtLeast(0),raw.convertedFrames,raw.outputFrames,raw.deviceLatencyNanos,raw.clockNanos,complete)
         }
         private suspend fun dispose() = disposal.withLock {
             if (!disposed) {

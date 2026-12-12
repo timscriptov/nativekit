@@ -21,7 +21,7 @@ class MediaVideoAudioSyncTest {
         override suspend fun close() { synchronized(lock) { closeCount++ } }
     }
 
-    private class Fixture(private val audioFrames: Long = 48_000L, val finalFrameAtEof: Boolean = false, val failVideoClose: Boolean = false) : MediaFactory {
+    private class Fixture(private val audioFrames: Long = 48_000L, val finalFrameAtEof: Boolean = false, val failVideoClose: Boolean = false, val audioStart: Long = 0L) : MediaFactory {
         override val bufferBytes = 0
         private val lock = SynchronizedObject()
         private val audioDriverList = mutableListOf<AudioDecoder>()
@@ -51,24 +51,24 @@ class MediaVideoAudioSyncTest {
     }
 
     private class AudioDecoder(private val fixture: Fixture, private val total: Long) : MediaDecoderDriver {
-        override val info = MediaAudioInfo(1u, PcmFormat(48_000, 1), "test", "pcm", "positioned:1", total, total * 1_000_000_000L / 48_000, 0, 1)
+        override val info = MediaAudioInfo(1u, PcmFormat(48_000, 1), "test", "pcm", "positioned:1", total, total * 1_000_000_000L / 48_000, fixture.audioStart, 1)
         private val lock = SynchronizedObject()
-        private var position = 0L
+        private var position = fixture.audioStart
         val cursor: Long get() = synchronized(lock) { position }
         private var closed = false
         override fun stop() = Unit
         override suspend fun read(destination: FloatArray, offsetFrames: Int, frames: Int): MediaAudioRead {
             check(!closed); currentCoroutineContext().ensureActive()
             val (count, first) = synchronized(lock) {
-                val count = minOf(frames.toLong(), 256L, total - position).toInt()
+                val count = minOf(frames.toLong(), 256L, fixture.audioStart + total - position).toInt()
                 val first = position
                 position += count
                 count to first
             }
             repeat(count) { destination[offsetFrames + it] = 0.1f }
-            return MediaAudioRead(count, first, mediaFrameNanos(first, 48_000), synchronized(lock) { position == total })
+            return MediaAudioRead(count, first, mediaFrameNanos(first, 48_000), synchronized(lock) { position == fixture.audioStart + total })
         }
-        override suspend fun seek(frame: Long): Long = synchronized(lock) { position = frame.coerceIn(0, total); position }
+        override suspend fun seek(frame: Long): Long = synchronized(lock) { position = frame.coerceIn(fixture.audioStart, fixture.audioStart + total); position }
         override suspend fun closeAndJoin() { if (!closed) { closed = true; fixture.closeAudio() } }
     }
 
@@ -78,7 +78,7 @@ class MediaVideoAudioSyncTest {
         private var closed = false
         private var closeFailureThrown = false
         override fun stop() = Unit
-        override suspend fun seek(timestampNanos: Long): Long { index = (timestampNanos / 10_000_000).toInt().coerceIn(0, 4); return index * 10_000_000L }
+        override suspend fun seek(timestampNanos: Long): Long { index = (timestampNanos / 10_000_000).toInt().coerceIn(0, 4); return if (index == 4) timestampNanos else index * 10_000_000L }
         override suspend fun read(destination: ByteArray, offsetBytes: Int): MediaVideoRead {
             check(!closed); currentCoroutineContext().ensureActive()
             if (index >= 4) return MediaVideoRead(0, 40_000_000, 0, true)
@@ -110,6 +110,8 @@ class MediaVideoAudioSyncTest {
         private val pulse = MutableStateFlow(0)
         private var acceptedCount = 0L
         private var processedCount = 0L
+        private var audibleAt: Long? = null
+        val firstAudible: Long? get() = synchronized(lock) { audibleAt }
         private var isPaused = true
         private var isEnded = false
         private var isClosed = false
@@ -127,7 +129,12 @@ class MediaVideoAudioSyncTest {
                 val written = synchronized(lock) {
                     check(!isClosed)
                     val available = (2_048 - (acceptedCount - processedCount)).coerceAtLeast(0).toInt()
-                    minOf(count, available).also { acceptedCount += it }
+                    minOf(count, available).also { n ->
+                        if (audibleAt == null) for (i in 0 until n) if (pcm[offset + i] != 0f) {
+                            audibleAt = acceptedCount + i; break
+                        }
+                        acceptedCount += n
+                    }
                 }
                 if (written > 0) { pulse.update { it + 1 }; return written }
                 pulse.first { it != before }
@@ -198,6 +205,42 @@ class MediaVideoAudioSyncTest {
             assertEquals(1, input.closes)
             assertEquals(0, fixture.activeAudio); assertEquals(0, fixture.activeVideo)
             assertTrue(fixture.outputs.all { it.closed })
+        } finally { root.closeAndJoin() }
+    } }
+
+    @Test fun lateAudioPreservesOpeningAndSeekTime() = runTest { withContext(Dispatchers.Default) {
+        val fixture = Fixture(audioStart = 9_600)
+        val root = MediaRuntime(fixture, MediaRuntimeOptions(maximumPlayers = 2))
+        try {
+            val player = openMediaVideoPlayer(root, Input(), videoOptions, true) { fixture.audio }
+            val first = awaitFrame(player, 0)
+            player.play()
+            val output = fixture.outputs.first()
+            withTimeout(3_000) { while (output.accepted < 1024) delay(5) }
+            assertNull(output.firstAudible)
+            assertEquals(0L, player.positionNanos())
+            output.consume(480)
+            awaitFrame(player, 1, first.generation)
+            assertEquals(10_000_000L, player.positionNanos())
+            player.pause()
+            player.seek(20_000_000L)
+            assertEquals(20_000_000L, player.positionNanos())
+            player.play()
+            val replacement = fixture.outputs.last()
+            withTimeout(3_000) {
+                while (replacement.firstAudible == null) {
+                    replacement.consume(replacement.accepted)
+                    delay(5)
+                }
+            }
+            assertEquals(8_640L, replacement.firstAudible)
+            player.pause()
+            player.seek(210_000_000L)
+            assertEquals(210_000_000L, player.positionNanos())
+            player.play()
+            val afterStart = fixture.outputs.last()
+            withTimeout(3_000) { while (afterStart.firstAudible == null) delay(5) }
+            assertEquals(0L, afterStart.firstAudible)
         } finally { root.closeAndJoin() }
     } }
 
