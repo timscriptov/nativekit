@@ -104,6 +104,14 @@ video_platforms` and `NATIVEKIT_VIDEO_FIXTURES` pointing to the generated corpus
 These tests must execute on Android, Apple or Windows; cross-compilation alone
 does not validate the host codec, driver or hardware path.
 
+For an Apple device equipped for hardware H.264 decoding, run
+`video_platforms videotoolbox_reports_actual_h264_hardware_decode -- --ignored --nocapture`
+with the same Cargo options and fixture corpus. This separate check requires
+VideoToolbox to confirm hardware decode after producing a frame. Do not count
+the normal platform suite as a hardware pass. Windows may attach a D3D11
+manager to a synchronous transform; that alone does not establish hardware use.
+Android's default type-selected decoder reports unknown acceleration status.
+
 ```kotlin
 val media = openMediaRuntime()
 try {

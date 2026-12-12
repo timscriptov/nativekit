@@ -178,3 +178,27 @@ fn native_default_portrait_and_srgb_gray() {
         assert_eq!(count, 5);
     }
 }
+
+#[cfg(target_vendor = "apple")]
+#[test]
+#[ignore = "requires a physical Apple host with an H.264 hardware decoder"]
+fn videotoolbox_reports_actual_h264_hardware_decode() {
+    let mut options = VideoFrameOptions::default();
+    options.hardware_preference = HardwarePreference::PreferHardware;
+    let mut decoder =
+        VideoFrameDecoder::open(input("bframes.mp4"), options, Cancellation::default()).unwrap();
+    let frame = decoder.read().unwrap().expect("H.264 fixture must decode");
+    let info = decoder.info();
+    assert_eq!(info.backend, "VideoToolbox");
+    assert_eq!(info.video.codec, "h264");
+    assert_eq!(frame.rgba.len(), 160 * 96 * 4);
+    assert_eq!(
+        info.hardware_accelerated,
+        Some(true),
+        "VideoToolbox must confirm hardware acceleration; a hardware preference alone is not proof"
+    );
+    println!(
+        "MEDIA_HARDWARE_VERIFIED backend={} codec={} size={}x{}",
+        info.backend, info.video.codec, info.video.width, info.video.height
+    );
+}
