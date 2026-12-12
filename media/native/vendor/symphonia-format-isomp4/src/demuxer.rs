@@ -46,10 +46,17 @@ pub struct TrackState {
     next_sample: u32,
     /// The current sample byte position relative to the start of the track.
     next_sample_pos: u64,
+    presentation_start: u64,
 }
 
 impl TrackState {
-    pub fn make(track_num: usize, trak: &TrakAtom, timespan: &TimeSpan) -> (Self, Track) {
+    pub fn make(
+        track_num: usize,
+        trak: &TrakAtom,
+        timespan: &TimeSpan,
+        movie_timescale: NonZero<u32>,
+        fragmented: bool,
+    ) -> (Self, Track) {
         let mut track = Track::new(trak.tkhd.id);
 
         // Create the codec parameters using the sample description atom.
@@ -57,10 +64,33 @@ impl TrackState {
             track.with_codec_params(codec_params);
         }
 
-        // Populate timing information.
+        let presentation_start = if fragmented && timespan.timescale == trak.mdia.mdhd.timescale {
+            trak.edts
+                .as_ref()
+                .and_then(|edts| edts.elst.as_ref())
+                .and_then(|edits| {
+                    edits.leading_empty(
+                        timespan.duration.get(),
+                        movie_timescale.get(),
+                        timespan.timescale.get(),
+                    )
+                })
+                .filter(|start| {
+                    start
+                        .checked_add(timespan.duration.get())
+                        .is_some_and(|end| end <= i64::MAX as u64)
+                })
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let presentation_end = timespan.duration.get() + presentation_start;
+
+        // Populate timing information. The track is on the movie timeline, including
+        // the leading gap; the first packet timestamp signals when samples begin.
         track
             .with_time_base(TimeBase::from_recip(timespan.timescale))
-            .with_duration(timespan.duration);
+            .with_duration(Duration::new(presentation_end));
 
         // If the track is an audio track, and the timescale is equal to the sample rate, then the
         // number of frames is equal to the duration. This is the case for almost all audio tracks.
@@ -69,7 +99,7 @@ impl TrackState {
         if let Some(CodecParameters::Audio(audio)) = &track.codec_params {
             if let Some(sample_rate) = audio.sample_rate {
                 if sample_rate == timespan.timescale.get() {
-                    track.with_num_frames(timespan.duration.get());
+                    track.with_num_frames(presentation_end);
                 }
             }
         }
@@ -80,6 +110,7 @@ impl TrackState {
             cur_seg: 0,
             next_sample: 0,
             next_sample_pos: 0,
+            presentation_start,
         };
 
         (state, track)
@@ -322,7 +353,13 @@ impl<'s> IsoMp4Reader<'s> {
                 TimeSpan::new(trak.mdia.mdhd.timescale, duration)
             };
 
-            let (track_state, track) = TrackState::make(t, trak, &timespan);
+            let (track_state, track) = TrackState::make(
+                t,
+                trak,
+                &timespan,
+                moov.mvhd.timescale,
+                moov.is_fragmented(),
+            );
 
             tracks.push(track);
             track_states.push(track_state);
@@ -377,7 +414,9 @@ impl<'s> IsoMp4Reader<'s> {
                 // Try to get the timestamp for the next sample of the track from the segment.
                 if let Some(timing) = seg.sample_timing(state.track_num, state.next_sample)? {
                     let shifted = |offset: i64| -> Result<Timestamp> {
-                        let value = i128::from(timing.ts) + i128::from(offset);
+                        let value = i128::from(timing.ts)
+                            + i128::from(offset)
+                            + i128::from(state.presentation_start);
                         i64::try_from(value)
                             .map(Timestamp::new)
                             .map_err(|_| Error::DecodeError("isomp4: sample timestamp overflow"))
@@ -439,8 +478,9 @@ impl<'s> IsoMp4Reader<'s> {
                     return false;
                 }
                 let tb = track.time_base.expect("track time base");
-                let end = last.track_ts_range(state.track_num).end;
-                let bound = i128::from(end) * i128::from(tb.numer.get());
+                let end = i128::from(last.track_ts_range(state.track_num).end)
+                    + i128::from(state.presentation_start);
+                let bound = end * i128::from(tb.numer.get());
                 bound * i128::from(next.time.1) <= next.time.0 * i128::from(tb.denom.get())
             })
     }
@@ -590,6 +630,8 @@ impl<'s> IsoMp4Reader<'s> {
             return seek_error(SeekErrorKind::OutOfRange);
         }
 
+        let presentation_start = self.track_states[track_num].presentation_start;
+        let media_ts = ts.get().saturating_sub(presentation_start as i64).max(0);
         let mut seg_skip = 0;
 
         let is_video = self.tracks[track_num]
@@ -603,10 +645,10 @@ impl<'s> IsoMp4Reader<'s> {
             // contains the desired timestamp. Skip segments already examined.
             for (seg_idx, seg) in self.segs.iter().enumerate().skip(seg_skip) {
                 if is_video {
-                    if let Some((sample_num, pts)) = seg.sync_sample_before(track_num, ts.get())? {
+                    if let Some((sample_num, pts)) = seg.sync_sample_before(track_num, media_ts)? {
                         if best_sync.as_ref().is_none_or(|(_, previous)| {
-                            (pts <= ts.get() && (*previous > ts.get() || pts > *previous))
-                                || (pts > ts.get() && *previous > ts.get() && pts < *previous)
+                            (pts <= media_ts && (*previous > media_ts || pts > *previous))
+                                || (pts > media_ts && *previous > media_ts && pts < *previous)
                         }) {
                             best_sync = Some((
                                 SeekLocation {
@@ -619,7 +661,7 @@ impl<'s> IsoMp4Reader<'s> {
                     }
                     // This segment covers the target decode time. Future fragments
                     // begin at or after its end; do not require reading to EOF.
-                    if seg.track_ts_range(track_num).end > ts.get() as u64 {
+                    if seg.track_ts_range(track_num).end > media_ts as u64 {
                         if let Some((location, _)) = best_sync.take() {
                             break 'locate location;
                         }
@@ -627,7 +669,7 @@ impl<'s> IsoMp4Reader<'s> {
                     seg_skip = seg_idx + 1;
                     continue;
                 }
-                if let Some(sample_num) = seg.ts_sample(track_num, ts.get() as u64)? {
+                if let Some(sample_num) = seg.ts_sample(track_num, media_ts as u64)? {
                     break 'locate SeekLocation {
                         seg_idx,
                         sample_num,
@@ -658,7 +700,9 @@ impl<'s> IsoMp4Reader<'s> {
         };
 
         // Try to convert the sample timing to a timestamp.
-        let actual_pts = i128::from(timing.ts) + i128::from(timing.composition_offset);
+        let actual_pts = i128::from(timing.ts)
+            + i128::from(timing.composition_offset)
+            + i128::from(presentation_start);
         let actual_ts = match i64::try_from(actual_pts).map(Timestamp::new) {
             Ok(ts) => ts,
             _ => return seek_error(SeekErrorKind::OutOfRange),

@@ -65,6 +65,14 @@ kotlin {
                 providers.environmentVariable(name).orNull?.let { environment(name,it) }
         }
     }
+    if (providers.gradleProperty("mediaCaptureSkewTests").orNull == "true") {
+        check(providers.gradleProperty("mediaNativeTests").orNull == "true")
+        sourceSets.getByName("linuxX64Test").kotlin.srcDir("src/captureSkewTest/kotlin")
+        tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
+            for (name in listOf("ALSA_CONFIG_PATH", "NATIVEKIT_CAPTURE_SKEW_MP4"))
+                providers.environmentVariable(name).orNull?.let { environment(name, it) }
+        }
+    }
     if (providers.gradleProperty("mediaPlayerBrowserTests").orNull == "true") {
         check(providers.gradleProperty("mediaBrowserTests").orNull == "true")
         sourceSets.getByName("wasmJsTest").kotlin.srcDir("src/playerBrowserTest/kotlin")
