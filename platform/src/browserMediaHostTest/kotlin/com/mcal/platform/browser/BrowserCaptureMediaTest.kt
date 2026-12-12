@@ -19,6 +19,17 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 import kotlin.time.Duration.Companion.seconds
 
+private external interface MediaGamepadFixture : JsAny { fun restore() }
+
+private fun withoutMediaTestGamepads(): MediaGamepadFixture = js("""{
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'getGamepads');
+    Object.defineProperty(navigator, 'getGamepads', {configurable: true, value: () => []});
+    return {restore() {
+        if (previous) Object.defineProperty(navigator, 'getGamepads', previous);
+        else delete navigator.getGamepads;
+    }};
+}""")
+
 /** Actual MediaRecorder -> OPFS -> common Media API. No application codec adapter. */
 class BrowserCaptureMediaTest {
     @Test fun capturedVoiceAndVideoAudioDecodeAndSeek()=runTest(timeout=60.seconds) { withContext(Dispatchers.Default) {
@@ -28,6 +39,7 @@ class BrowserCaptureMediaTest {
         println("MEDIA_CAPTURE_STAGE storage")
         val files=withTimeout(10000) { FileSystem.applicationData("com.mcal.capture.media.tests") }
         var running: BrowserApplication?=null
+        val gamepads = withoutMediaTestGamepads()
         try {
             println("MEDIA_CAPTURE_STAGE host")
             val host=withTimeout(10000) { NativeKitBrowser.open(object:NativeKitApplication {
@@ -97,7 +109,10 @@ class BrowserCaptureMediaTest {
             assertTrue(errors.isEmpty(),errors.joinToString { it.toString() })
         } finally { withContext(NonCancellable) {
             running?.close(); try { running?.awaitClosed() }
-            finally { document.getElementById(mount)?.let { it.parentNode?.removeChild(it) } }
+            finally {
+                gamepads.restore()
+                document.getElementById(mount)?.let { it.parentNode?.removeChild(it) }
+            }
         } }
     } }
 }
