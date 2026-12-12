@@ -132,3 +132,45 @@ fn opus_containers_match_reference_pcm_and_seek() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[test]
+fn webm_opus_gap_preserves_timestamps_without_inserting_decoded_pcm() {
+    let root = std::env::var_os("NATIVEKIT_OPUS_FIXTURES").unwrap();
+    let root = Path::new(&root);
+    let mut baseline = open(&root.join("chrome-opus-transient.webm")).unwrap();
+    let mut gapped = open(&root.join("chrome-opus-gap.webm")).unwrap();
+    let mut dry = [0.0; 257];
+    let mut wet = [0.0; 257];
+    let mut position = 0;
+    loop {
+        let a = baseline.read(&mut dry).unwrap();
+        let b = gapped.read(&mut wet).unwrap();
+        assert_eq!(a.frames, b.frames);
+        assert_eq!(a.end, b.end);
+        assert_eq!(a.position_frames, position);
+        assert_eq!(
+            b.position_frames,
+            position + if position >= 2880 { 480 } else { 0 }
+        );
+        assert_eq!(dry[..a.frames], wet[..b.frames]);
+        position += a.frames as u64;
+        if a.end {
+            break;
+        }
+    }
+    assert_eq!(position, 43_200);
+    for (target, actual, payload) in [
+        (2879, 2879, 2879),
+        (2880, 3360, 2880),
+        (3359, 3360, 2880),
+        (3360, 3360, 2880),
+        (3377, 3377, 2897),
+    ] {
+        assert_eq!(baseline.seek(payload).unwrap(), payload);
+        assert_eq!(gapped.seek(target).unwrap(), actual);
+        let a = baseline.read(&mut dry).unwrap();
+        let b = gapped.read(&mut wet).unwrap();
+        assert_eq!((b.position_frames, b.frames), (actual, a.frames));
+        assert_eq!(dry[..a.frames], wet[..b.frames]);
+    }
+}

@@ -32,7 +32,7 @@ private fun withoutMediaTestGamepads(): MediaGamepadFixture = js("""{
 
 /** Actual MediaRecorder -> OPFS -> common Media API. No application codec adapter. */
 class BrowserCaptureMediaTest {
-    @Test fun capturedVoiceAndVideoAudioDecodeAndSeek()=runTest(timeout=60.seconds) { withContext(Dispatchers.Default) {
+    @Test fun capturedVoiceAndVideoDecodeAndSeek()=runTest(timeout=60.seconds) { withContext(Dispatchers.Default) {
         val mount="nativekit-capture-media-test"
         document.createElement("div").also { it.id=mount; it.setAttribute("style","position:fixed;left:0;top:0;width:390px;height:640px");document.body!!.appendChild(it) }
         val windowReady=CompletableDeferred<ApplicationWindow>(); val errors=mutableListOf<Throwable>()
@@ -79,28 +79,99 @@ class BrowserCaptureMediaTest {
                             println("MEDIA_CAPTURE_STAGE decode $kind")
                             val decoder=withTimeout(10000) { root.openAudio(files.openRead(path)) }
                             println("MEDIA_CAPTURE_STAGE opened $kind ${decoder.info}")
+                            if (kind != CaptureKind.VOICE) {
+                                val video = withTimeout(10000) { root.openVideo(files.openRead(path)) }
+                                try {
+                                    val info = video.info
+                                    assertTrue(info.width > 0 && info.height > 0)
+                                    val pixels = ByteArray(info.frameBytes)
+                                    val timestamps = mutableListOf<Long>()
+                                    var firstPixels: ByteArray? = null
+                                    var changed = false
+                                    var ended = false
+                                    while (!ended) {
+                                        val frame = video.read(pixels)
+                                        ended = frame.end
+                                        if (frame.bytes == 0) {
+                                            assertTrue(ended, "Empty video frame must be EOF")
+                                            continue
+                                        }
+                                        assertTrue(timestamps.size < 60, "Unexpected video frame count")
+                                        assertEquals(pixels.size, frame.bytes)
+                                        assertTrue(timestamps.isEmpty() || frame.timestampNanos >= timestamps.last())
+                                        timestamps += frame.timestampNanos
+                                        if (firstPixels == null) firstPixels = pixels.copyOf()
+                                        else changed = changed || !pixels.contentEquals(firstPixels)
+                                    }
+                                    assertTrue(timestamps.size >= 4, "Recording only produced ${timestamps.size} video frames")
+                                    assertTrue(timestamps.last() > timestamps.first())
+                                    assertTrue(changed, "Recorded video frames must change")
+                                    val expected = checkNotNull(firstPixels)
+                                    assertTrue(expected.indices.any { it % 4 != 3 && expected[it] != 0.toByte() })
+                                    assertEquals(timestamps.first(), video.seek(timestamps.first()))
+                                    val replay = video.read(pixels)
+                                    assertEquals(pixels.size, replay.bytes)
+                                    assertEquals(timestamps.first(), replay.timestampNanos)
+                                    assertContentEquals(expected, pixels)
+                                    println("MEDIA_CAPTURE_VIDEO_DONE kind=$kind size=${info.width}x${info.height} frames=${timestamps.size}")
+                                } finally { video.closeAndJoin() }
+                            }
                             assertEquals("opus",decoder.info.codec);assertEquals(48000,decoder.info.format.sampleRate)
                             val channels=decoder.info.format.channels
                             val firstFrame=decoder.info.firstFrame
-                            val buffer=FloatArray(257*channels);val prefix=mutableListOf<Float>()
-                            assertEquals(48000,reference.rate);assertEquals(channels,reference.channels)
-                            var frames=0L;var audible=false;var maximumError=0f
-                            while(true) {
-                                val read=decoder.read(buffer);assertEquals(firstFrame+frames,read.firstFrame)
-                                for(i in 0 until read.frames*channels) { val x=buffer[i];assertTrue(x.isFinite());audible=audible||kotlin.math.abs(x)>.0001f
-                                    val position=frames.toInt()*channels+i;assertTrue(position<reference.pcm.length)
-                                    // The shared Audio/Media contract clips finite PCM to [-1,1].
-                                    // Web Audio preserves Opus overshoots, so normalize the oracle alike.
-                                    val expected=reference.pcm[position];assertTrue(expected.isFinite())
-                                    maximumError=maxOf(maximumError,kotlin.math.abs(x-expected.coerceIn(-1f,1f)))
-                                    if(prefix.size<514*channels) prefix+=x }
-                                frames+=read.frames;if(read.end)break
+                            val buffer = FloatArray(257 * channels)
+                            assertEquals(48000, reference.rate)
+                            assertEquals(channels, reference.channels)
+                            var frames = 0L
+                            var nextFrame = firstFrame
+                            var audible = false
+                            var maximumError = 0f
+                            var firstGap: Pair<Long, Long>? = null
+                            var seekSampleOffset = -1
+                            val target = firstFrame + 17
+                            var seekFrame = -1L
+                            while (true) {
+                                val read = decoder.read(buffer)
+                                assertTrue(read.firstFrame >= nextFrame, "Audio timeline must not overlap")
+                                if (read.frames > 0) {
+                                    if (read.firstFrame > nextFrame && firstGap == null) firstGap = nextFrame to read.firstFrame
+                                    if (seekSampleOffset < 0 && target < read.firstFrame + read.frames) {
+                                        seekFrame = maxOf(target, read.firstFrame)
+                                        seekSampleOffset = (frames + seekFrame - read.firstFrame).toInt() * channels
+                                    }
+                                }
+                                for (i in 0 until read.frames * channels) {
+                                    val x = buffer[i]
+                                    assertTrue(x.isFinite())
+                                    audible = audible || kotlin.math.abs(x) > .0001f
+                                    val position = frames.toInt() * channels + i
+                                    assertTrue(position < reference.pcm.length)
+                                    val expected = reference.pcm[position]
+                                    assertTrue(expected.isFinite())
+                                    maximumError = maxOf(maximumError, kotlin.math.abs(x - expected.coerceIn(-1f, 1f)))
+                                }
+                                nextFrame = read.firstFrame + read.frames
+                                frames += read.frames
+                                if (read.end) break
                             }
-                            assertEquals(reference.frames.toLong(),frames);assertTrue(maximumError<.0001f,"reference PCM error $maximumError")
-                            assertTrue(frames in 10000..150000,"$kind: $frames frames");assertTrue(audible)
-                            val target=firstFrame+17
-                            assertEquals(target,decoder.seek(target));val read=decoder.read(buffer);assertEquals(target,read.firstFrame)
-                            for(i in 0 until read.frames*channels) assertEquals(prefix[17*channels+i],buffer[i],.0001f)
+                            assertEquals(reference.frames.toLong(), frames)
+                            assertTrue(maximumError < .0001f, "reference PCM error $maximumError")
+                            assertTrue(frames in 10000..150000, "$kind: $frames frames")
+                            assertTrue(audible)
+                            assertTrue(seekSampleOffset >= 0)
+                            assertEquals(seekFrame, decoder.seek(target))
+                            val replay = decoder.read(buffer)
+                            assertEquals(seekFrame, replay.firstFrame)
+                            assertTrue(replay.frames > 0)
+                            for (i in 0 until replay.frames * channels) {
+                                assertEquals(reference.pcm[seekSampleOffset + i].coerceIn(-1f, 1f), buffer[i], .0001f)
+                            }
+                            firstGap?.let { (start, end) ->
+                                assertEquals(end, decoder.seek(start))
+                                val afterGap = decoder.read(buffer)
+                                assertEquals(end, afterGap.firstFrame)
+                                assertTrue(afterGap.frames > 0)
+                            }
                             println("MEDIA_CAPTURE_OPUS_DONE kind=$kind first=$firstFrame frames=$frames mime=${clip.mime} referenceError=$maximumError")
                         } finally { root.closeAndJoin() }
                     } finally { session.shutdown();files.delete(path) }

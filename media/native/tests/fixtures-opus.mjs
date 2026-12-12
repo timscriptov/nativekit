@@ -103,6 +103,9 @@ assert.equal(readFileSync(path(transient+'.f32')).length,43200*4);
 const clip = spawnSync('python3', [fileURLToPath(new URL('opus-soft-clip-reference.py', import.meta.url)),
     path(transient+'.f32')], {encoding:'utf8'});
 assert.equal(clip.status,0,clip.error?.message??clip.stderr);
+// Keep every compressed packet but introduce a 10 ms gap after the first packet.
+const gap = 'chrome-opus-gap.webm';
+ffmpeg('-i',path(transient),'-c:a','copy','-bsf:a','setts=pts=PTS+10*gte(N\\,1):dts=DTS+10*gte(N\\,1)',path(gap));
 const files=Object.fromEntries(readdirSync(root).map(name=>{const data=readFileSync(path(name));return [name,{bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')}];}));
-writeFileSync(path('manifest.json'),JSON.stringify({frames,sampleRate:48000,fixtures:channels.size+1,opusConfigurations:modes,files},null,2)+'\n');
+writeFileSync(path('manifest.json'),JSON.stringify({frames,sampleRate:48000,fixtures:channels.size+1,timelineFixtures:[gap],opusConfigurations:modes,files},null,2)+'\n');
 console.log(`MEDIA_OPUS_FIXTURES_DONE formats=${channels.size+1} frames=${frames} directory=${root}`);
